@@ -4,7 +4,7 @@ import io
 import json
 import sys
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/"experiments/overlay-renderer"))
-from frame_transport import LatestFrame,encode,decode,read_stream,MAX_BYTES,OFFLINE
+from frame_transport import LatestFrame,encode,decode,read_stream,MAX_BYTES,OFFLINE,sanitize
 from host import fixtures
 frame=fixtures()[0][0]
 raw=encode(frame)
@@ -357,3 +357,30 @@ assert decode(encode(shown,UNIFIED_MAX_BYTES),UNIFIED_MAX_BYTES)==shown
 offline=decode(encode({**shown,"connected":False},UNIFIED_MAX_BYTES),UNIFIED_MAX_BYTES)
 assert not any(key in offline for key in ("own","target","targetLoadout","mining","miningIntel","miningNavigation","trade","localIntel","scoutBoard"))
 print("Display names: catalog aliases, preserved names/localization, quantities, pending state and fail-closed transport passed")
+
+# Race guidance is a bounded display slice, available only by explicit
+# Surface Navigation selection, with independent age qualification.
+from race_guidance_frame import sanitize_race_guidance
+import time
+now=time.time()
+race={"runId":"b"*32,"phase":"running","state":"live","lap":1,"laps":2,"index":2,"count":5,
+      "vehicle":"Ship","system":"Canyon","body":"Canyon 1","datum":"radius","gateRadius":70,"elapsed":3.1,
+      "distance":680,"bearing":90,"relative":22,"heightError":35,"observedAt":now,
+      "notes":"DO NOT COPY","scopeToken":"PRIVATE","gate":{"latitude":0}}
+frame={"schema":1,"connected":True,"currentSystem":"Canyon","presentationPanels":["surfaceNavigation"],"raceGuidance":race}
+clean=sanitize(frame)
+assert clean["raceGuidance"]["relative"]==22 and "notes" not in clean["raceGuidance"] and "gate" not in clean["raceGuidance"]
+assert "raceGuidance" not in sanitize({**frame,"presentationPanels":[]})
+assert "raceGuidance" not in sanitize({k:v for k,v in frame.items() if k!="presentationPanels"})
+assert "raceGuidance" not in sanitize({**frame,"connected":False})
+assert "raceGuidance" not in sanitize({**frame,"currentSystem":"Other"})
+assert "raceGuidance" not in sanitize({**frame,"raceGuidance":{**race,"index":6}})
+assert "raceGuidance" not in sanitize({**frame,"raceGuidance":{**race,"state":"finished"}})
+assert sanitize_race_guidance(race,frame,now=now+2.01)["state"]=="waiting"
+assert "distance" not in sanitize_race_guidance(race,frame,now=now+2.01)
+assert sanitize_race_guidance({**race,"heightError":None},frame,now=now)["state"]=="height"
+assert sanitize_race_guidance({**race,"relative":None},frame,now=now)["state"]=="heading"
+assert sanitize_race_guidance({**race,"vehicle":"SRV","datum":"horizontal","heightError":100},frame,now=now)["heightError"] is None
+assert inputs("surfaceNavigation",clean)!=inputs("surfaceNavigation",sanitize({**frame,"raceGuidance":{**race,"relative":-30}}))
+assert inputs("navigation",clean)==inputs("navigation",sanitize({**frame,"raceGuidance":{**race,"relative":-30}}))
+print("Race guidance: transport permission, scope, age, signed deltas, and isolated dispatch passed")

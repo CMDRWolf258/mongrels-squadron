@@ -234,6 +234,37 @@ def run(report_dir,report_only=False,source_root=ROOT):
                 if result["issues"] or result["docOverflow"] or result["numberWrap"]:
                     print("COMPACT_LAYOUT",json.dumps(row,ensure_ascii=True),flush=True)
     if not report_only:
+        # Exercise the contextual racing face at the existing compact sizes;
+        # leave the original route/surface compass coverage intact.
+        html=preview_html(source_root,"surfaceNavigation",{**default_panel(),"motion":"off"})
+        finished=[];loop=QEventLoop()
+        def loaded_race(ok):
+            finished.append(ok);loop.quit()
+        page.loadFinished.connect(loaded_race)
+        timer=QTimer();timer.setSingleShot(True);timer.timeout.connect(loop.quit);timer.start(15000)
+        view.setHtml(html)
+        if not finished:loop.exec()
+        timer.stop();page.loadFinished.disconnect(loaded_race)
+        assert finished and finished[-1]
+        for width in (300,360,500):
+            resize(width)
+            for stressed in (False,True):
+                js(r"""(()=>{renderSurfaceOrRace({connected:true,raceGuidance:{runId:"a".repeat(32),
+                    phase:"running",state:"live",lap:12,laps:50,index:44,count:64,vehicle:"Ship",
+                    datum:"terrain",gateRadius:70,elapsed:498.4,observedAt:Date.now()/1000,
+                    distance:"""+("123456789" if stressed else "675")+r""",bearing:72,relative:26,
+                    heightError:"""+("-1293456" if stressed else "38")+r"""}});return true})()""")
+                result=js("("+CHECK+")()")
+                rows.append({"key":"surface-racing","width":width,"stress":stressed,**result})
+                assert js("(()=>{const r=document.getElementById('raceRing');return getComputedStyle(r).display!=='none' && getComputedStyle(r).stroke!=='none' && r.getBoundingClientRect().width>0})()") is True
+                if width in (300,500):
+                    paint=QEventLoop();QTimer.singleShot(200,paint.quit);paint.exec()
+                    shot=view.grab()
+                    shot.copy(0,0,shot.width(),min(shot.height(),result["height"]+25)).save(
+                        str(report_dir/f"surface-racing-{width}-{'stress' if stressed else 'normal'}.png"))
+        js("(()=>{renderSurfaceOrRace({connected:false});return true;})()")
+        assert js("document.getElementById('raceFace').hidden") is True
+    if not report_only:
         # The on-foot profile reuses the own-status window and geometry, but
         # must preview the dedicated vitals layout rather than ship gauges.
         html=preview_html(source_root,"own",{**default_panel(),"motion":"off"},profile="onfoot")

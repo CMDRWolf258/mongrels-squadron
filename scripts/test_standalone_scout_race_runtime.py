@@ -12,6 +12,7 @@ ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT/"standalone/scout"))
 from race_courses import RaceCourseStore,new_checkpoint,normalize,capture_checkpoint
 from race_runtime import RaceRun,intersection,gates,vector,angle
+from race_guidance import target_for,project
 
 R=1e6
 BODY={"system":"Canyon","systemAddress":"42","body":"Canyon 1","planetRadius":R}
@@ -123,6 +124,27 @@ with TemporaryDirectory() as root:
     assert store.best(ident,rev) is None and store.best(ident,edited["revision"]) is None
     reject(lambda:store.record_best(ident,rev,1))
     assert store.list()==[edited]
+# The flight director is read-only, scoped to the frozen practice target.
+r=RaceRun(course(p(0),p(500)),fix(-200,alt=70,heading=350))
+target=target_for(r)
+before=(r.phase,r.next_index,r.lap,r.elapsed)
+g=project(target,fix(-200,alt=70,heading=350),"scope",1000.4)
+assert g["state"]=="live" and abs(g["distance"]-200)<1e-6 and abs(g["relative"]-100)<1e-6
+assert g["heightError"]==30 and g["datum"]=="radius" and "gate" not in g and "scopeToken" not in g
+assert (r.phase,r.next_index,r.lap,r.elapsed)==before
+assert project(target,fix(-200,alt=70,heading=90),"scope",1002.01)["state"]=="waiting"
+assert project(target,fix(-200,alt=70,heading=90),"wrong",1000) is None
+assert project(target,fix(-200,alt=70), "scope",1000)["state"]=="heading"
+assert project(target,fix(200,alt=70,heading=270),"scope",1000)["state"]=="approach"
+assert project(target,fix(-200,alt=70,datum="terrain",heading=90),"scope",1000)["state"]=="height"
+assert project(target,fix(-200,vehicle="SRV",heading=90),"scope",1000)["state"]=="waiting"
+r.update(fix(200,t=1,heading=90),1)
+assert target_for(r)["index"]==2 and target_for(r)["runId"]==target["runId"]
+r.update(fix(600,t=2,heading=90),2)
+assert project(target_for(r),None,"scope",1002)["state"]=="finished"
+r=RaceRun(srv,fix(-30,vehicle="SRV",datum=None,heading=90))
+g=project(target_for(r),fix(-30,vehicle="SRV",datum=None,heading=90),"scope",1000)
+assert g["datum"]=="horizontal" and g["state"]=="live" and "heightError" not in g
 print("Race runtime: altitude, direction, swept segments, laps, discontinuities, poles, antimeridian, migration and private PB passed.")
 
 if "--bridge" in sys.argv:
@@ -147,6 +169,30 @@ if "--bridge" in sys.argv:
         assert radial["altitude"]==-45 and radial["altitudeDatum"]=="radius" and radial["eligible"]
         assert "scopeToken" not in str(public) and "altitudeDatum" not in public["surfaceMining"]
         assert bridge.race_observation()==radial # shared recent read
+        # Publish a private session target; each direct read solves a fresh
+        # heading without replacing the ordinary coordinate-navigation target.
+        run=RaceRun(course(p(100,alt=0),p(500)),radial)
+        assert bridge.publish_race_guidance(target_for(run))
+        write(Heading=80);clock+=.1
+        public,_=bridge.read_state();g=public["raceGuidance"]
+        assert g["state"]=="live" and abs(g["relative"]-10)<1e-6 and g["heightError"]==45
+        assert "gate" not in g and "longitude" not in g and "scopeToken" not in g
+        write(Heading=100);clock+=.1
+        public,_=bridge.read_state();assert public["raceGuidance"]["relative"]<0
+        # Missing direct heading cannot be recovered from the visual hold.
+        write();clock+=.1
+        public,_=bridge.read_state();assert public["raceGuidance"]["state"]=="heading"
+        assert public["surfaceDisplay"]["heading"]==100
+        bridge.publish_race_guidance(target_for(run))
+        (directory/"Status.json").write_text("{",encoding="utf-8");clock+=.1
+        public,_=bridge.read_state();assert public["raceGuidance"]["state"]=="waiting"
+        assert public["surfaceDisplay"] is not None and "distance" not in public["raceGuidance"]
+        clock+=.85;write();public,_=bridge.read_state()
+        assert "raceGuidance" not in public
+        assert bridge.publish_race_guidance(target_for(run))
+        bridge.publish_race_guidance(None)
+        public,_=bridge.read_state();assert "raceGuidance" not in public
+
         write(Flags=flags,Altitude=110);clock+=.3
         terrain=bridge.race_observation()
         assert terrain["altitudeDatum"]=="terrain" and terrain["altitude"]==110 and terrain["scopeToken"]==radial["scopeToken"]

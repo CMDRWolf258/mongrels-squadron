@@ -1103,6 +1103,31 @@ with tempfile.TemporaryDirectory() as directory:
         send({**packet,"navigation":{**packet["navigation"],"refuelPending":True}})
         wait("frame",state="REFUEL REQUIRED",visible=True)
         wait("surfaceNavigation_frame",state="ACTIVE",visible=True,pointer=True,check=False)
+        # Race mode reuses this one window and cannot mutate the saved
+        # coordinate target or galaxy route. Same gate targets animate;
+        # sequential gates snap instead of flying across the viewport.
+        race={"runId":"b"*32,"phase":"armed","state":"live","lap":1,"laps":2,"index":1,"count":5,
+              "vehicle":"Ship","system":name,"body":name+" A 1","datum":"radius","gateRadius":70,"elapsed":None,
+              "distance":680,"bearing":90,"relative":22,"heightError":35}
+        def send_race(**kw):
+            send({**packet,"raceGuidance":{**race,"observedAt":time.time(),**kw}})
+        send_race()
+        first=wait("surfaceNavigation_frame",state="ARMED",visible=True,race=True,ring=True,heading="R 22°",height="UP 35 m")
+        send_race(relative=-19,heightError=-12)
+        second=wait("surfaceNavigation_frame",state="ARMED",visible=True,race=True,ring=True,heading="L 19°",height="DOWN 12 m",snap=False)
+        assert first["transform"]!=second["transform"]
+        send_race(phase="running",index=2,elapsed=1.5,datum="terrain")
+        wait("surfaceNavigation_frame",state="RACING",visible=True,race=True,ring=True)
+        send_race(phase="running",index=2,state="height",datum="terrain",heightError=None)
+        wait("surfaceNavigation_frame",state="HEIGHT REF WAIT",visible=True,race=True,ring=False)
+        send_race(phase="running",index=2,relative=140)
+        wait("surfaceNavigation_frame",state="RACING",visible=True,race=True,ring=False)
+        send_race(phase="running",index=2,observedAt=time.time()-3)
+        wait("surfaceNavigation_frame",state="POSITION WAIT",visible=True,race=True,ring=False)
+        send_race(phase="finished",state="finished",index=5,elapsed=12.)
+        wait("surfaceNavigation_frame",state="COMPLETE",visible=True,race=True,ring=False)
+        send(packet)
+        wait("surfaceNavigation_frame",state="ACTIVE",visible=True,pointer=True,check=False,race=False)
         send(OFFLINE)
         wait("surfaceNavigation_frame",state="OFFLINE",visible=False,pointer=False,check=False)
         wait("frame",state="OFFLINE",visible=False)

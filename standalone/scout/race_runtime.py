@@ -4,6 +4,7 @@ Gate direction is determined by course legs, not ship heading. Intersections
 are estimates from consecutive observations, never extrapolation.
 """
 from copy import deepcopy
+from uuid import uuid4
 import math
 
 from race_courses import identity,normalize,FIELDS,same_body,preview,number
@@ -77,6 +78,7 @@ def sample_key(p):
 class RaceRun:
     """One explicitly armed, frozen course revision. Approximate local timing."""
     def __init__(self,course,fix):
+        self.run_id=uuid4().hex
         self.course=deepcopy(course)
         normalized=normalize({k:course[k] for k in FIELDS})
         self.course.update(normalized)

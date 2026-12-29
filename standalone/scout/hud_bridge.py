@@ -41,6 +41,7 @@ from hud_alerts import acknowledge,normalize as normalize_alert_ack,known_ids
 from community_lookup import CommunityLookup,ACTIONS as COMMUNITY_ACTIONS
 from bookmark_controller import BookmarkController
 from race_courses import qualified_fix
+from race_guidance import project as race_guidance_projection,TARGET_LEASE,FINISH_LEASE
 
 PORT=43857
 MAX_AGE=5
@@ -75,6 +76,7 @@ def race_sample(base,mining,source,scope_token,observed,now):
     when=stamp(source["timestamp"])
     fix.update(commander=base["commander"],vehicle="Ship" if mode=="ship" else "SRV",eligible=eligible,
                scopeToken=scope_token,sampleTime=observed,sourceTime=when.timestamp())
+    if "heading" in mining:fix["heading"]=mining["heading"]
     if "altitude" in mining:
         fix.update(altitude=mining["altitude"],
                    altitudeDatum="radius" if source["Flags"]&ALTITUDE_FROM_RADIUS else "terrain")
@@ -495,6 +497,8 @@ class HudBridge:
         self.race_read_at=None
         self.race_mode=None
         self.race_fence=0
+        self.race_target=None
+        self.race_target_at=None
         self.server=None
         self.thread=None
         self.reader_epoch=None
@@ -758,6 +762,8 @@ class HudBridge:
                 self.race_fix=None
                 self.race_read_at=None
                 self.race_mode=None
+                self.race_target=None
+                self.race_target_at=None
             self.surface_scope=scope
             if self.published is None or not 0<=self.clock()-self.published<=MAX_AGE:
                 self.bookmarks.publish(None,None,None,None)
@@ -971,6 +977,20 @@ class HudBridge:
                     # A scope changed during the read; no old frame survives.
                     base={**base,"surfaceDisplay":None,"surfaceMining":None,
                           "surfaceRead":{"state":reason,"reason":detail,"retainedFields":[]}}
+                # The native race owner publishes only its current gate under
+                # a short lease. Solve guidance on this direct read; never
+                # use retained display position or create a new sensor poller.
+                if self.race_target is not None:
+                    target=self.race_target
+                    lease=FINISH_LEASE if target["phase"]=="finished" else TARGET_LEASE
+                    token=(self.surface_generation,self.race_fence,self.surface_scope)
+                    if (target["scopeToken"]!=token or self.race_target_at is None
+                            or not 0<=self.clock()-self.race_target_at<=lease
+                            or base is None or age is None or not 0<=age<=MAX_AGE):
+                        self.race_target=self.race_target_at=None
+                    else:
+                        guidance=race_guidance_projection(target,self.race_fix,token,datetime.now(timezone.utc).timestamp())
+                        if guidance is not None:base={**base,"raceGuidance":guidance}
             if base is not None and not route_observation_fresh(base):
                 base={**base,"navigation":unverified_navigation(base)}
             return base,age
@@ -989,6 +1009,17 @@ class HudBridge:
                     or not 0<=datetime.now(timezone.utc).timestamp()-fix["sourceTime"]<=MAX_AGE):
                 return None
             return dict(fix)
+
+    def publish_race_guidance(self,target):
+        """Native UI writer only. No HTTP command or route/target mutation."""
+        with self.lock:
+            token=(self.surface_generation,self.race_fence,self.surface_scope)
+            if target is None or self.state is None or target["scopeToken"]!=token:
+                self.race_target=self.race_target_at=None
+                return False
+            self.race_target={**target,"gate":dict(target["gate"])}
+            self.race_target_at=self.clock()
+            return True
 
     def set_cargo_priority(self,body):
         # Called on the local HTTP thread under the same lock as publish.
@@ -1717,4 +1748,5 @@ class HudBridge:
             self.race_fix=None
             self.race_read_at=None
             self.race_mode=None
+            self.race_target=self.race_target_at=None
             self.hud_receipt=None
