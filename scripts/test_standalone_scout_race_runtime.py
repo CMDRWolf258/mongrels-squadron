@@ -3,6 +3,7 @@ from datetime import datetime,timedelta,timezone
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from copy import deepcopy
+from contextlib import closing
 import math
 import sys
 import sqlite3
@@ -106,7 +107,7 @@ assert capture_checkpoint(c,fix(0,alt=-230,datum="radius"),"",30)["altitude"]==-
 # Migration, bounded best, exact revision and commander isolation.
 with TemporaryDirectory() as root:
     store=RaceCourseStore(root,"Pilot");store.path.parent.mkdir()
-    with sqlite3.connect(store.path) as db:
+    with closing(sqlite3.connect(store.path)) as db,db:
         db.execute("CREATE TABLE courses (id TEXT PRIMARY KEY, revision TEXT NOT NULL, payload TEXT NOT NULL)")
         db.execute("PRAGMA user_version=1")
     saved=store.save({k:c[k] for k in ("name","vehicle","layout","laps","notes","checkpoints")},body_fix=BODY)
