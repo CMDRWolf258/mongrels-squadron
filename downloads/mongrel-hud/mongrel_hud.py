@@ -10839,6 +10839,29 @@ class MongrelHudApp:
             age = time.monotonic()-stamp if type(stamp) in (int, float) else None
             return self.coordinate_navigation.control(body, self.snapshot.data, self.snapshot.connected, age, time.time())
 
+    def surface_local_request(self, request):
+        """Same-account Scout mailbox; never a second destination authority."""
+        with self.lock:
+            stamp=getattr(self,"last_scout_success_monotonic",None)
+            age=time.monotonic()-stamp if type(stamp) in (int,float) else None
+            state,connected,now=self.snapshot.data,self.snapshot.connected,time.time()
+            owner=_surface_owner_context(state,connected,age)
+            if not isinstance(request,dict) or not owner or request.get("ownerContext")!=owner:
+                return {"ok":False,"error":"surface_commander_or_session_changed"}
+            action=request.get("action")
+            if action=="view" and set(request)=={"action","ownerContext"}:
+                return {"ok":True,"view":self.coordinate_navigation.view(state,connected,age,now,include_saved=True)}
+            if action not in ("set","clear","save","select","update","delete","refresh"):
+                return {"ok":False,"error":"invalid_surface_target_request"}
+            if action=="clear" and set(request)!={"action","ownerContext","targetId"}:
+                return {"ok":False,"error":"invalid_surface_target_request"}
+            body={k:v for k,v in request.items() if k!="ownerContext"} if action=="set" else request
+            try:
+                result=self.coordinate_navigation.control(body,state,connected,age,now)
+            except ValueError as exc:
+                return {"ok":False,"error":str(exc)}
+            return {**result,"view":self.coordinate_navigation.view(state,connected,age,now,include_saved=True)}
+
     def controller_state(self) -> dict[str, Any]:
         with self.lock:
             state = self.scout_state()
