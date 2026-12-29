@@ -40,6 +40,7 @@ from mining_archive import read_archive,write_archive,personal_sync,PERSONAL_SYN
 from hud_alerts import acknowledge,normalize as normalize_alert_ack,known_ids
 from community_lookup import CommunityLookup,ACTIONS as COMMUNITY_ACTIONS
 from bookmark_controller import BookmarkController
+from squad_bookmark_controller import SquadBookmarkController
 from race_courses import qualified_fix
 from race_guidance import project as race_guidance_projection,TARGET_LEASE,FINISH_LEASE
 
@@ -508,6 +509,7 @@ class HudBridge:
         self.latest_seq=0
         self.preferences_root=preferences_root
         self.bookmarks=BookmarkController(preferences_root)
+        self.squad_bookmarks=SquadBookmarkController(preferences_root)
         self.mothership_cache=None
         self.mothership_cache_written=None
         self.ship_hold_continuity=MothershipContinuity(preferences_root,clock)
@@ -770,7 +772,7 @@ class HudBridge:
             bookmark_scope=self.bookmarks.publish(snapshot,state,self.reader_epoch,surface_directory)
             if bookmark_scope is not None:
                 state["personalBookmarkScope"]=bookmark_scope
-                state["supportedCapabilities"].append("personalBookmarksV1")
+                state["supportedCapabilities"].extend(["personalBookmarksV1","squadBookmarksV1"])
             self.state=state
             self.material_view=(snapshot.get("materialInventory") if state is not None else None)
             self.odyssey_view=(snapshot.get("odysseyInventory") if state is not None else None)
@@ -1467,6 +1469,21 @@ class HudBridge:
             fresh=self.state is not None and self.published is not None and 0<=self.clock()-self.published<=MAX_AGE
             return self.bookmarks.control(body,fresh=fresh)
 
+    def squad_bookmark_command(self,body):
+        def locked_scope():
+            if (self.state is None or self.published is None or not 0<=self.clock()-self.published<=MAX_AGE
+                    or self.bookmarks.context is None or self.bookmarks.token is None):
+                return None
+            return self.bookmarks.token,self.bookmarks.context[-1]
+        def current():
+            with self.lock:return locked_scope()
+        def local(expected, operation):
+            with self.lock:
+                if locked_scope()!=expected:raise ValueError("Commander changed")
+                return operation()
+        # Network I/O is outside self.lock; ordinary HUD state never waits.
+        return self.squad_bookmarks.control(body,current,local)
+
     def start(self):
         if self.server is not None:
             raise RuntimeError("HUD compatibility already started")
@@ -1611,7 +1628,10 @@ class HudBridge:
                 cargo_priority=self.path=="/v1/cargo-priority"
                 alert_ack=self.path=="/v1/site-feed/ack"
                 bookmarks=self.path=="/v1/personal-bookmarks"
-                if bookmarks:
+                squad_bookmarks=self.path=="/v1/squad-bookmarks"
+                if squad_bookmarks:
+                    header="X-Mongrel-HUD-Squad-Bookmarks"
+                elif bookmarks:
                     header="X-Mongrel-HUD-Bookmarks"
                 elif personal_mining:
                     header="X-Mongrel-HUD-Personal-Mining"
@@ -1660,6 +1680,8 @@ class HudBridge:
                     raw=self.rfile.read(length)
                     if len(raw)!=length: raise ValueError("invalid request")
                     body=json.loads(raw)
+                    if squad_bookmarks:
+                        return self.reply(200,owner.squad_bookmark_command(body))
                     if bookmarks:
                         return self.reply(200,owner.bookmark_command(body))
                     if personal_mining:

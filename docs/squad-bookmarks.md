@@ -1,4 +1,4 @@
-# Squad bookmarks (phase 1)
+# Squad bookmarks
 
 In Scout, open **Personal bookmarks** and select **Squad bookmarks** to search
 the squad's shared system/body list. Select a personal bookmark and use
@@ -23,7 +23,17 @@ locally observed, so the copy uses names and shared notes, without importing
 those IDs or coordinates as journal proof. Copy system is a clipboard-only
 action. No automatic routing, telemetry or activity reporting is performed.
 
-The current UI is in Scout. HUD Controller, map visibility and sharing saved
-surface lat/long targets or race courses are later integrations; this initial
-library covers the existing system/body bookmark types. Real squad accounts
-and the deployed D1/Discord integration require a live smoke check.
+The paired HUD Controller also has a separate **Squad bookmarks** panel.
+Refresh explicitly to verify squad membership. On the private bookmark panel,
+select a personal bookmark and choose **Share selected**; the shared notes
+start empty. Review the fields and confirm publication. The squad panel supports
+search/filter/pagination, save personal copy, revision-checked edit/delete,
+and filling ship/carrier route destinations without plotting or activation.
+The Controller receives neither the website token nor the Discord account ID;
+the Scout holds a short-lived local lease scoped to its current journal and
+credential revision. Website network calls run outside the live-state lock.
+No requests are triggered by automatic HUD polling. Shared rows expire after
+two minutes, or when the commander/connection or Controller visibility changes.
+Galactic map visibility and sharing saved surface targets or race courses are
+later integrations. Actual member/officer accounts and deployed D1/Discord
+remain live smoke-test requirements.

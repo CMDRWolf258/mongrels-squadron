@@ -19,6 +19,8 @@ ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT/"standalone/scout"))
 sys.path.insert(0,str(ROOT/"downloads/mongrel-hud"))
 from bookmark_controller import BookmarkController
+from squad_bookmark_controller import SquadBookmarkController
+from test_standalone_scout_squad_bookmark_controller import WebFixture, Credentials
 from personal_bookmarks import BookmarkStore
 import mongrel_hud as hud
 
@@ -30,6 +32,7 @@ with TemporaryDirectory() as temp:
     root=Path(temp)
     service=BookmarkController(root)
     calls=[]
+    squad_calls=[];web_fixture=WebFixture();squad_service=SquadBookmarkController(root,transport=web_fixture,credential_factory=Credentials)
     state_lock=threading.RLock()
     def publish(owner,session):
         stamp=datetime.now(timezone.utc).isoformat()
@@ -39,7 +42,7 @@ with TemporaryDirectory() as temp:
                        "observedAt":stamp,"source":"FSDJump"}}}
         state={"commander":owner,"sessionId":session,"source":"standalone-scout-hud-compatibility",
                "system":{"name":"Diaba","address":"123"},"ship":{"name":"Fixture ship"},"status":{},
-               "navigation":{"active":False},"updatedAt":stamp,"supportedCapabilities":["personalBookmarksV1"]}
+               "navigation":{"active":False},"updatedAt":stamp,"supportedCapabilities":["personalBookmarksV1","squadBookmarksV1"]}
         with state_lock:
             token=service.publish(snap,state,"epoch",root)
             state["personalBookmarkScope"]=token
@@ -54,12 +57,23 @@ with TemporaryDirectory() as temp:
     class ScoutHandler(BaseHTTPRequestHandler):
         def log_message(self,*args):pass
         def do_POST(self):
-            assert self.path=="/v1/personal-bookmarks"
-            assert self.headers.get("X-Mongrel-HUD-Bookmarks")=="1"
             body=json.loads(self.rfile.read(int(self.headers["Content-Length"])))
-            with state_lock:
-                calls.append(body)
-                result=service.control(body,fresh=True)
+            if self.path=="/v1/squad-bookmarks":
+                assert self.headers.get("X-Mongrel-HUD-Squad-Bookmarks")=="1"
+                def current():
+                    with state_lock:return service.token,service.context[-1]
+                def local(expected,fn):
+                    with state_lock:
+                        if current()!=expected:raise ValueError("context changed")
+                        return fn()
+                squad_calls.append(body)
+                result=squad_service.control(body,current,local)
+            else:
+                assert self.path=="/v1/personal-bookmarks"
+                assert self.headers.get("X-Mongrel-HUD-Bookmarks")=="1"
+                with state_lock:
+                    calls.append(body)
+                    result=service.control(body,fresh=True)
             if delay_next.is_set():
                 delay_next.clear();delay_entered.set();delay_release.wait(3)
             raw=json.dumps(result).encode()
@@ -95,7 +109,8 @@ with TemporaryDirectory() as temp:
     server_thread=threading.Thread(target=server.serve_forever,daemon=True);server_thread.start()
     url=f"http://127.0.0.1:{server.server_port}"
     try:
-        with patch.object(hud,"SCOUT_BOOKMARK_URL",f"http://127.0.0.1:{scout_server.server_port}/v1/personal-bookmarks"):
+        with patch.multiple(hud,SCOUT_BOOKMARK_URL=f"http://127.0.0.1:{scout_server.server_port}/v1/personal-bookmarks",
+                            SCOUT_SQUAD_BOOKMARK_URL=f"http://127.0.0.1:{scout_server.server_port}/v1/squad-bookmarks"):
             request={"action":"list","scope":initial["personalBookmarkScope"],"query":"","page":0,"kind":"","favorites":False}
             # The request never reaches Scout without an authenticated paired cookie.
             try:urlopen(Request(url+"/api/personal-bookmarks",data=json.dumps(request).encode(),
@@ -103,6 +118,11 @@ with TemporaryDirectory() as temp:
             except HTTPError as exc:assert exc.code==401
             else:raise AssertionError("Unpaired bookmark disclosure")
             assert not calls
+            try:urlopen(Request(url+"/api/squad-bookmarks",data=json.dumps({"action":"list","scope":initial["personalBookmarkScope"]}).encode(),
+                                headers={"Content-Type":"application/json"}),timeout=3)
+            except HTTPError as exc:assert exc.code==401
+            else:raise AssertionError("Unpaired squad bookmark disclosure")
+            assert not squad_calls
             with sync_playwright() as pw:
                 executable=os.environ.get("HUD_CHROMIUM") or (None if Path(pw.chromium.executable_path).exists() else shutil.which("chromium"))
                 browser=pw.chromium.launch(headless=True,executable_path=executable)
@@ -156,8 +176,54 @@ with TemporaryDirectory() as temp:
                 page.locator("#bookmarkDelete").click()
                 page.wait_for_function("document.getElementById('bookmarkPage').textContent.includes('No matching')")
                 assert not any(r["name"]=="Tablet test" for r in native.list())
+                # Squad panel does not contact the website until a deliberate action.
+                assert not squad_calls
+                page.locator("#squadBookmarksOptions summary").click()
+                page.wait_for_timeout(1200);assert not squad_calls
+                page.locator("#squadBookmarkSearch").click()
+                page.wait_for_function("document.getElementById('squadBookmarkRows').options.length===2")
+                assert "ownerId" not in str(squad_calls)
+                page.locator("#squadBookmarkRows").select_option(index=1)
+                assert page.locator("#squadBookmarkEdit").is_disabled() and page.locator("#squadBookmarkDelete").is_disabled()
+                assert "Shared notes" in page.locator("#squadBookmarkDetails").text_content()
+                page.once("dialog",lambda d:d.accept())
+                page.locator("#squadBookmarkCopy").click()
+                page.wait_for_function("document.getElementById('squadBookmarkStatus').textContent.includes('Personal copy saved')")
+                peer=next(r for r in native.list() if r["system"]=="Remote")
+                assert peer["address"] is None and peer["coordinates"] is None
+                page.locator("#squadBookmarkShip").click()
+                page.wait_for_function("document.getElementById('routeDestination').value==='Remote'")
+                assert app.coordinate_navigation.target is None
+                page.locator("#bookmarkQuery").fill("canyon");page.locator("#bookmarkSearch").click()
+                page.wait_for_function("document.getElementById('bookmarkPage').textContent.includes('1 matches')")
+                page.locator("#bookmarkRows").select_option(original["id"])
+                page.locator("#bookmarkShare").click()
+                page.locator("#squadBookmarkEditor").wait_for(state="visible")
+                assert page.locator("#squadBookmarkNotes").input_value()==""
+                assert all(c["action"]!="share" for c in squad_calls)
+                page.locator("#squadBookmarkName").fill("Public canyon")
+                page.locator("#squadBookmarkNotes").fill("Squad-only notes")
+                page.locator("#squadBookmarkIdentity").uncheck()
+                page.locator("#squadBookmarkSave").click()
+                page.wait_for_function("document.getElementById('squadBookmarkStatus').textContent.includes('Shared bookmark confirmed')")
+                assert page.locator("#squadBookmarkRows option").count()==3
+                outgoing=next(c["row"] for c in web_fixture.calls if c["action"]=="share")
+                assert outgoing["notes"]=="Squad-only notes" and outgoing["address"] is None and "favorite" not in outgoing
+                assert "Edited on tablet" not in str(outgoing)
+                own=next(r for r in web_fixture.rows.values() if r["canEdit"])
+                page.locator("#squadBookmarkRows").select_option(own["key"])
+                page.locator("#squadBookmarkEdit").click()
+                page.locator("#squadBookmarkNotes").fill("Updated shared notes")
+                page.locator("#squadBookmarkSave").click()
+                page.wait_for_function("document.getElementById('squadBookmarkStatus').textContent.includes('Shared changes confirmed')")
+                page.locator("#squadBookmarkRows").select_option(own["key"])
+                page.once("dialog",lambda d:d.accept())
+                page.locator("#squadBookmarkDelete").click()
+                page.wait_for_function("document.getElementById('squadBookmarkStatus').textContent.includes('Shared bookmark deleted')")
+                assert len(web_fixture.rows)==1 and any(r["id"]==original["id"] for r in native.list())
                 # No additional requests on ordinary /api/state polling.
-                count=len(calls);page.wait_for_timeout(1300);assert len(calls)==count
+                count=len(calls);squad_count=len(squad_calls);page.wait_for_timeout(1300)
+                assert len(calls)==count and len(squad_calls)==squad_count
                 page.locator("#bookmarkQuery").fill("");delay_next.set();page.locator("#bookmarkSearch").click()
                 assert delay_entered.wait(2)
                 other=publish("Other","s2")
@@ -168,6 +234,7 @@ with TemporaryDirectory() as temp:
                 assert page.locator("#bookmarkRows option").count()==1
                 assert "private" not in page.locator("#bookmarkDetails").text_content().lower()
                 assert page.locator("#carrierRouteDestination").input_value()==""
+                assert page.locator("#squadBookmarkRows option").count()==1
                 assert not errors,errors
                 browser.close()
     finally:

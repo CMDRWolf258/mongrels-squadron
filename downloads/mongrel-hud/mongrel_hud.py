@@ -659,6 +659,7 @@ SCOUT_ALERT_ACK_URL = "http://127.0.0.1:43857/v1/site-feed/ack"
 SCOUT_CARGO_PRIORITY_URL = "http://127.0.0.1:43857/v1/cargo-priority"
 SCOUT_ROUTE_CONTROL_URL = "http://127.0.0.1:43857/v1/route"
 SCOUT_BOOKMARK_URL = "http://127.0.0.1:43857/v1/personal-bookmarks"
+SCOUT_SQUAD_BOOKMARK_URL = "http://127.0.0.1:43857/v1/squad-bookmarks"
 SCOUT_SURVEYOR_CONTROL_URL = "http://127.0.0.1:43857/v1/exploration/control"
 SCOUT_COLONIZATION_CONTROL_URL = "http://127.0.0.1:43857/v1/colonization/control"
 SCOUT_MINING_REPORT_URL = "http://127.0.0.1:43857/v1/mining/report"
@@ -10712,9 +10713,10 @@ class MongrelHudApp:
         except (OSError,ValueError,TypeError,RecursionError):
             return {"ok":False,"error":"odyssey_inventory_unavailable"}
 
-    def personal_bookmark_control(self, body):
+    def personal_bookmark_control(self, body, *, squad=False):
         """Only an explicit paired Controller request reaches Scout's library."""
-        failure={"ok":False,"error":"bookmarks_unavailable"}
+        failure={"ok":False,"error":"squad_bookmarks_unavailable" if squad else "bookmarks_unavailable"}
+        capability="squadBookmarksV1" if squad else "personalBookmarksV1"
         def scope():
             with self.lock:
                 sc=self.snapshot.data
@@ -10723,7 +10725,7 @@ class MongrelHudApp:
                 if (not self.snapshot.connected or type(stamp) not in (int,float)
                         or not 0<=time.monotonic()-stamp<=5 or not isinstance(sc,dict)
                         or sc.get("source")!="standalone-scout-hud-compatibility"
-                        or "personalBookmarksV1" not in (sc.get("supportedCapabilities") or [])
+                        or capability not in (sc.get("supportedCapabilities") or [])
                         or not isinstance(token,str) or not re.fullmatch(r"[0-9a-f]{32}",token)
                         or not sc.get("commander") or not sc.get("sessionId")):
                     return None
@@ -10734,15 +10736,21 @@ class MongrelHudApp:
         try:
             raw=json.dumps(body,ensure_ascii=True,allow_nan=False,separators=(",",":")).encode("ascii")
             if len(raw)>16384:return {"ok":False,"error":"bookmark_request_rejected"}
-            request=urllib.request.Request(SCOUT_BOOKMARK_URL,data=raw,headers={
-                "Content-Type":"application/json","Accept":"application/json","X-Mongrel-HUD-Bookmarks":"1"},method="POST")
-            with urllib.request.urlopen(request,timeout=2.0) as response:
-                raw=response.read(128*1024+1)
-            if len(raw)>128*1024 or scope()!=expected:return failure
+            request=urllib.request.Request(SCOUT_SQUAD_BOOKMARK_URL if squad else SCOUT_BOOKMARK_URL,data=raw,headers={
+                "Content-Type":"application/json","Accept":"application/json",
+                ("X-Mongrel-HUD-Squad-Bookmarks" if squad else "X-Mongrel-HUD-Bookmarks"):"1"},method="POST")
+            with urllib.request.urlopen(request,timeout=24.0 if squad else 2.0) as response:
+                limit=(256 if squad else 128)*1024
+                raw=response.read(limit+1)
+            if len(raw)>limit or scope()!=expected:return failure
             result=json.loads(raw)
             if not isinstance(result,dict):return failure
             if result.get("ok") is True and result.get("scope")==expected[2]:return result
-            if result.get("error") in ("bookmark_request_rejected","bookmark_changed","bookmark_library_unavailable","bookmark_duplicate","bookmark_library_full"):
+            errors=("bookmark_changed","bookmark_duplicate","squad_bookmarks_busy","squad_bookmarks_refresh_required",
+                    "squad_membership_required","squad_token_required","squad_request_rejected","location_exists","capacity",
+                    "stale_revision","invalid_request") if squad else ("bookmark_request_rejected","bookmark_changed",
+                    "bookmark_library_unavailable","bookmark_duplicate","bookmark_library_full")
+            if result.get("error") in errors:
                 return {"ok":False,"error":result["error"]}
             return failure
         except (OSError,ValueError,TypeError,RecursionError):
@@ -14660,6 +14668,8 @@ def make_handler(app: MongrelHudApp):
             try:
                 if path == "/api/personal-bookmarks":
                     result = app.personal_bookmark_control(body)
+                elif path == "/api/squad-bookmarks":
+                    result = app.personal_bookmark_control(body,squad=True)
                 elif path == "/api/surface-coordinate-target":
                     result = app.coordinate_navigation_control(body)
                 elif path == "/api/intelligence":
