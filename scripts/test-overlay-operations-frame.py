@@ -10,8 +10,8 @@ from host import fixtures
 now=datetime(2026,12,15,tzinfo=timezone.utc)
 def stamp(age): return (now-timedelta(seconds=age)).isoformat()
 orders=[{"id":"private-order","system":"Diaba","task":"Build faction influence","priority":"HIGH",
-         "progress":{"current":18,"target":30,"percent":60,"unit":"INF","met":False}},
-        {"system":"Other","task":"Trade profit","progress":{"current":0,"target":100,"percent":0,"unit":"Cr","met":False}}]
+         "progress":{"coverageState":"complete","observedAt":stamp(60),"current":18,"target":30,"percent":60,"unit":"INF","met":False}},
+        {"system":"Other","task":"Trade profit","progress":{"coverageState":"complete","observedAt":stamp(60),"current":0,"target":100,"percent":0,"unit":"Cr","met":False}}]
 routes=[{"id":"private-route","title":"Supply loop","state":"active","loopProfit":16500000,"profitPerTon":13371,
          "legs":[{"commodity":"Steel","sourceSystem":"Diaba","sourceStation":"Port",
                   "destinationSystem":"Other","destinationStation":"Refinery","tripProfit":8250000}]},

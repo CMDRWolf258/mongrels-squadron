@@ -55,3 +55,6 @@
 
 .member-orders-frontier{display:grid;justify-items:end;gap:5px;margin-top:7px}.member-orders-frontier .btn{min-width:126px}.member-orders-frontier .is-attention{border-color:rgba(255,209,102,.56);background:rgba(255,209,102,.10);color:#ffe09a}.member-orders-frontier .is-attention:hover{background:rgba(255,209,102,.16)}.member-orders-frontier>small{max-width:230px;color:var(--muted);font-size:.56rem;line-height:1.35;text-align:right}.member-orders-frontier>small.is-warning{color:#ffd18a}
 @media(max-width:760px){.member-orders-frontier{justify-items:start}.member-orders-frontier>small{text-align:left;max-width:none}}
+
+.mc-progress-coverage{display:block;color:var(--muted,#a9b6c7);font-size:.73rem;line-height:1.4;margin:.3rem 0}
+.mc-progress-coverage.is-incomplete{color:#f3c66b}

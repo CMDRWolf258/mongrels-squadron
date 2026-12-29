@@ -15,7 +15,7 @@ from mission_observation import normalize_requirement
 
 from website_credentials import CredentialStore
 from website_identity import _get,identity_record,PATH,MAX_RESPONSE
-from website_feed import FEED,FEED_LIMIT,project as validate_feed
+from website_feed import FEED,FEED_LIMIT,project as validate_feed,progress_fields
 from inventory import stamp
 
 REFRESH_SECONDS=60
@@ -56,12 +56,15 @@ def coords(value):
         return value
     return None
 
-def order(row):
+def order(row,now=None):
     out=fields(row,"id system faction priority task detail status","revision")
     if isinstance(row.get("reporting"),dict):
         out["reporting"]=fields(row["reporting"],"type","target","blitz")
     if isinstance(row.get("progress"),dict):
-        out["progress"]=fields(row["progress"],"unit","current target percent manual verified","met")
+        raw=row["progress"]
+        qualified=progress_fields(raw,now)
+        out["progress"]={**fields(raw,"unit cacheStatus","target manual verified"),
+                         **{k:v for k,v in qualified.items() if v is not None}}
     return out
 
 def attention(row):
@@ -189,7 +192,7 @@ def project_hud_feed(data,owner,commander,now=None):
         result={"generatedAt":checked["generatedAt"],
                 "viewer":fields(data["viewer"],"commander spokenName access"),
                 "mission":{**fields(mission,"title updatedAt","orderCount attentionCount"),
-                    "orders":rows(mission["orders"],24,order),
+                    "orders":rows(mission["orders"],24,lambda row:order(row,now or datetime.now(timezone.utc))),
                     "attention":rows(mission.get("attention",[]),8,attention)},
                 "trade":{**fields(trade,"","activeCount"),"routes":rows(trade["routes"],8,route)},
                 "scout":{"summary":fields(scout.get("summary",{}),"","available claimed fresh priority coordinates"),

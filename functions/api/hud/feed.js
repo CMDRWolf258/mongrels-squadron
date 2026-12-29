@@ -258,7 +258,7 @@ export function orderProgress(order,progressState={}){
   const verified=Number(progressState?.verifiedSummaries?.[id]?.contribution)||0;
   const current=Math.max(0,Math.round((manual+verified)*10)/10);
   const unit=type==='inf'?'INF':type==='cz'?'CZ pts':['bounties','trade','exploration'].includes(type)?'M Cr':'';
-  return{
+  const base={
     current,
     target,
     percent:target!==null&&target>0?Math.max(0,Math.min(100,Math.round((current/target)*1000)/10)):null,
@@ -267,6 +267,26 @@ export function orderProgress(order,progressState={}){
     verified:Math.max(0,Math.round(verified*10)/10),
     met:target!==null&&current>=target,
   };
+  if(!type)return base;
+  const coverage=progressState.progressCoverage;
+  const manualState=coverage?.manual?.state||'unavailable';
+  const verifiedState=coverage?.verified?.state||'unavailable';
+  const complete=['complete','no_sources'].includes(manualState)&&verifiedState==='complete';
+  const state=complete?'complete':verifiedState==='no_sources'&&['complete','no_sources'].includes(manualState)?'no_sources':
+    [manualState,verifiedState].includes('partial')||[manualState,verifiedState].includes('complete')?'partial':'unavailable';
+  return {...base,
+    // Older Scout/HUD readers drop unknown fields; null rather than a
+    // misleading numerical total protects them without a new protocol.
+    current:complete?base.current:null,percent:complete?base.percent:null,met:complete?base.met:null,
+    manual:manualState==='unavailable'?null:base.manual,
+    verified:['complete','partial'].includes(verifiedState)?base.verified:null,
+    coverageState:state,
+    // CZ losses can be negative, so do not assert the subtotal is a lower bound.
+    recordedSubtotal:complete||[manualState,verifiedState].some(s=>s==='complete'||s==='partial')?Math.round((manual+verified)*10)/10:null,
+    observedAt:coverage?.observedAt||null,
+    cacheStatus:coverage?.cacheStatus||null,
+  };
+
 }
 
 // Prices cannot be negative. Signed profit is an estimate, not a reward.
