@@ -376,6 +376,9 @@ class Desktop:
         elif action=="surface_destinations":
             from surface_destination_ui import show
             window=show(self)
+        elif action=="personal_bookmarks":
+            from personal_bookmark_ui import show
+            window=show(self)
         elif action=="hud_control":
             # The renderer requests a dialog, not a bridge ownership change.
             if self.hud_bridge is not None or self.restore_pending:
