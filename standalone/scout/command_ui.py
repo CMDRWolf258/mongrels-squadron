@@ -338,6 +338,7 @@ class CommandShell:
         p=self.pages["Navigation"]
         self.section(p,"Route Director","Current verified route progress. Plot, activate and cancel routes from the existing HUD controller.")
         self.action(p,"Personal bookmarks",self.show_bookmarks).pack(anchor="w",pady=(0,6))
+        self.action(p,"Race courses",self.show_race_courses).pack(anchor="w",pady=(0,6))
         self.service_grid(p,("Navigation","Scout Link"))
         self.cards(p,[("Destination","navigation0",None),("Next waypoint","navigation1",None)],columns=2)
         self.cards(p,[("Remaining targets","navigation2",None),("Completion","navigation3",None)],columns=2)
@@ -380,6 +381,10 @@ class CommandShell:
         self.activity_history=None
         self.activity_rows=[]
         self.render_activity()
+
+    def show_race_courses(self):
+        from race_course_ui import show
+        show(self.app)
 
     def show_bookmarks(self):
         from personal_bookmark_ui import show

@@ -378,6 +378,9 @@ class Desktop:
         elif action=="surface_destinations":
             from surface_destination_ui import show
             window=show(self)
+        elif action=="race_courses":
+            from race_course_ui import show
+            window=show(self)
         elif action=="personal_bookmarks":
             from personal_bookmark_ui import show
             window=show(self)
