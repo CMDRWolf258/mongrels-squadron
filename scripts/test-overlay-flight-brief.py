@@ -171,8 +171,8 @@ def browser_test(data):
                 return out
             out=draw(example_frame)
             assert out["flight"]["warning"]=="true" and out["hold"]=="230 / 300 t"
-            assert out["flight"]["visible"] and out["flight"]["rows"],out
             page.screenshot(path=str(art/f"flight-{width}.png"),omit_background=True)
+            assert out["flight"]["visible"] and out["flight"]["rows"],(width,height,out)
             waiting={**data,"observation":None,"rows":[{"commodity":"Platinum","tons":150}]}
             out=draw({**example_frame,"logisticsFlight":waiting})
             assert out["flight"]["warning"]=="false" and "unavailable" in out["flight"]["hold"]

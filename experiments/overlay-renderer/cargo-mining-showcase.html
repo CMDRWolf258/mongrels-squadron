@@ -142,6 +142,28 @@ body{font-family:var(--chrome-font);font-variant-numeric:tabular-nums}
 #flightRows .row strong{overflow-wrap:anywhere}
 #flightOmitted:empty{display:none}
 #flightFoot{color:var(--muted);font-size:11px;margin-top:4px;overflow-wrap:anywhere}
+/* A narrow flight brief must retain a readable first cargo row. Compact only
+   the active combined panel; an ordinary Cargo Hold keeps its existing face. */
+@media(max-width:340px){
+ [aria-label="Cargo hold preview"]:has(#flightBrief:not([hidden])) header{padding-bottom:5px}
+ [aria-label="Cargo hold preview"]:has(#flightBrief:not([hidden])) .headline{margin-top:4px;line-height:1.2}
+ [aria-label="Cargo hold preview"]:has(#flightBrief:not([hidden])) .track{margin:5px 0;height:7px}
+ [aria-label="Cargo hold preview"]:has(#flightBrief:not([hidden])) .metrics{margin:5px 0}
+ [aria-label="Cargo hold preview"]:has(#flightBrief:not([hidden])) .metrics strong{font-size:18px;line-height:1.2}
+ [aria-label="Cargo hold preview"]:has(#flightBrief:not([hidden])) .group{padding:5px 0 3px}
+ #flightBrief{margin:5px 0;padding:6px 7px}
+ .flight-kicker{gap:2px;font-size:10px;letter-spacing:.035em;line-height:1.2}
+ #flightTitle{font-size:14px;line-height:1.25;margin:3px 0}
+ .flight-locations{gap:4px;margin:4px 0}
+ .flight-label{font-size:10px;line-height:1.2}
+ .flight-value{line-height:1.25}
+ .flight-summary{font-size:12px;gap:3px 8px;padding:3px 0}
+ #flightHold{font-size:12px;line-height:1.25;margin:2px 0}
+ #flightRows .row{padding:3px 0;line-height:1.25}
+ #flightRows .detail,#flightOmitted,#flightFoot{font-size:11px;line-height:1.25}
+ #flightFoot{margin-top:3px}
+}
+
 </style></head><body>
 <!-- MONGREL_ICON_SUBSET_START -->
 <svg xmlns="http://www.w3.org/2000/svg" width="0" height="0" aria-hidden="true" style="position:absolute;overflow:hidden">

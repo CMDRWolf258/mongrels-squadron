@@ -33,9 +33,12 @@ def instrument_html(root,kind):
         if(fits()||(!d&&!flight))break;
         // Reduce the longest list first; retain source order and explicit counts.
         const key=keys.reduce((a,b)=>counts[b]>counts[a]?b:a,keys[0]);
-        if(flightCount>counts[key]){flightCount--;continue;}
-        if(!counts[key])break;
-        counts[key]--;
+        // Preserve at least one proposed commodity when possible. On very
+        // small windows only, the final row may be omitted with its count.
+        if(flightCount>1&&flightCount>counts[key]){flightCount--;continue;}
+        if(counts[key]){counts[key]--;continue;}
+        if(flightCount){flightCount--;continue;}
+        break;
       }
       const groupText=document.getElementById(kind==="cargo"?"cargoRows":"miningRows");
       return JSON.stringify({...Object.fromEntries(fields.map(k=>[k,document.getElementById(k).textContent])),
