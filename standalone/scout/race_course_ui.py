@@ -44,7 +44,7 @@ def observed_fighter(app):
             and type(flags) is int and bool(flags&(1<<25)))
 
 
-def capture_unavailable(app,scope,state=None,age=None):
+def capture_unavailable(app,scope,state=None,age=None,*,authoring=False):
     """Explain rejection using observed status only; no new capture authority."""
     if scope is None or scope!=scope_for(app):
         return "Waiting for verified commander journal. Stay in position and retry after Scout recovers."
@@ -56,11 +56,12 @@ def capture_unavailable(app,scope,state=None,age=None):
         return "Scout/HUD surface feed is unavailable or stale. Confirm both programs are running."
     read=state.get("surfaceRead") or {};raw=state.get("surfaceMining") or {}
     when=stamp(raw.get("surfaceObservedAt"))
-    if when is not None and (datetime.now(timezone.utc)-when).total_seconds()>5:
+    if not authoring and when is not None and (datetime.now(timezone.utc)-when).total_seconds()>5:
         return "Elite's last position is over 5 seconds old. Waiting for a fresh Status.json update."
     return {
         "status_read_gap":"Status.json is temporarily unreadable. Stay in position and retry after the next update.",
         "surface_mode_changed":"Surface flight is not qualified. Leave supercruise/glide and use the main ship or SRV.",
+        "qualified":"Position report is available but race vehicle or current journal identity could not be verified.",
         "body_not_current":"Status body does not match the current journal body. Wait for Scout to verify it.",
         "surface_timestamp_unqualified":"Surface timestamp is not current. If it persists, check Windows clock sync.",
         "surface_fields_missing":"Elite has not supplied a complete body/latitude/longitude fix. Wait for a complete position update.",
@@ -74,12 +75,24 @@ def current_fix(app,scope):
     """Explicit editor capture; return a verified fix or a specific error."""
     if scope is not None and scope==scope_for(app) and observed_fighter(app):
         return None,capture_unavailable(app,scope)
-    fix=current_race_fix(app,scope)
-    if fix is not None:return fix,None
     bridge=getattr(app,"hud_bridge",None)
     if scope is None or scope!=scope_for(app) or bridge is None:return None,capture_unavailable(app,scope)
-    # Explicit capture only. No new poller, no change to the HUD's target,
-    # and no access to the private saved surface-destination file.
+    author=getattr(bridge,"race_capture_observation",None)
+    if callable(author):
+        fix=author()
+        if scope!=scope_for(app) or bridge is not getattr(app,"hud_bridge",None):return None,capture_unavailable(app,scope)
+        observed=observed_location(app.last_snapshot)
+        if (fix and isinstance(fix.get("commander"),str) and fix["commander"].casefold()==scope[1].casefold()
+                and observed and fix["systemAddress"]==observed["address"] and fix["system"]==observed["system"]):
+            return fix,None
+        # Do not fall back to display data or a live sample that bypasses the
+        # new authoring restrictions. Read the rejection detail only.
+        state,age=bridge.read_state()
+        return None,capture_unavailable(app,scope,state,age,authoring=True)
+    # Compatibility/test bridges lacking the explicit read can only use fresh
+    # direct fixes. The production bridge always supports the authoring read.
+    fix=current_race_fix(app,scope)
+    if fix is not None:return fix,None
     state,age=bridge.read_state()
     if scope!=scope_for(app) or bridge is not getattr(app,"hud_bridge",None):return None,capture_unavailable(app,scope)
     fix=qualified_fix(state,age,scope[1])
@@ -87,6 +100,23 @@ def current_fix(app,scope):
     if not fix or not observed or fix["systemAddress"]!=observed["address"] or fix["system"]!=observed["system"]:
         return None,capture_unavailable(app,scope,state,age)
     return fix,None
+
+
+def report_age_text(fix):
+    age=fix.get("reportedAgeSeconds",0)
+    if age<5:return ""
+    if age<60:return f"Game report {int(age)} s old."
+    return f"Game report {int(age//60)} min {int(age%60)} s old."
+
+
+def same_report(left,right):
+    """Revalidate the scope and reported coordinates after a confirmation.
+
+    A newer timestamp with unchanged coordinates is fine (fuel can update).
+    """
+    fields=("scopeToken","vehicle","systemAddress","system","body","planetRadius",
+            "latitude","longitude","altitude","altitudeDatum")
+    return all(left.get(k)==right.get(k) for k in fields)
 
 
 def distance_text(m):
@@ -345,7 +375,7 @@ class RaceCourseDialog:
             fix,reason=current_fix(self.app,self.scope)
             if fix is None:raise ValueError(reason)
             self.load_course({**identity(fix),"name":"New course","vehicle":"Ship","layout":"Point-to-point","laps":1,"notes":"","checkpoints":[]})
-            self.status.set("New course captured on current body. Add checkpoints, then save.")
+            self.status.set(("New course on current body. Add checkpoints, then save. "+report_age_text(fix)).strip())
         except ERRORS as exc:self.status.set(str(exc) if isinstance(exc,ValueError) else "Surface fix unavailable.")
 
     def open_selected(self):
@@ -403,11 +433,32 @@ class RaceCourseDialog:
         try:
             fix,reason=current_fix(self.app,self.scope)
             if fix is None:raise ValueError(reason)
+            course=self.course;scope=self.scope;bridge=getattr(self.app,"hud_bridge",None)
+            # A busy/stationary game may leave a valid report unchanged. For
+            # genuinely old reports ask once on this explicit capture rather
+            # than require motion. Revalidate after the modal event loop.
+            if fix.get("reportedAgeSeconds",0)>30:
+                height=f" · {fix['altitude']:.0f} m ({fix['altitudeDatum']})" if "altitude" in fix else ""
+                if not messagebox.askyesno("Use last reported position?",
+                        f"{report_age_text(fix)}\n{fix['body']}\n"
+                        f"{fix['latitude']:.6f}, {fix['longitude']:.6f}{height}\n\n"
+                        "Are you still at this position? Capture it as the checkpoint?",
+                        parent=self.window):
+                    self.status.set("Capture cancelled. No checkpoint added.")
+                    return
+                if not self.allowed() or self.course is not course or self.scope!=scope or bridge is not getattr(self.app,"hud_bridge",None):return
+                latest,reason=current_fix(self.app,scope)
+                if latest is None or not same_report(fix,latest):
+                    raise ValueError(reason or "Reported position changed. Capture again at your intended position.")
+                fix=latest
             p=capture_checkpoint(self.course,fix,self.point_vars["name"].get(),float(self.point_vars["radius"].get()))
             if self.course["planetRadius"] is None and fix["planetRadius"] is not None:self.radius_evidence=fix
             self.append_point(p)
+            detail=report_age_text(fix)
             if self.vars["vehicle"].get()=="Ship" and p.get("altitude") is None:
-                self.status.set("Checkpoint captured without altitude. Edit height/reference or recapture when available.")
+                self.status.set(("Checkpoint captured without altitude. Edit height/reference or recapture when available. "+detail).strip())
+            elif detail:
+                self.status.set("Checkpoint added from latest reported position. "+detail+" Save course to keep changes.")
         except ERRORS as exc:self.status.set(str(exc) if isinstance(exc,ValueError) else "Fresh matching surface fix unavailable.")
 
     def append_point(self,p):

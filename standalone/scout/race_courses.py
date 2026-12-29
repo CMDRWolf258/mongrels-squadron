@@ -115,7 +115,22 @@ def preview(course):
 
 
 def qualified_fix(state,age,commander,now=None):
-    """Capture only the strict direct bridge sample, never held display data.
+    """Strict live race sample; never authorize a crossing from an old report."""
+    return _surface_fix(state,age,commander,now,authoring=False)
+
+
+def authoring_fix(state,age,commander,now=None):
+    """Latest directly read report for explicit course authoring only.
+
+    The bridge must independently prove the current journal/body fence.
+    Status.json is change-driven; a stationary ship may not update it every
+    five seconds. The editor surfaces observation age, not a live claim.
+    """
+    return _surface_fix(state,age,commander,now,authoring=True)
+
+
+def _surface_fix(state,age,commander,now,*,authoring):
+    """Accept only direct bridge data, never held display data.
 
     Do not infer a latitude, longitude, body, or radius from a bookmark, old
     fix, renderer, or journal body name. No altitude datum is asserted yet.
@@ -136,7 +151,9 @@ def qualified_fix(state,age,commander,now=None):
         if not isinstance(stamp,str) or len(stamp)>64:return None
         observed=datetime.fromisoformat(stamp.replace("Z","+00:00"))
         now=now or datetime.now(timezone.utc)
-        if observed.tzinfo is None or not 0<=(now-observed).total_seconds()<=5:return None
+        if observed.tzinfo is None:return None
+        reported_age=(now-observed).total_seconds()
+        if reported_age<0 or (not authoring and reported_age>5):return None
         scope=identity({"system":system.get("name"),"systemAddress":system.get("address"),
                         "body":raw.get("bodyName"),"planetRadius":raw.get("planetRadius")})
         lat=number(raw.get("latitude"),-90,90);lon=number(raw.get("longitude"),-180,180)
