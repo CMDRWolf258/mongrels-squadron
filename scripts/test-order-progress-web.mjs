@@ -8,7 +8,7 @@ const ctx=vm.createContext({document:{querySelector(){return node()},createEleme
   window:{addEventListener(){}},Date,Intl,console,setTimeout(){},clearTimeout(){}});
 const marker="  frontierSync?.addEventListener('click',syncFrontierActivity);";
 assert.ok(code.includes(marker));
-vm.runInContext(code.replace(marker,"  window.progressFixture=reportBlock;\n"+marker),ctx);
+vm.runInContext(code.replace(marker,"  window.progressFixture=reportBlock; window.personalFixture=personalOrderEvidence; window.reviewFixture=manualComparison; window.clearReviewFixture=clearManualComparison;\n"+marker),ctx);
 const block=ctx.window.progressFixture;
 const order={id:'test',task:'Influence',reporting:{type:'inf',target:8}};
 const current=new Date().toISOString();
@@ -30,3 +30,64 @@ assert.doesNotMatch(html('complete',8,new Date(Date.now()-601000).toISOString())
 assert.doesNotMatch(html('complete',8,current,'unavailable'),/TARGET MET|mc-progress-track/);
 assert.match(block(order,{},[],null,null,null).innerHTML,/PROGRESS UNAVAILABLE/);
 console.log('Website progress card markup: complete, genuine zero, incomplete above target, no sources, unavailable, expired, manual reporting retained');
+
+// Manual fallback evidence is deliberately advisory, current-work-cycle
+// scoped, personal only, and entirely derived from already-loaded data.
+const now=Date.now();
+const personalOrder={...order,revision:3,workCycle:{cycleId:'work-1'}};
+const personal={orderId:'test',sourceCycleId:'work-1',revision:3,type:'inf',unit:'INF',contribution:5,eventCount:7};
+const event=(t,contribution=1,overrides={})=>({timestamp:new Date(t).toISOString(),orderMatches:[{...personal,contribution,...overrides}]});
+const personalPayload={connected:true,orderCycleId:'published-1',verifiedOrders:[personal],recentEvents:[
+    ...Array.from({length:8},(_,i)=>event(now-i*1000,1)),
+    event(now-10,99,{sourceCycleId:'old'}),event(now-20,99,{revision:2}),
+    event(now-30,99,{type:'trade',unit:'M Cr'}),event(now-40,99,{orderId:'other'}),
+    event(now+10000,99),
+]};
+const evidence=(payload=personalPayload,readAt=now)=>ctx.window.personalFixture(personalOrder,'published-1',payload,readAt,now);
+const own=evidence();
+assert.equal(own.total.contribution,5);
+assert.equal(own.recent.length,5);
+assert.equal(own.recentMore,3);
+assert.ok(own.recent.every(r=>r.contribution===1));
+assert.equal(own.recent[0].timestamp,new Date(now).toISOString());
+for(const bad of [
+  {...personalPayload,connected:false},{...personalPayload,orderCycleId:'previous'},
+  {...personalPayload,verifiedOrders:[{...personal,sourceCycleId:'old'}]},
+  {...personalPayload,verifiedOrders:[{...personal,revision:2}]},
+  {...personalPayload,verifiedOrders:[{...personal,orderId:'other'}]},
+  {...personalPayload,verifiedOrders:[{...personal,unit:'M Cr'}]},
+  {...personalPayload,verifiedOrders:[{...personal,type:'trade'}]},
+  {...personalPayload,verifiedOrders:[{...personal,contribution:0}]},
+  {...personalPayload,verifiedOrders:[personal,personal]},
+])assert.equal(evidence(bad),null);
+assert.equal(evidence(personalPayload,now-600001),null);
+assert.equal(evidence(personalPayload,now+5001),null);
+assert.equal(evidence(personalPayload,null),null);
+const personalSummary={workCycleId:'work-1',revision:3,squad:{score:2},viewer:{score:2}};
+const report={id:'m1',orderId:'test',workCycleId:'work-1',reportType:'inf',score:2,canEdit:true,canDelete:true};
+const comparison=ctx.window.reviewFixture;
+assert.equal(comparison(personalOrder,personalSummary,[report],own,'complete').manualTotal,2);
+assert.equal(comparison(personalOrder,personalSummary,[report,{...report,id:'m2',workCycleId:'old',score:99}],own,'partial').manualTotal,2);
+for(const reportRows of [[],[{...report,workCycleId:'old'}],[{...report,reportType:'trade'}],[{...report,orderId:'other'}],[{...report,score:0}]])
+  assert.equal(comparison(personalOrder,personalSummary,reportRows,own,'complete'),null);
+assert.equal(comparison(personalOrder,personalSummary,[report],own,'unavailable'),null);
+assert.equal(comparison(personalOrder,{...personalSummary,workCycleId:'old'},[report],own,'complete'),null);
+const qualified={observedAt:current,manual:{state:'complete'},verified:{state:'complete'}};
+const reviewHtml=block(personalOrder,personalSummary,[report],personal,{contribution:5},qualified,own).innerHTML;
+assert.match(reviewHtml,/TRACKED 7 \/ 8 INF/);
+assert.match(reviewHtml,/Possible overlap · compare your records/);
+assert.match(reviewHtml,/Manual records shown <b>2 INF<\/b>/);
+assert.match(reviewHtml,/Scout verified <b>5 INF<\/b>/);
+assert.match(reviewHtml,/These may be separate actions/);
+assert.match(reviewHtml,/no contribution or reward was changed/);
+assert.match(reviewHtml,/Showing 5 of 8 matches/);
+assert.doesNotMatch(reviewHtml,/99 INF|confirmed duplicate|already counted/);
+assert.doesNotMatch(block(personalOrder,personalSummary,[report],personal,{contribution:5},
+  {...qualified,observedAt:new Date(now-601000).toISOString()},own).innerHTML,/Possible overlap/);
+assert.match(block(personalOrder,personalSummary,[report],personal,{contribution:5},qualified,
+  evidence({...personalPayload,recentEvents:[]})).innerHTML,/totals are not proof of overlap/);
+let removed=false,reset=false;
+const hint={textContent:'Possible overlap',classList:{remove(name){reset=name==='mc-manual-review-hint'}}};
+ctx.window.clearReviewFixture({querySelector(sel){return sel==='.mc-manual-comparison'?{remove(){removed=true}}:hint;}});
+assert.ok(removed&&reset&&hint.textContent==='Only report work Scout did not capture');
+console.log('Manual review: exact personal cycle/revision/unit, bounded matching evidence, stale/ambiguous/zero suppression, no score change, no duplicate assertion, expiry cleanup');

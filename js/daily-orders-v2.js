@@ -17,6 +17,7 @@
   let loadSequence=0;
   let reportsPayloadCache=null;
   let frontierPayloadCache=null;
+  let frontierReadAt=null;
 
   const esc=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const n=value=>Number.isFinite(Number(value))?Number(value):0;
@@ -128,6 +129,16 @@
         const line=node.querySelector('.mc-progress-coverage');
         if(line){line.textContent='Progress read expired · refresh Mission Control';line.classList.add('is-incomplete');}
         node.querySelectorAll('.mc-progress-sources span').forEach(el=>{el.textContent='Source read expired';});
+        clearManualComparison(node);
+      }
+    });
+    document.querySelectorAll('[data-personal-read-at]').forEach(node=>{
+      const readAt=Number(node.dataset.personalReadAt);
+      if(!recentPersonalRead(readAt)){
+        node.removeAttribute('data-personal-read-at');
+        const line=node.querySelector('.mc-verified-progress');
+        if(line)line.remove();
+        clearManualComparison(node);
       }
     });
     document.querySelectorAll('[data-cycle-target]').forEach(node=>{
@@ -288,6 +299,7 @@
       if(reportsPayload.cycleId!==ordersPayload.cycleId){reportsPayload.summaries={};reportsPayload.verifiedSummaries={};reportsPayload.reports=[];reportsPayload.progressCoverage=null;}
       reportsPayloadCache=reportsPayload;
       frontierPayloadCache=frontierPayload;
+      frontierReadAt=frontierPayload?Date.now():null;
       render(ordersPayload,reportsPayload,frontierPayload);
     }catch(error){console.error('Mission Control structured order view failed',error);}
   }
@@ -350,12 +362,13 @@
         const pair=document.createElement('div');pair.className='mc-order-pair';
         pair.append(orderBrief(order,i,payload?.rewardPolicies?.[order.id]||null));
         if(spec(order).type){
-          const verified=(Array.isArray(frontierPayload?.verifiedOrders)?frontierPayload.verifiedOrders:[]).find(item=>String(item.orderId)===String(order.id));
+          const evidence=personalOrderEvidence(order,payload.cycleId,frontierPayload,frontierReadAt);
+          const verified=evidence?.total||null;
           const verifiedSquad=reportPayload?.verifiedSummaries?.[order.id]||null;
           const summary=reportPayload.summaries?.[order.id];
           const relevant=summary?.workCycleId===(cycleFor(order)?.cycleId||payload.cycleId)
             &&summary?.revision===Math.max(1,Math.floor(Number(order.revision)||1));
-          pair.append(reportBlock(order,relevant?summary:null,relevant?reportPayload.reports||[]:[],verified,relevant?verifiedSquad:null,relevant?reportPayload.progressCoverage:null));
+          pair.append(reportBlock(order,relevant?summary:null,relevant?reportPayload.reports||[]:[],verified,relevant?verifiedSquad:null,relevant?reportPayload.progressCoverage:null,evidence));
         }
         else{const empty=document.createElement('div');empty.className='mc-no-report';empty.innerHTML='<span>REPORTING</span><strong>No report requested</strong><p>Complete this order as briefed.</p>';pair.append(empty);}
         pairs.append(pair);
@@ -375,7 +388,74 @@
     return el;
   }
 
-  function reportBlock(order,summary,reports=[],verified=null,verifiedSquad=null,coverage=null){
+  function recentPersonalRead(readAt,now=Date.now()){
+    return Number.isFinite(readAt)&&Number.isFinite(now)&&now-readAt>=-5000&&now-readAt<=600000;
+  }
+
+  // Use only the signed-in commander's already-returned personal status.
+  // Same order/cycle is evidence of co-presence, NEVER of a duplicate action.
+  function personalOrderEvidence(order,publishedCycleId,payload,readAt,now=Date.now()){
+    const workCycleId=cycleFor(order)?.cycleId||publishedCycleId;
+    const type=spec(order).type,unit=type==='inf'?'INF':CREDIT_TYPES.has(type)?'M Cr':null;
+    const revision=Math.max(1,Math.floor(Number(order?.revision)||1));
+    if(!unit||!order?.id||!publishedCycleId||!workCycleId||payload?.connected!==true||
+       payload.orderCycleId!==publishedCycleId||!recentPersonalRead(readAt,now))return null;
+    const same=row=>row?.orderId===order.id&&row.sourceCycleId===workCycleId&&row.revision===revision&&
+      row.type===type&&row.unit===unit&&Number.isFinite(row.contribution)&&row.contribution>0;
+    const totals=(Array.isArray(payload.verifiedOrders)?payload.verifiedOrders:[]).filter(same);
+    if(totals.length!==1)return null;
+    const recent=[];
+    for(const event of (Array.isArray(payload.recentEvents)?payload.recentEvents:[]).slice(0,20)){
+      const matches=(Array.isArray(event?.orderMatches)?event.orderMatches:[]).filter(same);
+      const at=Date.parse(event?.timestamp||'');
+      if(!matches.length||!Number.isFinite(at)||at>now+5000)continue;
+      // A total can include several faction effects in a single journal event.
+      // No occurrence IDs or other-member data are exposed by this view.
+      const contribution=matches.reduce((sum,row)=>sum+row.contribution,0);
+      if(Number.isFinite(contribution)&&contribution>0)recent.push({timestamp:new Date(at).toISOString(),contribution});
+    }
+    recent.sort((a,b)=>b.timestamp.localeCompare(a.timestamp));
+    return {total:totals[0],workCycleId,readAt,recent:recent.slice(0,5),recentMore:Math.max(0,recent.length-5)};
+  }
+
+  function manualComparison(order,summary,reports,evidence,manual){
+    if(!evidence||!['complete','partial'].includes(manual)||summary?.workCycleId!==evidence.workCycleId||summary?.revision!==evidence.total.revision)return null;
+    const type=spec(order).type;
+    const rows=reports.filter(r=>r?.orderId===order.id&&r.workCycleId===evidence.workCycleId&&
+      r.reportType===type&&Number.isFinite(r.score)&&r.score>0);
+    if(!rows.length)return null;
+    const total=rows.reduce((sum,r)=>sum+r.score,0);
+    if(!Number.isFinite(total)||total<=0)return null;
+    return {manualTotal:total,...evidence};
+  }
+
+  function preciseAmount(value,unit){
+    return new Intl.NumberFormat(undefined,{maximumFractionDigits:6}).format(value)+' '+unit;
+  }
+
+  function comparisonMarkup(review){
+    if(!review)return '';
+    const unit=review.total.unit;
+    const rows=review.recent.map(row=>'<li><span>'+esc(reportStamp(row.timestamp))+'</span><b>'+esc(preciseAmount(row.contribution,unit))+'</b></li>').join('');
+    return '<aside class="mc-manual-comparison"><strong>Possible overlap · review your reports</strong>'+
+      '<div class="mc-compare-values"><span>Manual records shown <b>'+esc(preciseAmount(review.manualTotal,unit))+'</b></span>'+
+      '<span>Scout verified <b>'+esc(preciseAmount(review.total.contribution,unit))+'</b></span></div>'+
+      '<small>Same order and work cycle · Scout read '+esc(localStamp(new Date(review.readAt).toISOString()))+'</small>'+
+      '<p>These may be separate actions. Compare the evidence before editing or deleting a manual report; no contribution or reward was changed.</p>'+
+      (rows?'<details class="mc-comparison-events"><summary>Recent matching Scout activity</summary><ul>'+rows+'</ul>'+
+       '<small>'+(review.recentMore?'Showing 5 of '+(5+review.recentMore)+' matches in the recent list. ':'')+
+       'Recent activity is limited, not a complete journal history.</small></details>':
+       '<small>No matching details in the recent activity list; totals are not proof of overlap.</small>')+
+      '</aside>';
+  }
+
+  function clearManualComparison(node){
+    node.querySelector('.mc-manual-comparison')?.remove();
+    const hint=node.querySelector('.mc-manual-review-hint');
+    if(hint){hint.textContent='Only report work Scout did not capture';hint.classList.remove('mc-manual-review-hint');}
+  }
+
+  function reportBlock(order,summary,reports=[],verified=null,verifiedSquad=null,coverage=null,evidence=null){
     const s=spec(order),squad=summary?.squad||{},viewer=summary?.viewer||{},manualScore=n(squad.score),mine=n(viewer.score),target=s.target;
     const scoutScore=n(verifiedSquad?.contribution);
     const trackedScore=manualScore+scoutScore;
@@ -397,12 +477,14 @@
       ? '<div class="mc-verified-progress"><span>YOUR SCOUT VERIFIED</span><strong>'+esc(fmt(verified.contribution)+' '+(verified.unit||''))+'</strong>'+(verified.rewardEligible?'<small>Reward preview '+esc(fmt(verified.entitlementMillions))+'M / '+esc(fmt(verified.capMillions))+'M Cr cap · preview only</small>':'<small>Verified contribution · reward rule not active</small>')+'</div>'
       : '';
     const mineReports=reports.filter(report=>String(report.orderId)===String(order.id));
+    const review=manualComparison(order,summary,mineReports,evidence,manual);
+    if(evidence)host.dataset.personalReadAt=String(evidence.readAt);
     const manualSummary=mineReports.length
       ? mineReports.length+' YOUR REPORT'+(mineReports.length===1?'':'S')
       : 'OPEN IF NEEDED';
     const sourceMeta='<div class="mc-progress-meta mc-progress-sources"><span>Scout verified squad <b>'+(['complete','partial'].includes(scout)?fmt(scoutScore)+' '+label(s.type):'—')+'</b> · '+esc(scout==='no_sources'?'No linked sources':scout==='partial'?'Partial read':scout==='complete'?'Known stores read':'Unavailable')+'</span><span>Manual fallback <b>'+(['complete','partial','no_sources'].includes(manual)?fmt(manualScore)+' '+label(s.type):'—')+'</b> · '+esc(manual==='partial'?'Partial read':manual==='unavailable'?'Unavailable':n(squad.reportCount)+' reports')+'</span></div>';
     const coverageLine='<small class="mc-progress-coverage'+(complete?'':' is-incomplete')+'">'+esc(qualification+(sourceTime?' · '+(coverage?.cacheStatus==='hit'?'Cached Scout read ':'Scout read ')+sourceTime:''))+'</small>';
-    host.innerHTML='<div class="mc-report-head"><strong>'+stateText+((complete||known)?fmt(trackedScore)+(target!==null?' / '+fmt(target):'')+' '+label(s.type):'')+'</strong><b>'+esc(status)+'</b></div>'+(complete&&target!==null?'<div class="mc-progress-track"><i style="width:'+progress+'%"></i></div>':'')+coverageLine+sourceMeta+verifiedLine+'<details class="mc-manual-report"><summary><span><strong>MANUAL REPORTING</strong><small>Only report work Scout did not capture</small></span><b>'+esc(manualSummary)+' <i aria-hidden="true">▾</i></b></summary><div class="mc-manual-report-body"><div class="mc-report-form"></div><div class="mc-report-status" aria-live="polite"></div></div></details>';
+    host.innerHTML='<div class="mc-report-head"><strong>'+stateText+((complete||known)?fmt(trackedScore)+(target!==null?' / '+fmt(target):'')+' '+label(s.type):'')+'</strong><b>'+esc(status)+'</b></div>'+(complete&&target!==null?'<div class="mc-progress-track"><i style="width:'+progress+'%"></i></div>':'')+coverageLine+sourceMeta+verifiedLine+'<details class="mc-manual-report"><summary><span><strong>MANUAL REPORTING</strong><small'+(review?' class="mc-manual-review-hint"':'')+'>'+(review?'Possible overlap · compare your records':'Only report work Scout did not capture')+'</small></span><b>'+esc(manualSummary)+' <i aria-hidden="true">▾</i></b></summary><div class="mc-manual-report-body">'+comparisonMarkup(review)+'<div class="mc-report-form"></div><div class="mc-report-status" aria-live="polite"></div></div></details>';
     const form=host.querySelector('.mc-report-form');
     let editor=null;
     if(s.type==='cz')editor=czForm(order);

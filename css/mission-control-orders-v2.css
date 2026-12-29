@@ -58,3 +58,16 @@
 
 .mc-progress-coverage{display:block;color:var(--muted,#a9b6c7);font-size:.73rem;line-height:1.4;margin:.3rem 0}
 .mc-progress-coverage.is-incomplete{color:#f3c66b}
+
+/* Only shown when the signed-in member has positive manual and verified
+   records for the same qualified order/work cycle. This is not a verdict. */
+.mc-manual-report>summary .mc-manual-review-hint{color:#ffce86;font-weight:750}
+.mc-manual-comparison{margin:0 0 9px;padding:9px 10px;border:1px solid rgba(255,181,92,.3);border-left:3px solid #ffb55c;border-radius:7px;background:rgba(255,181,92,.05);color:#d7e7ea;font-size:.7rem;line-height:1.45}
+.mc-manual-comparison>strong{display:block;color:#ffce86;font-size:.76rem;margin-bottom:6px}
+.mc-compare-values{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px 12px;margin-bottom:4px}
+.mc-compare-values span{color:var(--muted);overflow-wrap:anywhere}.mc-compare-values b{display:block;color:#effbff;font-size:.85rem}
+.mc-manual-comparison p{margin:6px 0;color:#cddcde}.mc-manual-comparison small{color:var(--muted);font-size:.65rem}
+.mc-comparison-events{margin-top:6px}.mc-comparison-events summary{cursor:pointer;color:#cfeef4;font-weight:700}
+.mc-comparison-events ul{padding:0;list-style:none;margin:6px 0;display:grid;gap:3px}
+.mc-comparison-events li{display:flex;gap:7px;flex-wrap:wrap;justify-content:space-between;padding:4px 6px;border-radius:4px;background:rgba(0,0,0,.18)}
+@media(max-width:440px){.mc-compare-values{grid-template-columns:1fr}}
