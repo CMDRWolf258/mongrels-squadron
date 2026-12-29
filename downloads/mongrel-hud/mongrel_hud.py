@@ -5251,6 +5251,350 @@ def update_faction_bounties(ledger, event, total, old_amount, new_amount):
     return {"commander":owner,"balances":balances,"partial":partial}
 
 
+# Manual session targets and private saved destinations are independent of
+# mining and the galaxy route director. No additional Status.json reads.
+def coordinate_number(value, low, high):
+    if type(value) not in (int, float) or not low <= value <= high:
+        return None
+    return float(value)
+
+
+def surface_coordinate_owner(state):
+    session, commander = state.get("sessionId"), state.get("commander")
+    if not isinstance(session, str) or not session or not isinstance(commander, str) or not commander.strip():
+        return None
+    return session, commander.casefold()
+
+
+def surface_coordinate_fix(state, connected, age, now):
+    if not connected or type(age) not in (int, float) or not 0 <= age <= 5:
+        return None
+    owner = surface_coordinate_owner(state)
+    system, fix, read = (state.get(k) for k in ("system", "surfaceDisplay", "surfaceRead"))
+    if not owner or not all(isinstance(x, dict) for x in (system, fix, read)):
+        return None
+    name, address, body = system.get("name"), str(system.get("address") or ""), fix.get("bodyName")
+    if (not isinstance(name, str) or not name or not re.fullmatch(r"[0-9]{1,20}", address) or int(address) <= 0
+            or not isinstance(body, str) or not body.casefold().startswith((name+" ").casefold())
+            or str(fix.get("systemAddress") or "") != address or fix.get("hasLatLong") is not True):
+        return None
+    lat = coordinate_number(fix.get("latitude"), -90, 90)
+    lon = coordinate_number(fix.get("longitude"), -180, 180)
+    mode = read.get("state")
+    if lat is None or lon is None or mode not in ("live", "brief_surface_gap", "clock_lead_display_only"):
+        return None
+    try:
+        timestamp = datetime.fromisoformat(fix["surfaceObservedAt"].replace("Z", "+00:00"))
+        if timestamp.tzinfo is None:
+            return None
+        lag = now-timestamp.timestamp()
+    except (KeyError, AttributeError, TypeError, ValueError, OSError, OverflowError):
+        return None
+    if not -2 <= lag <= 30 or (lag < 0 and mode != "clock_lead_display_only"):
+        return None
+    scope = (*owner, address, body.casefold())
+    context = hashlib.sha256(json.dumps(scope, ensure_ascii=False).encode()).hexdigest()[:32]
+    retained = read.get("retainedFields")
+    retained = retained if isinstance(retained, list) else []
+    return {"owner": owner, "scope": scope, "context": context, "system": name, "body": body,
+            "latitude": lat, "longitude": lon, "heading": coordinate_number(fix.get("heading"), 0, 360),
+            "radius": coordinate_number(fix.get("planetRadius"), 1, 1e10),
+            "live": mode == "live" and lag >= 0, "retained": retained}
+
+
+def surface_coordinate_solution(lat, lon, target_lat, target_lon, radius=None, heading=None):
+    """Great-circle initial bearing and arc length, not slant distance."""
+    a, b = math.radians(lat), math.radians(target_lat)
+    delta = math.radians((target_lon-lon+180) % 360-180)
+    y = math.sin(delta)*math.cos(b)
+    x = math.cos(a)*math.sin(b)-math.sin(a)*math.cos(b)*math.cos(delta)
+    dot = math.sin(a)*math.sin(b)+math.cos(a)*math.cos(b)*math.cos(delta)
+    cross = math.hypot(x, y)
+    angle = math.atan2(cross, dot)
+    # Coincident or antipodal points have no unique initial course.
+    bearing = math.degrees(math.atan2(y, x)) % 360 if cross > 1e-12 and abs(lat) < 90 else None
+    relative = (bearing-heading+180) % 360-180 if bearing is not None and heading is not None else None
+    return {"distance": angle*radius if radius is not None else None,
+            "bearing": bearing, "relative": relative}
+
+
+
+SURFACE_DESTINATION_CATEGORIES = ("General", "Mining", "Exploration", "Scenic", "Colonization", "Canyon", "Landing site", "Racing")
+SURFACE_DESTINATION_FIELDS = {"id", "system", "systemAddress", "body", "name", "latitude", "longitude",
+                              "arrivalRadius", "category", "notes", "favorite"}
+SURFACE_DESTINATION_LIMIT = 100
+SURFACE_DESTINATION_BYTES = 256 * 1024
+
+
+def _destination_text(value, limit, *, required=False):
+    return (isinstance(value, str) and len(value) <= limit
+            and (not required or bool(value.strip()))
+            and all(c.isprintable() for c in value))
+
+
+def _destination_row(value):
+    """Canonical persistent record. No session IDs, credentials or telemetry."""
+    if not isinstance(value, dict) or set(value) != SURFACE_DESTINATION_FIELDS:
+        raise ValueError("invalid_saved_destination")
+    if (not isinstance(value["id"],str) or not re.fullmatch(r"[0-9a-f]{32}",value["id"])
+            or not _destination_text(value["system"],120,required=True)
+            or not _destination_text(value["body"],180,required=True)
+            or not value["body"].casefold().startswith((value["system"]+" ").casefold())
+            or not isinstance(value["systemAddress"],str)
+            or not re.fullmatch(r"[0-9]{1,20}",value["systemAddress"])
+            or not 0<int(value["systemAddress"])<2**64
+            or not _destination_text(value["name"],80,required=True)
+            or not _destination_text(value["notes"],500)
+            or value["category"] not in SURFACE_DESTINATION_CATEGORIES
+            or type(value["favorite"]) is not bool):
+        raise ValueError("invalid_saved_destination")
+    coords = {k:coordinate_number(value[k],low,high) for k,low,high in
+              (("latitude",-90,90),("longitude",-180,180),("arrivalRadius",1,10000))}
+    if None in coords.values():
+        raise ValueError("invalid_saved_destination")
+    return {**value, **coords}
+
+
+class SurfaceDestinationStore:
+    """HUD is the sole writer. Private, commander-scoped, bounded atomic files.
+
+    A malformed file fails closed: it is not treated as an empty library.
+    Read on commander change or explicit refresh, not on the telemetry tick.
+    """
+    def __init__(self, root):
+        self.root=Path(root)
+        self.owner=None
+        self.rows=None
+        self.problem=""
+        self.disk_revision=None
+
+    def _path(self, owner):
+        digest=hashlib.sha256(owner.encode("utf-8")).hexdigest()
+        return self.root/(digest+".json")
+
+    @staticmethod
+    def _revision(raw):
+        return hashlib.sha256(raw).hexdigest()
+
+    @staticmethod
+    def _read(path):
+        try:
+            if path.is_symlink() or path.parent.is_symlink():
+                raise OSError("linked surface destination file")
+            if path.exists() and not path.is_file():
+                raise OSError("surface destination path is not a regular file")
+            with path.open("rb") as source:
+                raw=source.read(SURFACE_DESTINATION_BYTES+1)
+        except FileNotFoundError:
+            return None
+        if len(raw)>SURFACE_DESTINATION_BYTES:
+            raise ValueError("surface_destination_file_too_large")
+        return raw
+
+    def load(self, owner, *, refresh=False):
+        if owner==self.owner and not refresh:
+            return
+        self.owner=owner
+        self.rows=None
+        self.problem=""
+        self.disk_revision=None
+        try:
+            raw=self._read(self._path(owner))
+            if raw is None:
+                self.rows=[]
+                return
+            data=json.loads(raw)
+            if (not isinstance(data,dict) or set(data)!={"schema","destinations"}
+                    or type(data["schema"]) is not int or data["schema"]!=1
+                    or not isinstance(data["destinations"],list)
+                    or len(data["destinations"])>SURFACE_DESTINATION_LIMIT):
+                raise ValueError("invalid_surface_destination_file")
+            rows=[_destination_row(row) for row in data["destinations"]]
+            if len({row["id"] for row in rows})!=len(rows):
+                raise ValueError("duplicate_surface_destination")
+            self.rows=rows
+            self.disk_revision=self._revision(raw)
+        except (OSError, ValueError, TypeError, RecursionError, UnicodeError):
+            self.problem="Saved destinations unavailable; existing file preserved."
+
+    def revision(self):
+        if self.rows is None:return None
+        return self.disk_revision or "empty"
+
+    def save(self, owner, revision, rows):
+        if owner!=self.owner or self.rows is None or revision!=self.revision():
+            raise ValueError("saved_destinations_changed_refresh")
+        rows=[_destination_row(row) for row in rows]
+        if len(rows)>SURFACE_DESTINATION_LIMIT:
+            raise ValueError("saved_destination_limit_reached")
+        if len({row["id"] for row in rows})!=len(rows):
+            raise ValueError("duplicate_surface_destination")
+        raw=json.dumps({"schema":1,"destinations":rows},ensure_ascii=True,allow_nan=False,
+                       separators=(",",":")).encode("ascii")
+        if len(raw)>SURFACE_DESTINATION_BYTES:
+            raise ValueError("saved_destination_limit_reached")
+        path=self._path(owner)
+        tmp=None
+        try:
+            self.root.mkdir(parents=True,exist_ok=True)
+            current=self._read(path)
+            if (self._revision(current) if current is not None else None)!=self.disk_revision:
+                self.load(owner,refresh=True)
+                raise ValueError("saved_destinations_changed_refresh")
+            fd,tmp=tempfile.mkstemp(prefix=".surface-",suffix=".tmp",dir=self.root)
+            with os.fdopen(fd,"wb") as stream:
+                stream.write(raw);stream.flush();os.fsync(stream.fileno())
+            os.replace(tmp,path)
+            tmp=None
+        except OSError as exc:
+            raise ValueError("saved_destination_write_failed") from exc
+        finally:
+            if tmp is not None:
+                try:os.unlink(tmp)
+                except OSError:pass
+        self.rows=rows
+        self.disk_revision=self._revision(raw)
+
+
+def _surface_owner_context(state, connected, age):
+    owner=surface_coordinate_owner(state)
+    if not owner or not connected or type(age) not in (int,float) or not 0<=age<=5:
+        return None
+    return hashlib.sha256(json.dumps(owner,ensure_ascii=False).encode("utf-8")).hexdigest()[:32]
+
+
+class SurfaceCoordinateNavigation:
+    def __init__(self, storage_root=None):
+        self.target = None
+        self.saved = SurfaceDestinationStore(storage_root) if storage_root is not None else None
+
+    def observe_owner(self, state):
+        owner = surface_coordinate_owner(state)
+        if self.target and owner != self.target["owner"]:
+            self.target = None
+
+    def view(self, state, connected, age, now, *, include_saved=False):
+        if connected:
+            self.observe_owner(state)
+        fix = surface_coordinate_fix(state, connected, age, now)
+        result = {"context": fix["context"] if fix and fix["live"] else None,
+                  "body": fix["body"] if fix else None, "target": None, "guidance": None}
+        if include_saved and self.saved is not None:
+            context=_surface_owner_context(state,connected,age)
+            result.update(ownerContext=context,savedDestinations=[],savedRevision=None,savedProblem="")
+            if context:
+                self.saved.load(surface_coordinate_owner(state)[1])
+                result.update(savedDestinations=copy.deepcopy(self.saved.rows or []),
+                              savedRevision=self.saved.revision(),savedProblem=self.saved.problem)
+        target = self.target
+        if not target or not connected or surface_coordinate_owner(state) != target["owner"]:
+            return result
+        result["target"] = {k: target[k] for k in ("name", "system", "body", "latitude", "longitude", "arrivalRadius")}
+        if include_saved:
+            result["target"].update(id=target["id"],savedId=target.get("savedId"))
+        if not fix or fix["scope"] != target["scope"]:
+            return result
+        solved = surface_coordinate_solution(fix["latitude"], fix["longitude"], target["latitude"],
+                                             target["longitude"], fix["radius"], fix["heading"])
+        held = not fix["live"] or any(k in fix["retained"] for k in ("planetRadius", "heading"))
+        arrived = not held and solved["distance"] is not None and solved["distance"] <= target["arrivalRadius"]
+        result["guidance"] = {"id": target["id"], "name": target["name"], "system": target["system"],
+                              "body": target["body"], "state": "arrived" if arrived else "held" if held else "active",
+                              **{k: round(v, 2) if v is not None and k == "distance" else
+                                 round(v, 3) if v is not None else None for k, v in solved.items()}}
+        if result["guidance"]["bearing"] is not None:
+            result["guidance"]["bearing"] %= 360
+        if arrived:
+            result["guidance"].update(bearing=None, relative=None)
+        return result
+
+    def control(self, body, state, connected, age, now):
+        if not isinstance(body,dict):
+            raise ValueError("invalid_surface_target_request")
+        action = body.get("action")
+        if action in ("save","update","delete","select","refresh"):
+            return self.saved_control(body,state,connected,age,now)
+        if action == "clear" and set(body)=={"action","ownerContext","targetId"}:
+            if not _surface_owner_context(state,connected,age) or body["ownerContext"]!=_surface_owner_context(state,connected,age):
+                raise ValueError("surface_commander_or_session_changed")
+            if not self.target or self.target["owner"]!=surface_coordinate_owner(state) or self.target["id"]!=body["targetId"]:
+                raise ValueError("surface_target_changed")
+            self.target=None
+            return {"ok":True}
+        if action == "clear" and set(body) == {"action"}:
+            self.target = None
+            return {"ok": True}
+        if action != "set" or set(body) != {"action", "context", "name", "latitude", "longitude", "arrivalRadius"}:
+            raise ValueError("invalid_surface_target_request")
+        fix = surface_coordinate_fix(state, connected, age, now)
+        if not fix or not fix["live"] or body["context"] != fix["context"]:
+            raise ValueError("surface_body_changed_or_position_unavailable")
+        lat, lon, radius = (coordinate_number(body[k], lo, hi) for k, lo, hi in
+                            (("latitude", -90, 90), ("longitude", -180, 180), ("arrivalRadius", 1, 10000)))
+        name = body["name"]
+        if (lat is None or lon is None or radius is None or not isinstance(name, str)
+                or len(name) > 80 or any(ord(c) < 32 or ord(c) == 127 for c in name)):
+            raise ValueError("invalid_surface_target")
+        self.target = {k: fix[k] for k in ("owner", "scope", "system", "body")}
+        self.target.update(id=secrets.token_hex(16), name=name.strip() or "Surface waypoint",
+                           latitude=lat, longitude=lon, arrivalRadius=radius)
+        return {"ok": True}
+
+    def saved_control(self, body, state, connected, age, now):
+        """One writer and one session target for every explicit input surface."""
+        if self.saved is None:
+            raise ValueError("saved_destinations_unavailable")
+        owner=surface_coordinate_owner(state)
+        context=_surface_owner_context(state,connected,age)
+        if not context or body.get("ownerContext")!=context:
+            raise ValueError("surface_commander_or_session_changed")
+        self.observe_owner(state)
+        action=body["action"]
+        common={"action","ownerContext"}
+        if action=="refresh" and set(body)==common:
+            self.saved.load(owner[1],refresh=True)
+            if self.saved.rows is None:raise ValueError("saved_destinations_unavailable")
+            return {"ok":True}
+        self.saved.load(owner[1])
+        if self.saved.rows is None:
+            raise ValueError("saved_destinations_unavailable")
+        if body.get("savedRevision")!=self.saved.revision():
+            raise ValueError("saved_destinations_changed_refresh")
+        common.add("savedRevision")
+        fields={"name","latitude","longitude","arrivalRadius","category","notes","favorite"}
+        rows=self.saved.rows
+        if action=="save" and set(body)==common|fields|{"context"}:
+            fix=surface_coordinate_fix(state,connected,age,now)
+            if not fix or not fix["live"] or body["context"]!=fix["context"]:
+                raise ValueError("surface_body_changed_or_position_unavailable")
+            row=_destination_row({"id":secrets.token_hex(16),"system":fix["system"],
+                "systemAddress":fix["scope"][2],"body":fix["body"],**{k:body[k] for k in fields}})
+            self.saved.save(owner[1],body["savedRevision"],[*rows,row])
+            return {"ok":True,"id":row["id"]}
+        item=next((row for row in rows if row["id"]==body.get("id")),None)
+        if item is None:
+            raise ValueError("saved_destination_not_found")
+        if action=="select" and set(body)==common|{"id"}:
+            # Selection can be made from another system. A matching, verified
+            # body fix is still required to generate any compass guidance.
+            self.target={"owner":owner,"scope":(*owner,item["systemAddress"],item["body"].casefold()),
+                "id":secrets.token_hex(16),"savedId":item["id"],
+                **{k:item[k] for k in ("name","system","body","latitude","longitude","arrivalRadius")}}
+            return {"ok":True}
+        if action=="update" and set(body)==common|fields|{"id"}:
+            row=_destination_row({**item,**{k:body[k] for k in fields}})
+            self.saved.save(owner[1],body["savedRevision"],[row if r["id"]==item["id"] else r for r in rows])
+            # Keep the currently flown target stable; changes take effect on
+            # explicit selection, rather than moving a target mid-flight.
+            return {"ok":True}
+        if action=="delete" and set(body)==common|{"id"}:
+            self.saved.save(owner[1],body["savedRevision"],[r for r in rows if r["id"]!=item["id"]])
+            if self.target and self.target.get("savedId")==item["id"]:
+                self.target=None
+            return {"ok":True}
+        raise ValueError("invalid_saved_destination_request")
+
+
 class MongrelHudApp:
     def __init__(self, store: LocalStore, controller_html: str):
         self.store = store
@@ -5262,6 +5606,7 @@ class MongrelHudApp:
         self.controller_generation = secrets.token_hex(16)
         self.controller_revision = 0
         self.navigation_arrival: dict[str, Any] = {}
+        self.coordinate_navigation = SurfaceCoordinateNavigation(self.store.path.parent / "surface-destinations")
         self.deck_lock = threading.Lock()
         self.deck_binding_cache = None
         self.data_display_lock = threading.Lock()
@@ -5419,6 +5764,8 @@ class MongrelHudApp:
                     if not same_session:
                         self.navigation_arrival = {}
                     self._observe_navigation_arrival(previous, data)
+                    if hasattr(self, "coordinate_navigation"):
+                        self.coordinate_navigation.observe_owner(data)
                     self.snapshot = ScoutSnapshot(data, True, "")
                     self.last_scout_success = time.time()
                     self.last_scout_success_monotonic = time.monotonic()
@@ -10478,6 +10825,43 @@ class MongrelHudApp:
             "carrierProfiles": json.loads(json.dumps(self._carrier_profiles_for_voice(observation=observation))),
         }
 
+    def coordinate_navigation_view_locked(self, *, include_saved=False):
+        nav = getattr(self, "coordinate_navigation", None)
+        if nav is None:
+            return {"context": None, "body": None, "target": None, "guidance": None}
+        stamp = getattr(self, "last_scout_success_monotonic", None)
+        age = time.monotonic()-stamp if type(stamp) in (int, float) else None
+        return nav.view(self.snapshot.data, self.snapshot.connected, age, time.time(), include_saved=include_saved)
+
+    def coordinate_navigation_control(self, body):
+        with self.lock:
+            stamp = getattr(self, "last_scout_success_monotonic", None)
+            age = time.monotonic()-stamp if type(stamp) in (int, float) else None
+            return self.coordinate_navigation.control(body, self.snapshot.data, self.snapshot.connected, age, time.time())
+
+    def surface_local_request(self, request):
+        """Same-account Scout mailbox; never a second destination authority."""
+        with self.lock:
+            stamp=getattr(self,"last_scout_success_monotonic",None)
+            age=time.monotonic()-stamp if type(stamp) in (int,float) else None
+            state,connected,now=self.snapshot.data,self.snapshot.connected,time.time()
+            owner=_surface_owner_context(state,connected,age)
+            if not isinstance(request,dict) or not owner or request.get("ownerContext")!=owner:
+                return {"ok":False,"error":"surface_commander_or_session_changed"}
+            action=request.get("action")
+            if action=="view" and set(request)=={"action","ownerContext"}:
+                return {"ok":True,"view":self.coordinate_navigation.view(state,connected,age,now,include_saved=True)}
+            if action not in ("set","clear","save","select","update","delete","refresh"):
+                return {"ok":False,"error":"invalid_surface_target_request"}
+            if action=="clear" and set(request)!={"action","ownerContext","targetId"}:
+                return {"ok":False,"error":"invalid_surface_target_request"}
+            body={k:v for k,v in request.items() if k!="ownerContext"} if action=="set" else request
+            try:
+                result=self.coordinate_navigation.control(body,state,connected,age,now)
+            except ValueError as exc:
+                return {"ok":False,"error":str(exc)}
+            return {**result,"view":self.coordinate_navigation.view(state,connected,age,now,include_saved=True)}
+
     def controller_state(self) -> dict[str, Any]:
         with self.lock:
             state = self.scout_state()
@@ -10491,6 +10875,7 @@ class MongrelHudApp:
             copy_context = _route_copy_context(state) if self._route_manual_copy_allowed(state) else None
             copy_allowed = copy_context is not None
             sampled = time.monotonic()
+            coordinate_navigation = self.coordinate_navigation_view_locked(include_saved=True)
         state = self._controller_navigation_state(state, route_fresh)
         if "journalSystem" in state:
             state["journalSystem"] = hud_journal_system(state)
@@ -10522,6 +10907,7 @@ class MongrelHudApp:
             "routeFreshnessMs": max(0, int(budget - (time.monotonic()-sampled)*1000)),
             "ownShipDisplay": self.controller_ship_display(state),
             "navigationArrival": self._arrival_for_controller(),
+            "coordinateNavigation": coordinate_navigation,
             "carrierJourney": self.carrier_journey_snapshot(),
             "carrierLive": self.carrier_live_snapshot(self._scout_display_fields("ownerCarrier")),
             "sites": self.sites_for_current_body(self._controller_mining_display_state()),
@@ -14235,7 +14621,9 @@ def make_handler(app: MongrelHudApp):
                 self.send_json({"ok": False, "error": "pair_required"}, 401)
                 return
             try:
-                if path == "/api/intelligence":
+                if path == "/api/surface-coordinate-target":
+                    result = app.coordinate_navigation_control(body)
+                elif path == "/api/intelligence":
                     result = intelligence_snapshot(app, body.get("action"))
                 elif path == "/api/activity-log":
                     result = activity_snapshot(app, body)

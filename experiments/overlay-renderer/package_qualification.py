@@ -44,7 +44,8 @@ def main():
         from qt_live_scout_intel import intel_html
         from qt_live_alerts import alerts_html
         from qt_live_utility import utility_html
-        for html in (mining_html(root),survey_html(root),carrier_html(root),logistics_html(root),
+        from surface_navigation_template import surface_html
+        for html in (surface_html(root),mining_html(root),survey_html(root),carrier_html(root),logistics_html(root),
                      *(survey_instrument_html(root,k) for k in ("explorationSummary","exobiology","bodyIntelligence","discoveryAlerts","discoveryLog")),
                      *(combat_html(root,k) for k in ("own","target")),bounty_html(root),loadout_html(root),
                      *(instrument_html(root,k) for k in ("cargo","miningSession")),
@@ -71,7 +72,7 @@ def main():
                          attr.LocalStorageEnabled,attr.DnsPrefetchEnabled):
                 assert not studio.page.settings().testAttribute(flag)
             result["offlinePolicy"]=True
-            for key in ("navigation","factionAlerts","bounties","miningCompass","logistics","own","carrier","dss","explorationSummary","exobiology","bodyIntelligence","discoveryAlerts","discoveryLog","targetLoadout","miningIntel","notes","routeItinerary","cargo","miningSession","mission","trade","scoutBoard","scoutNearby","localIntel","orderAlerts","target"):
+            for key in ("navigation","surfaceNavigation","factionAlerts","bounties","miningCompass","logistics","own","carrier","dss","explorationSummary","exobiology","bodyIntelligence","discoveryAlerts","discoveryLog","targetLoadout","miningIntel","notes","routeItinerary","cargo","miningSession","mission","trade","scoutBoard","scoutNearby","localIntel","orderAlerts","target"):
                 studio.instrument.setCurrentIndex(studio.instrument.findData(key))
                 studio.preview_timer.stop()
                 loop=QEventLoop()

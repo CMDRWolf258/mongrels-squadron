@@ -356,7 +356,7 @@ with tempfile.TemporaryDirectory() as tmp:
         execute("document.getElementById('overlayOptions').open=true")
         assert execute("return !document.getElementById('legacyOverlayOptions').open")
         click("#advancedAll")
-        wait("return document.querySelectorAll('[data-advanced-visible]').length===26")
+        wait("return document.querySelectorAll('[data-advanced-visible]').length===27")
         for width in (390,768,1024):
             call(prefix+"/window/rect",{"width":width,"height":850})
             wait("return window.innerWidth <= "+str(width+2))
@@ -386,7 +386,7 @@ with tempfile.TemporaryDirectory() as tmp:
         execute("document.getElementById('navigationButton').click()")
         wait("return document.getElementById('advancedCount').textContent==='0 / 10' && document.getElementById('advancedProfileName').textContent==='Navigation'")
         assert sl.load(config)["profiles"]["combat"]["own"]["visible"]
-        print("Paired Advanced controller: all 26 instruments, actual save/scale, separate legacy, Studio guard, profile switch, unpaired rejection and responsive layout passed")
+        print("Paired Advanced controller: all 27 instruments, actual save/scale, separate legacy, Studio guard, profile switch, unpaired rejection and responsive layout passed")
         # AX reuses the saved targetLoadout window but replaces PvP controls.
         from datetime import datetime, timezone
         stamp=datetime.now(timezone.utc).isoformat()

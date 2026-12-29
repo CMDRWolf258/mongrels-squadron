@@ -18,6 +18,7 @@ MAX_BYTES=128*1024
 HISTORY_LIMIT=12
 PROFILE_GENERATION_PREFIX="a6f00d01"
 MILESTONE_GENERATION_PREFIX=PROFILE_GENERATION_PREFIX+"b17a9e42"
+SURFACE_GENERATION_PREFIX=MILESTONE_GENERATION_PREFIX+"c05e"
 HISTORY_PATTERN=re.compile(r"auto-\d{8}T\d{12}Z-[a-f0-9]{8}\.json")
 NAME_PATTERN=re.compile(r"[A-Za-z0-9][A-Za-z0-9 _-]{0,47}")
 RESERVED={"CON","PRN","AUX","NUL",*(f"COM{i}" for i in range(1,10)),*(f"LPT{i}" for i in range(1,10))}
@@ -62,8 +63,39 @@ def milestone_transaction_path(path):
     return path.with_name(path.stem+"-milestone-motion-transaction.json")
 
 
+def surface_transaction_path(path):
+    path=Path(path)
+    return path.with_name(path.stem+"-surface-navigation-transaction.json")
+
+def surface_companion_paths(path):
+    return (layout.surface_navigation_path(path),opacity.surface_opacity_path(path))
+
 def companion_paths(path):
-    return (*legacy_companion_paths(path),*profile_companion_paths(path),layout.milestone_motion_path(path))
+    return (*legacy_companion_paths(path),*profile_companion_paths(path),layout.milestone_motion_path(path),*surface_companion_paths(path))
+
+def _surface_records(path):
+    try:
+        with surface_transaction_path(path).open("rb") as f:raw=f.read(16385)
+    except FileNotFoundError:return {}
+    if len(raw)>16384:raise ValueError("surface navigation recovery record too large")
+    value=json.loads(raw)
+    layout.strict(value,("schema","records"))
+    if type(value["schema"]) is not int or value["schema"]!=1:raise ValueError("invalid surface navigation recovery schema")
+    records=value["records"]
+    if not isinstance(records,dict) or len(records)>2:raise ValueError("invalid surface navigation recovery records")
+    for key,record in records.items():
+        if not re.fullmatch(r"[a-f0-9]{32}",key):raise ValueError("invalid surface navigation recovery id")
+        layout.strict(record,("layout","opacity","present"))
+        layout.strict(record["layout"],layout.PROFILES)
+        layout.strict(record["opacity"],layout.PROFILES)
+        if (not isinstance(record["present"],list) or any(type(name) is not str or name not in {p.name for p in surface_companion_paths(path)} for name in record["present"])
+                or len(set(record["present"]))!=len(record["present"])):
+            raise ValueError("invalid surface navigation recovery companions")
+        settings=layout.defaults()
+        for profile,panel in record["layout"].items():settings["profiles"][profile]["surfaceNavigation"]=panel
+        layout.validate(settings)
+        for number in record["opacity"].values():layout.finite(number,.20,1.0)
+    return records
 
 
 def _milestone_records(path):
@@ -158,6 +190,14 @@ def _with_additional(path,record):
         layout.apply_milestone_flags(record["bundle"]["layout"]["profiles"],motion["flags"])
         if motion["present"]:record["present"].append(layout.milestone_motion_path(path).name)
     record["bundle"]=validate(record["bundle"])
+    if record["id"].startswith(SURFACE_GENERATION_PREFIX):
+        surface=_surface_records(path).get(record["id"])
+        if surface is None:raise ValueError("Surface navigation recovery record missing; open Studio to recover")
+        for profile in layout.PROFILES:
+            record["bundle"]["layout"]["profiles"][profile]["surfaceNavigation"]=surface["layout"][profile]
+            record["bundle"]["opacity"][profile]["surfaceNavigation"]=surface["opacity"][profile]
+        record["present"].extend(surface["present"])
+        record["bundle"]=validate(record["bundle"])
     return record
 
 
@@ -241,13 +281,26 @@ def _write_transaction(path,value,*,pending):
     if Path(path).name not in present:present.insert(0,Path(path).name)
     # The reserved hexadecimal prefix marks a six-profile generation while
     # retaining the exact legacy 32-hex identifier format.
-    generation=MILESTONE_GENERATION_PREFIX+uuid4().hex[len(MILESTONE_GENERATION_PREFIX):]
+    generation=SURFACE_GENERATION_PREFIX+uuid4().hex[len(SURFACE_GENERATION_PREFIX):]
     try:old_record=_decode_transaction(Path(path),_transaction_bytes(path))
     except (OSError,ValueError,TypeError,RecursionError):old_record=None
     try:records=_profile_records(path)
     except (OSError,ValueError,TypeError,RecursionError):records={}
     retained={old_record["id"]:records[old_record["id"]]} if old_record and old_record["id"] in records else {}
     projected=deepcopy(value)
+    # Both existing transaction documents must remain readable by the
+    # previous 26-instrument build. Stage the new panel in its own record.
+    surface={"layout":{p:projected["layout"]["profiles"][p].pop("surfaceNavigation") for p in layout.PROFILES},
+             "opacity":{p:projected["opacity"][p].pop("surfaceNavigation") for p in layout.PROFILES},
+             "present":[p.name for p in surface_companion_paths(path) if p.is_file()]}
+    for p in layout.PROFILES:projected["activity"][p].pop("surfaceNavigation")
+    try:surface_records=_surface_records(path)
+    except (OSError,ValueError,TypeError,RecursionError):surface_records={}
+    surface_retained={old_record["id"]:surface_records[old_record["id"]]} if old_record and old_record["id"] in surface_records else {}
+    surface_retained[generation]=surface
+    surface_raw=(json.dumps({"schema":1,"records":surface_retained},ensure_ascii=True,allow_nan=False,separators=(",",":"))+"\n").encode("ascii")
+    if len(surface_raw)>16384:raise ValueError("surface navigation recovery record too large")
+    _atomic_bytes(surface_transaction_path(path),surface_raw)
     profiles=projected["layout"]["profiles"]
     flags=layout.milestone_flags(profiles)
     projected["layout"]["profiles"]=layout.compatible_motion(profiles)
@@ -321,7 +374,7 @@ def recover(path):
     # old-build edits and malformed files remain available for inspection.
     folder=library_dir(path)/"retained"/("recovery-"+uuid4().hex)
     retained={}
-    for target in (*companion_paths(path),transaction_path(path),profile_transaction_path(path),milestone_transaction_path(path)):
+    for target in (*companion_paths(path),transaction_path(path),profile_transaction_path(path),milestone_transaction_path(path),surface_transaction_path(path)):
         try:raw=target.read_bytes()
         except FileNotFoundError:raw=None
         retained[target]=raw

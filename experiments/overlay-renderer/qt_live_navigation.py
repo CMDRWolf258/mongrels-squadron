@@ -60,7 +60,7 @@ def main():
         if mixed: keys.append("miningCompass")
         if survey_enabled: keys.append("dss")
         if combat_enabled: keys.extend(("own","target"))
-        if unified: keys.extend(("miningIntel","notes","routeItinerary","targetLoadout","bounties","explorationSummary","exobiology","bodyIntelligence","discoveryAlerts","discoveryLog"))
+        if unified: keys.extend(("miningIntel","notes","routeItinerary","surfaceNavigation","targetLoadout","bounties","explorationSummary","exobiology","bodyIntelligence","discoveryAlerts","discoveryLog"))
         if carrier_enabled: keys.append("carrier")
         if logistics_enabled: keys.append("logistics")
         if inventory_enabled: keys.extend(("cargo","miningSession"))
@@ -215,8 +215,9 @@ def main():
                 for i,(key,cls) in enumerate((("factionAlerts",FactionAlertsPanel),("orderAlerts",OrderAlertsPanel)),1) if enabled(key)]
     if unified:
         from qt_live_utility import MiningIntelPanel,NotesPanel,RouteItineraryPanel
+        from qt_live_surface_navigation import SurfaceNavigationPanel
         utility=[cls(root,profile,area,box,report,shutdown,slots=3,slot=1,placement=placement(key))
-                 for key,cls in (("miningIntel",MiningIntelPanel),("notes",NotesPanel),("routeItinerary",RouteItineraryPanel)) if enabled(key)]
+                 for key,cls in (("miningIntel",MiningIntelPanel),("notes",NotesPanel),("routeItinerary",RouteItineraryPanel),("surfaceNavigation",SurfaceNavigationPanel)) if enabled(key)]
     # Preserve the existing dispatch order and instrument instances. Do not
     # create more WebEngine pages, alter their geometry, or change motion.
     instruments={}
@@ -259,8 +260,9 @@ def main():
         health_timer.setInterval(500)
         health_timer.timeout.connect(pulse)
         health_timer.start()
+    from takeover_evidence import nav_projection
     def nav_only(frame):
-        return {k:v for k,v in frame.items() if k not in ("mining","miningNavigation","survey","own","target","targetLoadout","miningIntel","notes","routeItinerary","bounties","carrier","logistics","logisticsFlight","cargo","miningSession","mission","trade","scoutBoard","scoutNearby","localIntel","factionAlerts","orderAlerts","presentationPanels","activityFocus","miningPresentation")}
+        return nav_projection(frame)
     def tick():
         if initial_screens is not None:
             try: same_screens=screen_snapshot(app)==initial_screens
@@ -307,6 +309,8 @@ def main():
                 nav=frame.get("navigation",{})
                 saved=frame.get("savedNavigation")
                 expected=("REFUEL REQUIRED" if nav.get("refuelPending") else "ROUTE ACTIVE") if nav.get("active") else "ARRIVED" if nav.get("completed") else "SAVED · UNVERIFIED" if saved else "STANDBY" if frame["connected"] else "OFFLINE"
+                if observed.get("surfaceVisible") is not False:
+                    raise ValueError("unexpected_surface_navigation")
                 if observed.get("state")!=expected or type(observed.get("fits")) is not bool:
                     raise ValueError("invalid_render")
                 if expected=="ROUTE ACTIVE":
@@ -346,6 +350,9 @@ def main():
             current:document.getElementById('current').textContent,
             remaining:document.getElementById('remaining').textContent,
             jumps:document.getElementById('jumps').textContent,
+            surfaceName:document.getElementById('surfaceName').textContent,
+            surfaceBody:document.getElementById('surfaceBody').textContent,
+            surfaceVisible:!document.getElementById('surfaceFace').hidden,
             fits:document.documentElement.scrollWidth<=innerWidth+1 &&
                 document.querySelector('.shell').getBoundingClientRect().bottom<=innerHeight+1
         })""",0,done)

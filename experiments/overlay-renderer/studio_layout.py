@@ -25,19 +25,21 @@ PANELS={
     "scoutNearby":"scoutnearby","localIntel":None,
     "factionAlerts":"alerts","orderAlerts":"orderalerts","bounties":"bounties",
     "explorationSummary":"surveyor","exobiology":"surveyor_bio",
-    "bodyIntelligence":None,"discoveryAlerts":None,"discoveryLog":"surveyor_log","targetLoadout":"subsystems","miningIntel":"miningintel","notes":"notes","routeItinerary":"navsteps",
+    "bodyIntelligence":None,"discoveryAlerts":None,"discoveryLog":"surveyor_log","targetLoadout":"subsystems","miningIntel":"miningintel","notes":"notes","routeItinerary":"navsteps","surfaceNavigation":None,
 }
 TITLES=dict(zip(PANELS,("Route Director","Mining compasses","Exploration Target Director",
     "Own status (ship / on foot)","Target intelligence","Fleet Carrier Director","Colonization logistics",
     "Cargo hold","Mining productivity","Mission Control","Trader's Outpost",
-    "Scout Board","Nearby Scout Jobs","System Intelligence","Faction Alerts","Daily Order Changes","Bounties","Exploration Summary","Exobiology","Body Intelligence","Discovery Alerts","Exploration Discovery Log","Loadout (target / AX / on foot)","Mining Intel","Notes","Route Itinerary")))
+    "Scout Board","Nearby Scout Jobs","System Intelligence","Faction Alerts","Daily Order Changes","Bounties","Exploration Summary","Exobiology","Body Intelligence","Discovery Alerts","Exploration Discovery Log","Loadout (target / AX / on foot)","Mining Intel","Notes","Route Itinerary","Surface Navigation")))
 
 SURVEY_KEYS=("explorationSummary","exobiology")
 DISCOVERY_KEYS=("bodyIntelligence","discoveryAlerts")
 DISCOVERY_LOG_KEYS=("discoveryLog",)
 LOADOUT_KEYS=("targetLoadout",)
 PARITY_KEYS=("miningIntel","notes","routeItinerary")
-BUILD147_KEYS=tuple(k for k in PANELS if k not in PARITY_KEYS)
+SURFACE_NAV_KEYS=("surfaceNavigation",)
+PRE_SURFACE_KEYS=tuple(k for k in PANELS if k not in SURFACE_NAV_KEYS)
+BUILD147_KEYS=tuple(k for k in PRE_SURFACE_KEYS if k not in PARITY_KEYS)
 BUILD144_KEYS=tuple(k for k in BUILD147_KEYS if k not in LOADOUT_KEYS)
 BUILD100_KEYS=tuple(k for k in BUILD144_KEYS if k not in DISCOVERY_LOG_KEYS)
 BUILD82_KEYS=tuple(k for k in BUILD100_KEYS if k not in DISCOVERY_KEYS)
@@ -77,6 +79,7 @@ def panel_defaults(key):
     if key=="miningIntel":p.update(x=.76,y=.25,width=.23,height=.45)
     if key=="notes":p.update(x=.02,y=.57,width=.23,height=.30)
     if key=="routeItinerary":p.update(x=.76,y=.20,width=.23,height=.48)
+    if key=="surfaceNavigation":p.update(x=.76,y=.61,width=.23,height=.30)
     return p
 
 def defaults():
@@ -97,7 +100,7 @@ def validate(value):
     profiles={**{p:{k:panel_defaults(k) for k in PANELS} for p in NEW_PROFILES},**profiles}
     result={"schema":SCHEMA,"enabled":value["enabled"],"profiles":{}}
     for profile,panels in profiles.items():
-        if isinstance(panels,dict) and set(panels) in (set(BUILD147_KEYS),set(BUILD144_KEYS),set(BUILD100_KEYS),set(BUILD82_KEYS),set(LEGACY_KEYS),set(LEGACY_KEYS)-{"bounties"}):
+        if isinstance(panels,dict) and set(panels) in (set(PRE_SURFACE_KEYS),set(BUILD147_KEYS),set(BUILD144_KEYS),set(BUILD100_KEYS),set(BUILD82_KEYS),set(LEGACY_KEYS),set(LEGACY_KEYS)-{"bounties"}):
             panels={**panels,**{k:panel_defaults(k) for k in PANELS if k not in panels}}
         strict(panels,PANELS)
         cleaned={}
@@ -206,6 +209,10 @@ def loadout_layout_path(path):
 def parity_layout_path(path):
     path=Path(path)
     return path.with_name(path.stem+"-utility-instruments.json")
+
+def surface_navigation_path(path):
+    path=Path(path)
+    return path.with_name(path.stem+"-surface-navigation.json")
 
 def new_profiles_path(path):
     path=Path(path)
@@ -317,6 +324,30 @@ def load(path):
                     panels[key]={**panel,"visible":panel["visible"] and matches}
     new=read_additional(new_profiles_path(path),MAX_BYTES)
     if new is not None:result["profiles"].update(new)
+    # Keep a separate all-profile companion. The immediately preceding
+    # build sees its exact old additional-profile keys on rollback.
+    result=validate(result)
+    try:
+        with surface_navigation_path(path).open("rb") as stream: surface=stream.read(MAX_BYTES+1)
+    except FileNotFoundError: surface=None
+    if surface is not None:
+        if len(surface)>MAX_BYTES:raise ValueError("surface navigation layout too large")
+        extra=json.loads(surface)
+        strict(extra,("schema","profiles"))
+        if type(extra["schema"]) is not int or extra["schema"]!=1:raise ValueError("unsupported surface navigation layout")
+        strict(extra["profiles"],PROFILES)
+        for profile,row in extra["profiles"].items():
+            strict(row,("base","panel"))
+            base=row["base"]
+            if (not isinstance(base,list) or len(base)>UNIFIED_LIMIT
+                    or any(type(k) is not str or k not in PRE_SURFACE_KEYS for k in base)
+                    or len(set(base))!=len(base)):
+                raise ValueError("invalid surface navigation layout selection")
+            panel=row["panel"];strict(panel,default_panel())
+            if type(panel["visible"]) is not bool:raise ValueError("invalid surface navigation visibility")
+            rows=result["profiles"][profile]
+            matches=set(base)=={k for k in PRE_SURFACE_KEYS if rows[k]["visible"]}
+            rows["surfaceNavigation"]={**panel,"visible":panel["visible"] and matches}
     # Explicit per-instrument overrides stay in an independent file, so every
     # older build still reads only the original system/off layout values.
     try:
@@ -383,6 +414,12 @@ def save(path,layout):
     write(discovery_log_layout_path(path),log_extension)
     write(loadout_layout_path(path),loadout_extension)
     write(parity_layout_path(path),parity_extension)
-    write(new_profiles_path(path),(json.dumps({"schema":1,"profiles":{p:compatible[p] for p in NEW_PROFILES}},
+    write(new_profiles_path(path),(json.dumps({"schema":1,"profiles":{p:{k:compatible[p][k] for k in PRE_SURFACE_KEYS} for p in NEW_PROFILES}},
           ensure_ascii=True,allow_nan=False)+"\n").encode("utf-8"))
+    # Write the new companion last, so a partial save still leaves a valid
+    # old layout; a changed prior-build base selection suppresses visibility.
+    write(surface_navigation_path(path),(json.dumps({"schema":1,"profiles":{
+        p:{"base":[k for k in PRE_SURFACE_KEYS if clean["profiles"][p][k]["visible"]],
+           "panel":clean["profiles"][p]["surfaceNavigation"]} for p in PROFILES}},
+        ensure_ascii=True,allow_nan=False)+"\n").encode("utf-8"))
     return clean

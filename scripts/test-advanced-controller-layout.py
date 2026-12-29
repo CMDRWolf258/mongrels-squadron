@@ -39,7 +39,7 @@ with TemporaryDirectory() as tmp:
     def action(body):return apply(app,body,pending=pending)
     def change(panel,**fields):
         cfg=get();return action({"action":"panel","profile":cfg["profile"],"revision":cfg["revision"],"panel":panel,"changes":fields})
-    cfg=get();assert cfg["count"]==1 and len([p for g in cfg["groups"] for p in g["panels"]])==26
+    cfg=get();assert cfg["count"]==1 and len([p for g in cfg["groups"] for p in g["panels"]])==27
     assert cfg["legacyDisabled"] and cfg["available"] and cfg["configured"]
     assert s.desired()[0][0]=="combat" and len(s.desired()[0][1])==1
     # Legacy visibility remains untouched and is not the source of Advanced
@@ -59,6 +59,9 @@ with TemporaryDirectory() as tmp:
     assert library.current(path)==live
     modes={p["key"]:p for g in get()["groups"] for p in g["panels"]}
     assert modes["targetLoadout"]["activitySupported"] is True and modes["own"]["activitySupported"] is False
+    assert modes["surfaceNavigation"]["activitySupported"] is False
+    assert modes["surfaceNavigation"]["label"]=="Surface Navigation"
+    reject(lambda:change("surfaceNavigation",mode="intelligent"))
     before=get()
     result=change("targetLoadout",mode="always")
     assert result["advancedLayout"]["revision"]!=before["revision"]
@@ -135,7 +138,7 @@ with TemporaryDirectory() as tmp:
     for _ in range(15):library.backup(path,before)
     assert len(library.history(path))==library.HISTORY_LIMIT
     assert library.read(library.history(path)[0])==before and named.exists()
-print("Advanced controller: 26 keys, independent profiles/legacy, revision and Studio race guards, renderer actions, cap, backup-before-write, named/copy/preset/portable layouts and bounded history passed")
+print("Advanced controller: 27 keys, independent profiles/legacy, revision and Studio race guards, renderer actions, cap, backup-before-write, named/copy/preset/portable layouts and bounded history passed")
 
 # The card and renderer share the same qualified ship-loadout projection.
 now=datetime(2026,12,27,12,tzinfo=timezone.utc)

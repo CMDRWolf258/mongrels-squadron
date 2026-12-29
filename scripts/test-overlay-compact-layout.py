@@ -24,6 +24,10 @@ STRESS=r"""(key)=>{
  const copy=o=>JSON.parse(JSON.stringify(o));
  let f;
  if(key==="navigation"){renderOverlay({schema:1,connected:true,currentSystem:system,navigation:{active:true,refuelPending:true,nextSystem:"Skaudai Sector JN-S b4-12",destination:system,navigationTargetCount:10003,completedTargets:12,remainingTargets:9991,estimatedRemainingJumps:10004,routeType:"neutron_replot_waypoints"}});return;}
+ if(key==="surfaceNavigation"){
+  renderSurface({schema:1,connected:true,currentSystem:system,coordinateNavigation:{id:"0".repeat(32),system,body,name:"Canyon entrance · "+name,state:"active",distance:12345670,bearing:359.6,relative:175}});
+  return;
+ }
  if(["miningIntel","notes","routeItinerary"].includes(key)){
   const model={status:key==="notes"?"LOCAL":key==="miningIntel"?"NEAREST FIRST":"GALAXY ROUTE",subject:key==="notes"?"":key==="miningIntel"?body:"Destination: "+system,summary:key==="notes"?"":"Signal #12 · 158 saved deposits · "+system,cue:key==="routeItinerary"?"NEUTRON WAYPOINT REACHED · "+system:"",rows:key==="notes"?[["Review "+name+" requirements and refill the carrier before departure. Return to "+body+".","","","note"],["UnbrokenReferenceIdentifier0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ","","","note"]]:[[commodity,"12,345.67 km","12 rigs · TARGET","selected"],["Skaudai Sector JN-S b4-12","FUEL STOP","Destination: "+system,"fuel"]],omitted:12,unit:key==="notes"?"lines":key==="miningIntel"?"deposits":"stops"};
   renderUtility(key,model);return;
@@ -175,7 +179,9 @@ def run(report_dir,report_only=False,source_root=ROOT):
         timer.stop();page.loadFinished.disconnect(loaded)
         assert finished and finished[-1],key
         for stressed in (False,True):
-            if stressed:js("("+STRESS+")("+json.dumps(key)+")")
+            if stressed:
+                try:js("("+STRESS+")("+json.dumps(key)+")")
+                except AssertionError as exc:raise AssertionError((key,"stress fixture",str(exc))) from exc
             for width in (300,360,500):
                 resize(width)
                 result=js("("+CHECK+")()")

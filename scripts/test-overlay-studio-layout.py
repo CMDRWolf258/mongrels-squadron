@@ -15,7 +15,7 @@ def rejects(fn):
 
 base=defaults()
 assert validate(base)==base and base["enabled"] is False
-assert len(PANELS)==26 and PANELS["localIntel"] is None
+assert len(PANELS)==27 and PANELS["localIntel"] is None
 assert all(not p["visible"] for rows in base["profiles"].values() for p in rows.values())
 changed=replace_panel(base,"navigation","navigation",{"visible":True,"screen":"vertical",
     "x":.90,"y":.95,"width":.4,"height":.6,"scale":1.2,"appearance":"glass","motion":"off"})
@@ -58,7 +58,7 @@ with tempfile.TemporaryDirectory() as directory:
     assert path.read_bytes()==before
     path.write_bytes(b"x"*(MAX_BYTES+1))
     rejects(lambda:load(path))
-print("Studio layout: 26 instruments, six isolated profiles, monitor fallback, validation and atomic save passed")
+print("Studio layout: 27 instruments, six isolated profiles, monitor fallback, validation and atomic save passed")
 
 # QA-I: reject over-budget save without destroying the previous valid file.
 with tempfile.TemporaryDirectory() as directory:
@@ -107,7 +107,7 @@ with tempfile.TemporaryDirectory() as directory:
     path=Path(directory)/"studio.json"
     old=defaults()
     for rows in old["profiles"].values():
-        for k in ("bounties",*SURVEY_KEYS,*DISCOVERY_KEYS,*DISCOVERY_LOG_KEYS,*LOADOUT_KEYS,*PARITY_KEYS): rows.pop(k)
+        for k in ("bounties",*SURVEY_KEYS,*DISCOVERY_KEYS,*DISCOVERY_LOG_KEYS,*LOADOUT_KEYS,*PARITY_KEYS,*SURFACE_NAV_KEYS): rows.pop(k)
     path.write_text(json.dumps(old),encoding="utf-8")
     migrated=load(path)
     assert all(not rows["bounties"]["visible"] for rows in migrated["profiles"].values())
@@ -273,3 +273,48 @@ with tempfile.TemporaryDirectory() as tmp:
     for f in (parity_layout_path(path),parity_opacity_path(path),parity_path(path)):f.unlink()
     assert all(not load(path)["profiles"]["surface"][k]["visible"] and load_opacity(path)["surface"][k]==1 for k in PARITY_KEYS)
 print("Utility windows: independent opt-in placement, activity/opacity and Build 147 rollback format passed")
+
+
+# Independent all-profile surface instrument settings, previous-build
+# exact layout keys, and interrupted multi-file transaction recovery.
+import studio_library as library
+import studio_opacity as opacity_module
+import studio_activity as activity_module
+with tempfile.TemporaryDirectory() as directory:
+    path=Path(directory)/"studio.json"
+    before=library.current(path)
+    assert all(not v["surfaceNavigation"]["visible"] for v in before["layout"]["profiles"].values())
+    after=library.bundle(before["layout"],before["opacity"],before["activity"])
+    for profile in PROFILES:
+        after["layout"]=replace_panel(after["layout"],profile,"surfaceNavigation",{"visible":True,"x":.56,"width":.21,"height":.27,"appearance":"glass","motion":"off"})
+        after["opacity"][profile]["surfaceNavigation"]=.65
+    after["layout"]=replace_panel(after["layout"],"surface","navigation",{"visible":True})
+    after["layout"]=replace_panel(after["layout"],"surface","miningCompass",{"visible":True})
+    library.commit(path,before,after)
+    assert library.current(path)==after and library.transaction(path)["bundle"]==after
+    assert set(visible_keys(after["layout"],"surface"))=={"surfaceNavigation","navigation","miningCompass"}
+    for p in NEW_PROFILES:
+        assert set(json.loads(new_profiles_path(path).read_text())["profiles"][p])==set(PRE_SURFACE_KEYS)
+        assert set(json.loads(opacity_module.additional_path(path).read_text())["profiles"][p])==set(PRE_SURFACE_KEYS)
+        assert set(json.loads(activity_module.additional_path(path).read_text())["profiles"][p])==set(PRE_SURFACE_KEYS)
+    transaction=json.loads(library.transaction_path(path).read_text())
+    assert all(set(rows)==set(PRE_SURFACE_KEYS) for rows in transaction["bundle"]["layout"]["profiles"].values())
+    assert "surfaceNavigation" not in json.dumps(transaction)
+    generation=transaction["id"]
+    extra=json.loads(library.profile_transaction_path(path).read_text())["records"][generation]
+    assert all(set(rows)==set(PRE_SURFACE_KEYS) for rows in extra["layout"].values())
+    assert "surfaceNavigation" not in json.dumps(extra)
+    # Simulate rollback edit to the preceding build's surface profile.
+    previous=json.loads(path.read_text())
+    previous["profiles"]["surface"]["navigation"]["visible"]=False
+    path.write_text(json.dumps(previous))
+    assert not load(path)["profiles"]["surface"]["surfaceNavigation"]["visible"]
+    # Interrupted save keeps the last complete bundle, including this panel.
+    library._write_transaction(path,after,pending=True)
+    surface_navigation_path(path).unlink()
+    assert library.current_with_status(path)==(after,True)
+    assert library.recover(path)==after
+    assert library.current(path)==after
+    assert opacity_module.load(path)["onfoot"]["surfaceNavigation"]==.65
+    assert not library.requires_recovery(path)
+print("Surface Navigation: six-profile placement/opacity, three simultaneous selections, previous-build files and interrupted save recovery passed.")

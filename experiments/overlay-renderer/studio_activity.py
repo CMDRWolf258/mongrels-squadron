@@ -3,7 +3,7 @@ import json
 import os
 import tempfile
 from pathlib import Path
-from studio_layout import PROFILES, LEGACY_PROFILES, NEW_PROFILES, read_additional, PANELS,PARITY_KEYS
+from studio_layout import PROFILES, LEGACY_PROFILES, NEW_PROFILES, read_additional, PANELS,PARITY_KEYS,PRE_SURFACE_KEYS
 
 def path_for(layout):
     path=Path(layout)
@@ -33,7 +33,7 @@ def validate(value):
         if not isinstance(rows,dict) or not set(rows)<=set(PANELS):
             raise ValueError("invalid activity instruments")
         for key,mode in rows.items():
-            if mode not in ("always","intelligent"):
+            if mode not in ("always","intelligent") or (key=="surfaceNavigation" and mode!="always"):
                 raise ValueError("invalid activity mode")
             clean[profile][key]=mode
     return clean
@@ -92,5 +92,5 @@ def save(layout,value):
     write(path,{p:{k:v for k,v in rows.items() if v=="intelligent" and k!="targetLoadout" and k not in PARITY_KEYS} for p,rows in old.items()})
     write(loadout_path(layout),{p:rows["targetLoadout"] for p,rows in old.items()})
     write(parity_path(layout),{p:{k:rows[k] for k in PARITY_KEYS} for p,rows in old.items()})
-    write(additional_path(layout),{p:clean[p] for p in NEW_PROFILES})
+    write(additional_path(layout),{p:{k:clean[p][k] for k in PRE_SURFACE_KEYS} for p in NEW_PROFILES})
     return clean

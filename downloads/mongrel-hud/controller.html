@@ -1177,6 +1177,41 @@ main.intel-wide>#intelTab{min-height:0;flex:1;overflow-y:auto;overflow-x:hidden;
   </details>
 
 
+  <details class="overlay-options" id="coordinateNavigationOptions">
+    <summary class="overlay-options-button"><span><span class="overlay-options-title">SURFACE NAVIGATION</span><span class="overlay-options-subtitle">Coordinate target · Bearing · Distance</span></span></summary>
+    <div class="overlay-options-content">
+  <div class="card" id="coordinateNavigationCard">
+    <div class="status" id="coordinateBody">Waiting for a verified surface position.</div>
+    <div class="layout-hint">Choose a coordinate on your current body. The dedicated Surface Navigation overlay provides bearing, direction and surface distance. Set a temporary target, or save a destination privately for reuse.</div>
+    <label for="coordinateName">Destination name (optional)</label><input id="coordinateName" type="text" maxlength="80" placeholder="Landing site, canyon, point of interest">
+    <div class="ship-route-settings">
+      <div><label for="coordinateLat">Latitude (−90 to 90)</label><input id="coordinateLat" type="number" min="-90" max="90" step="any" inputmode="decimal" placeholder="0.0000"></div>
+      <div><label for="coordinateLon">Longitude (−180 to 180)</label><input id="coordinateLon" type="number" min="-180" max="180" step="any" inputmode="decimal" placeholder="0.0000"></div>
+      <div><label for="coordinateRadius">Arrival range (m)</label><input id="coordinateRadius" type="number" min="1" max="10000" step="1" value="25" inputmode="numeric"></div>
+    </div>
+    <div id="coordinateSavedFields" hidden>
+      <div class="ship-route-settings">
+        <div><label for="coordinateCategory">Category</label><select id="coordinateCategory"><option>General</option><option>Mining</option><option>Exploration</option><option>Scenic</option><option>Colonization</option><option>Canyon</option><option>Landing site</option><option>Racing</option></select></div>
+        <div><label for="coordinateNotes">Notes (optional)</label><input id="coordinateNotes" type="text" maxlength="500"></div>
+        <div><label><input type="checkbox" id="coordinateFavorite"> Favorite</label></div>
+      </div>
+      <div class="layout-actions"><button type="button" id="coordinateSave" disabled>SAVE DESTINATION</button></div>
+      <div class="layout-hint" id="coordinateEditStatus"></div>
+    </div>
+    <div class="layout-actions"><button type="button" id="coordinateSet" disabled>SET SURFACE TARGET</button><button type="button" id="coordinateReset">RESET FORM</button><button type="button" id="coordinateClear" disabled>CLEAR TARGET</button></div>
+    <div class="status" id="coordinateTarget">No surface target selected.</div>
+    <div id="coordinateSavedList" hidden>
+      <label for="coordinateSaved">Saved destinations (private)</label>
+      <select id="coordinateSaved"><option value="">Choose a destination</option></select>
+      <div class="layout-hint" id="coordinateSavedInfo"></div>
+      <div class="layout-actions"><button type="button" id="coordinateSelect" disabled>NAVIGATE</button><button type="button" id="coordinateEdit" disabled>EDIT</button><button type="button" id="coordinateDelete" disabled>DELETE</button><button type="button" id="coordinateRefresh" disabled>REFRESH</button></div>
+    </div>
+    <div class="layout-hint" id="coordinateNotice" role="status"></div>
+  </div>
+    </div>
+  </details>
+  <!-- SURFACE_NAVIGATION_CARD_END -->
+
   <section id="navigationPanel" class="hidden">
   <p class="layout-hint">Copy a system name on your PC (Ctrl+C), then tap PASTE FROM PC beside a route field. The paired HUD reads the Windows clipboard only when tapped.</p>
   <div class="card">
@@ -5178,6 +5213,7 @@ function render(){
   renderRavenCart();
   renderSourcingControls();
   renderRouteControls();
+  renderCoordinateNavigation();
   renderSurveyorControls();
   renderFlightLink(state);
   var trade=(state.scout&&state.scout.tradeActivity)||{};
@@ -6110,6 +6146,147 @@ el("carrierCheck").onclick=async function(){
     setText(el("carrierPlotStatus"),"Carrier result not loaded · "+reason);
   }
   finally{carrierRouteBusy=false;renderRouteControls()}
+};
+var coordinateContext=null,coordinateDraft=false,coordinateBusy=false;
+var coordinateEditing=null,coordinateSavedKey=null;
+function coordinateSavedRow(v){
+  return (v.savedDestinations||[]).find(row=>row.id===el("coordinateSaved").value)||null;
+}
+function renderSavedCoordinates(v){
+  const supported=Object.prototype.hasOwnProperty.call(v,"ownerContext");
+  for(const id of ["coordinateSavedFields","coordinateSavedList"]){if(el(id).hidden===supported)el(id).hidden=!supported;}
+  if(!supported)return;
+  const key=String(v.ownerContext||"")+":"+String(v.savedRevision||"");
+  if(key!==coordinateSavedKey){
+    const select=el("coordinateSaved"),previous=select.value;
+    const rows=[...(v.savedDestinations||[])].sort((a,b)=>Number(b.favorite)-Number(a.favorite)||a.name.localeCompare(b.name));
+    select.replaceChildren(new Option("Choose a destination",""));
+    for(const row of rows)select.add(new Option((row.favorite?"★ ":"")+row.name+" · "+row.body+" · "+row.category,row.id));
+    select.value=rows.some(row=>row.id===previous)?previous:"";
+    coordinateSavedKey=key;
+  }
+  const row=coordinateSavedRow(v),ready=!!(v.ownerContext&&v.savedRevision);
+  const editing=coordinateEditing,validEdit=editing&&editing.ownerContext===v.ownerContext&&editing.savedRevision===v.savedRevision;
+  const put=(id,text)=>{if(el(id).textContent!==text)el(id).textContent=text};
+  put("coordinateSavedInfo",v.savedProblem||(!v.ownerContext?"Waiting for a connected commander.":row?row.body+" · "+row.latitude.toFixed(5)+", "+row.longitude.toFixed(5)+" · "+row.arrivalRadius+" m"+(row.notes?" · "+row.notes:""):(v.savedDestinations||[]).length+" of 100 saved destinations."));
+  put("coordinateEditStatus",editing?(validEdit?"Editing "+editing.name+" · changing the saved location does not move an already active target.":"Saved library or commander changed · reset and reopen the destination before editing."):"");
+  put("coordinateSave",editing?"SAVE CHANGES":"SAVE DESTINATION");
+  el("coordinateSave").disabled=coordinateBusy||!ready||(editing?!validEdit:!coordinateContext||coordinateContext!==v.context);
+  for(const id of ["coordinateSelect","coordinateEdit","coordinateDelete"])el(id).disabled=coordinateBusy||!ready||!row;
+  el("coordinateRefresh").disabled=coordinateBusy||!v.ownerContext;
+}
+
+function renderCoordinateNavigation(){
+  const v=(state&&state.coordinateNavigation)||{},t=v.target,g=v.guidance;
+  if(!coordinateDraft&&!coordinateBusy)coordinateContext=v.context||null;
+  const shifted=coordinateDraft&&!coordinateEditing&&coordinateContext!==v.context;
+  const bodyText=v.context?"Current body · "+v.body:"Waiting for a verified surface position.";
+  const put=(id,text)=>{if(el(id).textContent!==text)el(id).textContent=text};
+  put("coordinateBody",shifted?"Position changed · reset the form before targeting another body.":bodyText);
+  el("coordinateSet").disabled=coordinateBusy||!!coordinateEditing||!coordinateContext||coordinateContext!==v.context;
+  el("coordinateClear").disabled=coordinateBusy||!t||(Object.prototype.hasOwnProperty.call(v,"ownerContext")&&(!v.ownerContext||!t.id));
+  el("coordinateReset").disabled=coordinateBusy;
+  put("coordinateTarget",!t?"No surface target selected.":t.name+" · "+t.body+" · "+t.latitude.toFixed(5)+", "+t.longitude.toFixed(5)+" · "+(g?(g.state==="arrived"?"Arrived":g.state==="held"?"Position held":g.distance===null?"Bearing available":g.distance>=1000?(g.distance/1000).toFixed(2)+" km":Math.round(g.distance)+" m")+" · arrival "+t.arrivalRadius+" m":"Waiting for a verified fix on target body"));
+  renderSavedCoordinates(v);
+}
+for(const id of ["coordinateName","coordinateLat","coordinateLon","coordinateRadius","coordinateCategory","coordinateNotes","coordinateFavorite"]){
+  el(id).oninput=function(){
+    if(!coordinateDraft)coordinateContext=((state&&state.coordinateNavigation)||{}).context||null;
+    coordinateDraft=true;renderCoordinateNavigation();
+  };
+}
+function resetCoordinateForm(){
+  for(const id of ["coordinateName","coordinateLat","coordinateLon"])el(id).value="";
+  el("coordinateRadius").value="25";coordinateDraft=false;coordinateEditing=null;
+  el("coordinateCategory").value="General";el("coordinateNotes").value="";el("coordinateFavorite").checked=false;
+  coordinateContext=((state&&state.coordinateNavigation)||{}).context||null;
+}
+el("coordinateReset").onclick=function(){resetCoordinateForm();el("coordinateNotice").textContent="";renderCoordinateNavigation()};
+el("coordinateSet").onclick=async function(){
+  if(coordinateBusy||el("coordinateSet").disabled)return;
+  const raw=["coordinateLat","coordinateLon","coordinateRadius"].map(id=>el(id).value.trim());
+  const [latitude,longitude,arrivalRadius]=raw.map(Number);
+  if(raw.some(v=>!v)||!Number.isFinite(latitude)||latitude < -90||latitude > 90||
+     !Number.isFinite(longitude)||longitude < -180||longitude > 180||!Number.isFinite(arrivalRadius)||arrivalRadius < 1||arrivalRadius > 10000){
+    el("coordinateNotice").textContent="Enter valid latitude, longitude and arrival range.";return;
+  }
+  coordinateBusy=true;renderCoordinateNavigation();
+  try{
+    const result=await api("/api/surface-coordinate-target",{action:"set",context:coordinateContext,name:el("coordinateName").value,latitude,longitude,arrivalRadius});
+    if(!result.ok)throw new Error("Target not confirmed");
+    resetCoordinateForm();el("coordinateNotice").textContent="Surface target set. Enable Surface Navigation in Overlay Studio for this profile to see the compass.";
+    await load(true);
+  }catch(e){el("coordinateNotice").textContent="Target not set · "+e.message}
+  finally{coordinateBusy=false;renderCoordinateNavigation()}
+};
+el("coordinateClear").onclick=async function(){
+  if(coordinateBusy)return;
+  coordinateBusy=true;renderCoordinateNavigation();
+  try{
+    const v=(state&&state.coordinateNavigation)||{};
+    if(Object.prototype.hasOwnProperty.call(v,"ownerContext")&&(!v.ownerContext||!v.target||!v.target.id))throw new Error("Commander or target changed");
+    const request=v.ownerContext&&v.target&&v.target.id?{action:"clear",ownerContext:v.ownerContext,targetId:v.target.id}:{action:"clear"};
+    const result=await api("/api/surface-coordinate-target",request);
+    if(!result.ok)throw new Error("Clear not confirmed");
+    el("coordinateNotice").textContent="Surface target cleared. Galaxy and mining navigation unchanged.";
+    await load(true);
+  }catch(e){el("coordinateNotice").textContent="Clear not confirmed · "+e.message}
+  finally{coordinateBusy=false;renderCoordinateNavigation()}
+};
+el("coordinateSaved").onchange=renderCoordinateNavigation;
+function savedCoordinateRequest(action,v,extra={}){
+  return {action,ownerContext:v.ownerContext,...(action==="refresh"?{}:{savedRevision:v.savedRevision}),...extra};
+}
+async function submitSavedCoordinate(action,extra={},v=((state&&state.coordinateNavigation)||{})){
+  if(coordinateBusy)return;
+  coordinateBusy=true;renderCoordinateNavigation();
+  try{
+    const result=await api("/api/surface-coordinate-target",savedCoordinateRequest(action,v,extra));
+    if(!result.ok)throw new Error("Request not confirmed");
+    if(action==="save"||action==="update")resetCoordinateForm();
+    el("coordinateNotice").textContent={save:"Destination saved privately.",update:"Destination changes saved.",delete:"Saved destination deleted.",select:"Surface target selected. Guidance appears when the correct body is verified.",refresh:"Saved destinations refreshed."}[action];
+    await load(true);
+    if(result.id){el("coordinateSaved").value=result.id;}
+  }catch(e){el("coordinateNotice").textContent="Destination request not confirmed · "+e.message}
+  finally{coordinateBusy=false;renderCoordinateNavigation()}
+}
+el("coordinateSave").onclick=async function(){
+  if(coordinateBusy||el("coordinateSave").disabled)return;
+  const v=(state&&state.coordinateNavigation)||{};
+  const raw=["coordinateLat","coordinateLon","coordinateRadius"].map(id=>el(id).value.trim());
+  const [latitude,longitude,arrivalRadius]=raw.map(Number);
+  const name=el("coordinateName").value.trim();
+  if(!name||raw.some(x=>!x)||!Number.isFinite(latitude)||latitude < -90||latitude > 90||
+     !Number.isFinite(longitude)||longitude < -180||longitude > 180||!Number.isFinite(arrivalRadius)||arrivalRadius < 1||arrivalRadius > 10000){
+    el("coordinateNotice").textContent="Enter a name, valid latitude, longitude and arrival range.";return;
+  }
+  const fields={name,latitude,longitude,arrivalRadius,category:el("coordinateCategory").value,notes:el("coordinateNotes").value,favorite:!!el("coordinateFavorite").checked};
+  if(coordinateEditing){
+    if(coordinateEditing.ownerContext!==v.ownerContext||coordinateEditing.savedRevision!==v.savedRevision)return;
+    await submitSavedCoordinate("update",{...fields,id:coordinateEditing.id},v);
+  }else{
+    if(!coordinateContext||coordinateContext!==v.context)return;
+    await submitSavedCoordinate("save",{...fields,context:coordinateContext},v);
+  }
+};
+el("coordinateSelect").onclick=async function(){
+  const v=(state&&state.coordinateNavigation)||{},row=coordinateSavedRow(v);
+  if(!el("coordinateSelect").disabled&&row)await submitSavedCoordinate("select",{id:row.id},v);
+};
+el("coordinateEdit").onclick=function(){
+  const v=(state&&state.coordinateNavigation)||{},row=coordinateSavedRow(v);
+  if(el("coordinateEdit").disabled||!row)return;
+  coordinateEditing={id:row.id,name:row.name,ownerContext:v.ownerContext,savedRevision:v.savedRevision};
+  for(const [id,key] of [["coordinateName","name"],["coordinateLat","latitude"],["coordinateLon","longitude"],["coordinateRadius","arrivalRadius"],["coordinateCategory","category"],["coordinateNotes","notes"]])el(id).value=String(row[key]);
+  el("coordinateFavorite").checked=row.favorite;coordinateDraft=true;
+  renderCoordinateNavigation();
+};
+el("coordinateDelete").onclick=async function(){
+  const v=(state&&state.coordinateNavigation)||{},row=coordinateSavedRow(v);
+  if(!el("coordinateDelete").disabled&&row&&confirm("Delete saved destination "+row.name+"?"))await submitSavedCoordinate("delete",{id:row.id},v);
+};
+el("coordinateRefresh").onclick=async function(){
+  if(!el("coordinateRefresh").disabled)await submitSavedCoordinate("refresh");
 };
 el("routePlot").onclick=async function(){
   if(routeControlBusy)return;

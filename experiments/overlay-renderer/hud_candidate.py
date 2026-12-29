@@ -423,7 +423,8 @@ class CandidateHud(hud.MongrelHudApp):
             "masterVisible":layout.get("masterVisible") is True,"locked":layout.get("locked") is True,
             "studioOpen":self._studio_open(),"studioLaunching":studio_launching,"studioMessage":studio_message,"studioPercent":studio_percent,"scoutConnected":connected is True,
             "updateBusy":busy,"updateOffered":offer is not None,"updateReady":ready is not None,
-            "updateMessage":message[:180],"downloadPercent":percent if busy else None}
+            "updateMessage":message[:180],"downloadPercent":percent if busy else None,
+            "surfaceNavigation":True}
 
     def desktop_management_action(self,action):
         # Tk owner dispatch only. Existing methods retain all their validation,
@@ -458,7 +459,7 @@ class CandidateHud(hud.MongrelHudApp):
             self._controller_studio_requested.clear()
         management=getattr(self,"desktop_management",None)
         if management is not None:
-            management.tick(self.desktop_management_state,self.desktop_management_action)
+            management.tick(self.desktop_management_state,self.desktop_management_action,self.surface_local_request)
         self.legacy_hidden_for_refresh=self.candidate_supervisor.legacy_hidden()
         super().refresh_ui()
         # Withdraw windows that were already visible before the explicit

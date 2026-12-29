@@ -373,6 +373,9 @@ class Desktop:
                 self.choose()
             finally:
                 self.root.attributes("-topmost",False)
+        elif action=="surface_destinations":
+            from surface_destination_ui import show
+            window=show(self)
         elif action=="hud_control":
             # The renderer requests a dialog, not a bridge ownership change.
             if self.hud_bridge is not None or self.restore_pending:

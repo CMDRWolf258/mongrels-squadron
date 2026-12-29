@@ -17,6 +17,8 @@ import tempfile
 import time
 
 MAX_BYTES=4096
+SURFACE_REQUEST_BYTES=16*1024
+SURFACE_RESPONSE_BYTES=512*1024
 TTL=6
 LEGACY_PROFILES=("combat","navigation","surface","exploration")
 PROFILES=(*LEGACY_PROFILES,"ax","onfoot")
@@ -46,29 +48,29 @@ def _safe_root(root):
     if root is None or _linked(root) or _linked(root.parent):
         raise OSError("desktop management directory unavailable")
 
-def _read(root,name):
+def _read(root,name,limit=MAX_BYTES):
     try:
         _safe_root(root)
         path=root/name
         info=path.lstat()
-        if _linked(path) or not stat.S_ISREG(info.st_mode) or info.st_size>MAX_BYTES:
+        if _linked(path) or not stat.S_ISREG(info.st_mode) or info.st_size>limit:
             return None
         with path.open("rb") as stream:
-            raw=stream.read(MAX_BYTES+1)
-        if len(raw)>MAX_BYTES:return None
+            raw=stream.read(limit+1)
+        if len(raw)>limit:return None
         value=json.loads(raw)
         return value if isinstance(value,dict) else None
     except (OSError,ValueError,TypeError,RecursionError):
         return None
 
-def _write(root,name,value):
+def _write(root,name,value,limit=MAX_BYTES):
     _safe_root(root)
     root.mkdir(parents=True,exist_ok=True)
     _safe_root(root)
     path=root/name
     if _linked(path):raise OSError("desktop management file unavailable")
     raw=json.dumps(value,allow_nan=False,ensure_ascii=True,separators=(",",":")).encode("ascii")
-    if len(raw)>MAX_BYTES:raise ValueError("desktop management message too large")
+    if len(raw)>limit:raise ValueError("desktop management message too large")
     fd,tmp=tempfile.mkstemp(prefix=".hud-desktop-",suffix=".tmp",dir=root)
     try:
         with os.fdopen(fd,"wb") as stream:stream.write(raw)
@@ -102,6 +104,7 @@ def public_state(value):
     message=message if isinstance(message,str) and len(message)<=180 and all(c.isprintable() for c in message) else ""
     result={"build":value["build"],"profile":value["profile"],"profileOptions":list(profiles),"renderer":renderer if isinstance(renderer,str) and renderer in RENDERER_STATES else "unknown",
             "updateMessage":message,**{k:value[k] for k in BOOLS}}
+    if value.get("surfaceNavigation") is True:result["surfaceNavigation"]=True
     # Optional field preserves compatibility with prior HUD/Scout builds.
     if type(value.get("studioLaunching")) is bool:result["studioLaunching"]=value["studioLaunching"]
     studio_message=value.get("studioMessage")
@@ -152,9 +155,10 @@ class HudEndpoint:
         self.next_tick=0
         self.ack=None
         self.seen=deque(maxlen=16)
+        self.surface_seen=deque(maxlen=32)
         self.closed=False
 
-    def tick(self,observe,apply):
+    def tick(self,observe,apply,surface=None):
         if self.closed or self.root is None:return
         tick=self.monotonic()
         if tick<self.next_tick:return
@@ -180,9 +184,28 @@ class HudEndpoint:
                 state=public_state(observe())
                 if state is None:return
             _write(self.root,"status.json",{"schema":1,"session":self.session,"at":self.clock(),"state":state,"ack":self.ack})
+            if callable(surface) and state.get("surfaceNavigation") is True:self._surface_tick(surface,now)
         except Exception:
             # Never take down overlay rendering for a damaged local mailbox.
             pass
+
+    def _surface_tick(self, apply, now):
+        """Separate explicit, session-bound request/response; no private list heartbeat."""
+        request=_read(self.root,"surface-request.json",SURFACE_REQUEST_BYTES)
+        if (not request or set(request)!={"schema","session","id","at","request"}
+                or type(request["schema"]) is not int or request["schema"]!=1 or request["session"]!=self.session
+                or not _identifier(request["id"]) or not _fresh(request["at"],now)
+                or request["id"] in self.surface_seen or not isinstance(request["request"],dict)
+                or not _identifier(request["request"].get("ownerContext"))):
+            return
+        self.surface_seen.append(request["id"])
+        try:
+            result=apply(request["request"])
+            if not isinstance(result,dict):raise ValueError("invalid surface result")
+        except Exception:
+            result={"ok":False,"error":"Surface request failed"}
+        _write(self.root,"surface-response.json",{"schema":1,"session":self.session,"id":request["id"],
+            "at":self.clock(),"ownerContext":request["request"]["ownerContext"],"result":result},SURFACE_RESPONSE_BYTES)
 
     def close(self):
         self.closed=True
@@ -190,6 +213,8 @@ class HudEndpoint:
             current=_read(self.root,"status.json")
             if current and current.get("session")==self.session:
                 (self.root/"status.json").unlink()
+            response=_read(self.root,"surface-response.json",SURFACE_RESPONSE_BYTES)
+            if response and response.get("session")==self.session:(self.root/"surface-response.json").unlink()
         except (OSError,TypeError):pass
 
 class ScoutClient:
@@ -243,3 +268,84 @@ def deck_view(value):
         message=""
     return {"available":state is not None,"pending":value.get("pending") is True,
             "message":message,"state":state}
+
+
+
+def surface_view_for_scout(value,owner):
+    """Validate the private native response before it reaches the dialog."""
+    if not isinstance(value,dict) or value.get("ownerContext")!=owner:return None
+    def label(v,limit,required=True):
+        return isinstance(v,str) and len(v)<=limit and (not required or bool(v.strip())) and all(x.isprintable() for x in v)
+    def number(v,lo,hi):
+        return type(v) in (int,float) and lo<=v<=hi
+    def point(row):
+        return (isinstance(row,dict) and _identifier(row.get("id")) and label(row.get("name"),80)
+                and label(row.get("system"),180) and label(row.get("body"),220)
+                and number(row.get("latitude"),-90,90) and number(row.get("longitude"),-180,180)
+                and number(row.get("arrivalRadius"),1,10000))
+    revision=value.get("savedRevision")
+    if revision is not None and (not isinstance(revision,str) or not re.fullmatch(r"(?:empty|[0-9a-f]{64})",revision)):return None
+    context=value.get("context")
+    if context is not None and not _identifier(context):return None
+    body=value.get("body")
+    if body is not None and not label(body,220):return None
+    rows=value.get("savedDestinations")
+    if not isinstance(rows,list) or len(rows)>100 or (revision is None and rows):return None
+    categories=("General","Mining","Exploration","Scenic","Colonization","Canyon","Landing site","Racing")
+    for r in rows:
+        if (not point(r) or not label(r.get("notes"),500,False) or r.get("category") not in categories
+                or type(r.get("favorite")) is not bool):return None
+    if len({r["id"] for r in rows})!=len(rows):return None
+    t=value.get("target");g=value.get("guidance")
+    if t is not None and not point(t):return None
+    if g is not None and (t is None or not isinstance(g,dict) or g.get("state") not in ("active","held","arrived")):return None
+    problem=value.get("savedProblem","")
+    if not label(problem,180,False):return None
+    keys=("id","name","system","body","latitude","longitude","arrivalRadius")
+    return {"ownerContext":owner,"context":context,"body":body,"savedRevision":revision,"savedProblem":problem,
+            "savedDestinations":[{k:r[k] for k in (*keys,"notes","category","favorite")} for r in rows],
+            "target":{k:t[k] for k in keys} if t else None,"guidance":{"state":g["state"]} if g else None}
+
+class SurfaceClient:
+    """Scout native-only local request. No automatic retries or action replay."""
+    def __init__(self,root,*,clock=time.time):
+        self.root=root
+        self.clock=clock
+        self.pending=None
+
+    def send(self,request,owner_context):
+        if self.pending or not _identifier(owner_context) or not isinstance(request,dict):return False
+        data=status_at(self.root,self.clock())
+        if not data or data["state"].get("surfaceNavigation") is not True:return False
+        now=self.clock();request_id=secrets.token_hex(16)
+        try:
+            _write(self.root,"surface-request.json",{"schema":1,"session":data["session"],
+                "id":request_id,"at":now,"request":{**request,"ownerContext":owner_context}},SURFACE_REQUEST_BYTES)
+        except (OSError,ValueError,TypeError):return False
+        self.pending=(data["session"],request_id,owner_context,now+TTL)
+        return True
+
+    def receive(self,owner_context):
+        """None is still waiting; a failure is explicit and never retries."""
+        if self.pending is None:return None
+        session,request_id,owner,deadline=self.pending
+        now=self.clock()
+        data=status_at(self.root,now)
+        if owner_context!=owner or not data or data["session"]!=session or not 0<=deadline-now<=TTL:
+            self.pending=None
+            return {"ok":False,"error":"Commander or HUD session changed, or HUD did not confirm. Refresh before retrying."}
+        result=_read(self.root,"surface-response.json",SURFACE_RESPONSE_BYTES)
+        if (not result or result.get("schema")!=1 or result.get("session")!=session
+                or result.get("id")!=request_id or result.get("ownerContext")!=owner
+                or not _fresh(result.get("at"),now)):return None
+        self.pending=None
+        try:(self.root/"surface-response.json").unlink()
+        except OSError:pass
+        answer=result.get("result")
+        if isinstance(answer,dict):
+            if answer.get("ok") is True:
+                view=surface_view_for_scout(answer.get("view"),owner)
+                if view is not None:return {"ok":True,"view":view}
+            elif answer.get("ok") is False and isinstance(answer.get("error"),str):
+                return {"ok":False,"error":answer["error"][:180]}
+        return {"ok":False,"error":"Invalid local response"}
