@@ -404,4 +404,23 @@ with TemporaryDirectory() as folder:
     assert not browser.view("Synthetic",nav,{"status":"unavailable"})["scope"]
     renewed=browse();assert renewed["scope"]!=scope and renewed["bookmarks"]["home"]["name"]==pin["name"]
     assert browse({**req("clear_home",9),"scope":renewed["scope"]})["bookmarks"]=={}
+    from personal_bookmarks import BookmarkStore
+    new_scope=renewed["scope"]
+    def personal(kind,seq,**keys):return {"kind":kind,"scope":new_scope,"sequence":seq,**keys}
+    store=BookmarkStore(state,"Synthetic")
+    saved=browse(personal("personal_save",10,name=pin["name"],coordinates=pin["coordinates"]))
+    assert saved["result"]=="saved_personal" and saved["personal"]["total"]==1
+    assert saved["bookmarks"]=={} and store.list()[0]["address"] is not None
+    assert browse(personal("personal_save",11,name=pin["name"],coordinates=pin["coordinates"]))["result"]=="already_saved"
+    assert browse(personal("personal_save",12,name=point(99)["StarSystem"],coordinates=point(99)["StarPos"]))["result"]=="not_visited"
+    assert len(store.list())==1
+    assert browse(personal("personal_search",13,query="test system 60"))["personal"]["matched"]==1
+    assert browse(personal("personal_search",12,query="bad replay"))["personal"]["query"]=="test system 60"
+    assert browse({**personal("personal_save",14,name=point(30)["StarSystem"],coordinates=point(30)["StarPos"]),"scope":scope})["personal"]["total"]==1
+    raw["browser"]=browse()
+    private_chart=frame(snap,None,age=1)["navigationMap"]["browser"]["personal"]
+    assert private_chart["total"]==1 and private_chart["rows"][0]["system"]==pin["name"]
+    assert "address" not in json.dumps(private_chart) and "revision" not in json.dumps(private_chart)
+    assert not frame(snap,None,age=6)["navigationMap"].get("browser")
+    assert not browser.view("Other",nav,raw["history"])["scope"]
 print("Travel search: remote catalogue, bounded results, literal match, bookmark persistence, exact identity, scope and stale isolation passed")

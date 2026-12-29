@@ -25,7 +25,26 @@ or changes, and rechecks that scope on every operation. A stale session cannot
 copy or write a previous commander's record. A same-name commander is considered
 the same local journal identity, consistent with existing Scout local libraries.
 
-This initial release deliberately does not expose personal bookmarks to the
-HUD Controller, renderer feed, website, or other PCs. Later integration should
-reuse this bounded private store or a separately authorized sync, never publish
-the contents through ordinary activity reporting. No game journal is modified.
+The Scout Dashboard map's Find visited systems & bookmarks section includes a
+paginated personal bookmark browser. Locations with saved, journal-qualified
+system coordinates have a distinct map marker. Body bookmarks at the same
+system share one marker; a distant result centers the local map without moving
+the ship, altering the plotted route or pretending to know surface coordinates.
+Manual locations without coordinates remain visible as unplottable list entries.
+The map shows the nearest 32 plotted bookmarked systems within 100 ly of the
+ship, plus the current result page. Search and pagination reach the entire
+library. The local map and existing Home/HQ markers keep their separate roles.
+
+Save selected system resolves the selected name and exact coordinates against
+the active commander's saved travel catalogue. It creates a General bookmark
+or adds verified system identity to an existing matching manual system
+bookmark while preserving its description, category, notes and favorite. It
+does not save unvisited route geometry, write a game journal or start a route.
+The map reads the native store with a cached, bounded positive-field
+projection, not a duplicate database. Scope changes invalidate both map
+selection and outstanding requests. Private notes, raw IDs and revisions do
+not cross the Command Deck renderer boundary.
+
+Personal bookmarks are not exposed to the HUD Controller, website, other PCs
+or outbound reporting. Later integration should reuse this bounded private
+store or a separately authorized sync.

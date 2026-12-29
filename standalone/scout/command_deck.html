@@ -301,6 +301,11 @@ body[data-rail=compact] .nav-toggle{justify-content:center}
 .map-search-results button strong{min-width:0;overflow-wrap:anywhere}.map-search-results button span{color:var(--muted);flex-shrink:0}
 .map-bookmarks{border-top:1px solid var(--line);padding-top:7px;margin-top:6px;display:grid;gap:5px}
 .map-bookmarks .muted{overflow-wrap:anywhere}
+#navmap-personal-results button{align-items:flex-start}
+#navmap-personal-results .personal-row-text{min-width:0;flex:1;display:grid;gap:2px}
+#navmap-personal-results .personal-row-text span{white-space:normal;overflow-wrap:anywhere;font-size:11px}
+#navmap-personal-results button:disabled{cursor:default;opacity:.8}
+
 .map-browser [hidden]{display:none}
 .tactical-screen{display:block;min-height:0;background:radial-gradient(ellipse at 50% 48%,#132d42,#081420 78%)}
 .tactical-screen:before{display:none}
@@ -586,10 +591,16 @@ body[data-rail=compact] .nav-toggle{justify-content:center}
 <details class="map-browser" id="navmap-browser"><summary>Find visited systems &amp; bookmarks</summary>
 <form id="navmap-search-form" class="tactical-tools"><input type="search" id="navmap-query" maxlength="140" aria-label="Search visited systems" placeholder="Search visited systems" autocomplete="off"><button type="submit" id="navmap-search">Find</button></form>
 <div id="navmap-search-status" class="muted" role="status"></div><div id="navmap-search-results" class="map-search-results"></div>
-<div class="map-bookmarks"><div class="muted" id="navmap-bookmark-names">Home: Not set · HQ: Not set</div><div class="tactical-tools"><button type="button" id="navmap-set-home">Set Home</button><button type="button" id="navmap-set-hq">Set HQ</button><button type="button" id="navmap-clear-home">Clear Home</button><button type="button" id="navmap-clear-hq">Clear HQ</button></div><div class="muted">Set a bookmark from a selected visited system.</div></div></details>
+<div class="map-bookmarks"><div class="muted" id="navmap-bookmark-names">Home: Not set · HQ: Not set</div><div class="tactical-tools"><button type="button" id="navmap-set-home">Set Home</button><button type="button" id="navmap-set-hq">Set HQ</button><button type="button" id="navmap-clear-home">Clear Home</button><button type="button" id="navmap-clear-hq">Clear HQ</button></div><div class="muted">Set a bookmark from a selected visited system.</div></div>
+<div class="map-bookmarks" id="navmap-personal">
+<strong>Personal bookmarks</strong>
+<form id="navmap-personal-form" class="tactical-tools"><input type="search" id="navmap-personal-query" maxlength="140" aria-label="Search personal bookmarks" placeholder="Search names, bodies or categories" autocomplete="off"><button type="submit" id="navmap-personal-search">Find</button></form>
+<div id="navmap-personal-status" class="muted" role="status"></div><div id="navmap-personal-results" class="map-search-results"></div>
+<div class="tactical-tools"><button type="button" id="navmap-personal-prev">Previous</button><button type="button" id="navmap-personal-next">Next</button><button type="button" id="navmap-personal-save">Save selected system</button><button type="button" id="navmap-personal-manage">Manage bookmarks</button></div>
+</div></details>
 <div class="tactical-screen"><svg id="navmap-chart" viewBox="0 0 640 340" role="group" aria-label="Read-only galactic coordinate map"></svg></div>
 <div class="map-caption-row"><span id="navmap-caption">Awaiting observed coordinates</span><span id="navmap-scope">Local journal</span></div>
-<div class="map-legend"><span><i style="background:#6bd7ef"></i>Plotted route</span><span id="navmap-trail-legend"><i style="background:#7896ae"></i>Flight trail</span><span id="navmap-completed-legend" hidden><i style="background:#7896ae"></i>Completed route</span><span id="navmap-saved-legend" hidden><i style="border:1px solid #91a9be;background:transparent"></i>Saved visits</span><span><i style="background:#83d7b5"></i>Standard scoop class</span></div>
+<div class="map-legend"><span><i style="background:#6bd7ef"></i>Plotted route</span><span id="navmap-trail-legend"><i style="background:#7896ae"></i>Flight trail</span><span id="navmap-completed-legend" hidden><i style="background:#7896ae"></i>Completed route</span><span id="navmap-saved-legend" hidden><i style="border:1px solid #91a9be;background:transparent"></i>Saved visits</span><span id="navmap-personal-legend" hidden><i style="border:1px solid #e8bb70;background:transparent"></i>Personal bookmarks</span><span><i style="background:#83d7b5"></i>Standard scoop class</span></div>
 <div class="map-detail"><div><strong id="navmap-selected">No system selected</strong><div class="muted" id="navmap-selected-meta">Select a map marker to inspect its information.</div></div><strong id="navmap-selected-distance" class="map-distance">—</strong></div>
 <div class="map-intel" id="navmap-intel" hidden><div class="map-intel-head"><strong>System intelligence</strong><span>Last known</span></div><div class="map-intel-facts map-intel-section" id="navmap-intel-facts" hidden></div><div class="map-intel-facilities map-intel-section" id="navmap-intel-facilities" hidden><span>Known fixed facilities</span><div id="navmap-intel-stations"></div><span id="navmap-intel-more"></span></div><div class="map-intel-empty" id="navmap-intel-empty">No additional intelligence available.</div></div>
 <div class="map-detail" id="navmap-overview-summary" hidden><div><span class="muted">Destination</span><strong id="navmap-destination">—</strong></div><div><strong id="navmap-overview-left" class="map-distance">—</strong><div class="muted" id="navmap-overview-total">—</div></div></div>
@@ -1887,7 +1898,7 @@ const validInstrument=x=>typeof x==="number"&&Number.isFinite(x)&&x>=0;
 const instrument=(x,u,d)=>validInstrument(x)&&(d!==0||Number.isSafeInteger(x))?x.toLocaleString("en-US",{minimumFractionDigits:d,maximumFractionDigits:d})+u:"—";
 // Tactical chart coordinates are galactic projections, not ship-relative heading.
 const NAVMAP_W=640,NAVMAP_H=340;
-const navMap={mode:"auto",plane:"xz",zoom:1,panX:0,panY:0,selected:null,signature:"",lastCurrent:"",lastMode:"",lastPlot:"",focus:null,intelSignature:"",drag:null,filter:"all",centerKey:null,browserScope:null,browserSig:"",pendingMap:null,mapFeedback:"",mapSeq:0};
+const navMap={mode:"auto",plane:"xz",zoom:1,panX:0,panY:0,selected:null,signature:"",lastCurrent:"",lastMode:"",lastPlot:"",focus:null,intelSignature:"",drag:null,filter:"all",centerKey:null,browserScope:null,browserSig:"",personalSig:"",pendingMap:null,mapFeedback:"",personalFeedback:"",mapSeq:0};
 function navMapSvg(tag,attrs={},content){
  const el=document.createElementNS("http://www.w3.org/2000/svg",tag);
  for(const [k,v] of Object.entries(attrs))el.setAttribute(k,String(v));
@@ -1895,7 +1906,7 @@ function navMapSvg(tag,attrs={},content){
  return el;
 }
 function navMapPosition(p){return Array.isArray(p?.coordinates)&&p.coordinates.length===3&&p.coordinates.every(v=>typeof v==="number"&&Number.isFinite(v)&&Math.abs(v)<=1e6);}
-function navMapKey(p){return navMapPosition(p)?JSON.stringify([p.name,p.coordinates]):""}
+function navMapKey(p){return navMapPosition(p)?JSON.stringify([typeof p.name==="string"?p.name.toLowerCase():"",p.coordinates]):""}
 function navMapDistance(a,b){return Math.hypot(...a.coordinates.map((v,i)=>v-b.coordinates[i]))}
 function navMapClass(p){return typeof p?.starClass==="string"?p.starClass.trim().toUpperCase():""}
 function navMapScoop(p){return /^[OBAFGKM]$/.test(navMapClass(p))}
@@ -1926,9 +1937,24 @@ function navMapBrowser(data){
 }
 function navMapRows(b){return Array.isArray(b?.rows)?b.rows.filter(navMapPosition).slice(0,20):[]}
 function navMapBookmarks(b){return Object.fromEntries(["home","hq"].filter(k=>navMapPosition(b?.bookmarks?.[k])).map(k=>[k,b.bookmarks[k]]))}
+function navMapPersonal(b){
+ const p=b?.personal;
+ return p?.status==="ready"&&Array.isArray(p.rows)&&Array.isArray(p.points)?p:null;
+}
+function navMapPersonalPoints(b){
+ const p=navMapPersonal(b),points=new Map();
+ for(const row of p?.points||[])if(navMapPosition(row))points.set(navMapKey(row),row);
+ for(const row of p?.rows||[])if(navMapPosition(row)&&typeof row.system==="string"){
+  const point={name:row.system,coordinates:row.coordinates,favorite:row.favorite===true};
+  const key=navMapKey(point);
+  if(!points.has(key))points.set(key,point);
+  else if(point.favorite)points.set(key,{...points.get(key),favorite:true});
+ }
+ return [...points.values()];
+}
 function navMapKnown(data,b){
  return [data.current,...(Array.isArray(data.nearby)?data.nearby:[]),...(Array.isArray(data.trail)?data.trail:[]),
-  ...(Array.isArray(data.route)?data.route:[]),data.overview?.origin,data.overview?.destination,...navMapRows(b),...Object.values(navMapBookmarks(b))].filter(navMapPosition);
+  ...(Array.isArray(data.route)?data.route:[]),data.overview?.origin,data.overview?.destination,...navMapRows(b),...Object.values(navMapBookmarks(b)),...navMapPersonalPoints(b)].filter(navMapPosition);
 }
 function navMapVisited(data,b,p){
  const k=navMapKey(p);
@@ -1937,25 +1963,29 @@ function navMapVisited(data,b,p){
 function navMapScope(b){
  const scope=b?.scope||null;
  if(navMap.browserScope===scope)return;
- navMap.browserScope=scope;navMap.browserSig="";navMap.pendingMap=null;navMap.mapFeedback="";navMap.centerKey=null;navMap.selected=null;
- $("navmap-query").value=b?.query||"";navMapFit();
+ navMap.browserScope=scope;navMap.browserSig="";navMap.personalSig="";navMap.pendingMap=null;navMap.mapFeedback="";navMap.personalFeedback="";navMap.centerKey=null;navMap.selected=null;
+ $("navmap-query").value=b?.query||"";$("navmap-personal-query").value=b?.personal?.query||"";navMapFit();
 }
 async function navMapRequest(kind,extra={}){
  const b=navMapBrowser(model?.navigationMap||{});
  if(!b||navMap.pendingMap||!window.pywebview?.api?.map_request)return;
  const sequence=Math.max(Date.now(),navMap.mapSeq+1);navMap.mapSeq=sequence;
  const request={kind,scope:b.scope,sequence,...extra};
- navMap.pendingMap=request;navMap.mapFeedback=kind==="search"?"Searching saved visits…":"Saving bookmark…";navMapRedraw();
+ const personal=kind.startsWith("personal_"),feedback=personal?"personalFeedback":"mapFeedback";
+ navMap.pendingMap=request;navMap[feedback]=kind.endsWith("search")?"Searching…":kind==="personal_page"?"Loading page…":"Saving bookmark…";navMapRedraw();
  try{
   const accepted=await window.pywebview.api.map_request(request);
-  if(!accepted&&navMap.pendingMap===request){navMap.pendingMap=null;navMap.mapFeedback="Request unavailable. Try again.";navMapRedraw();}
- }catch{if(navMap.pendingMap===request){navMap.pendingMap=null;navMap.mapFeedback="Request unavailable. Try again.";navMapRedraw();}}
- setTimeout(()=>{if(navMap.pendingMap===request){navMap.pendingMap=null;navMap.mapFeedback="No confirmation received. Try again.";navMapRedraw();}},8000);
+  if(!accepted&&navMap.pendingMap===request){navMap.pendingMap=null;navMap[feedback]="Request unavailable. Try again.";navMapRedraw();}
+ }catch{if(navMap.pendingMap===request){navMap.pendingMap=null;navMap[feedback]="Request unavailable. Try again.";navMapRedraw();}}
+ setTimeout(()=>{if(navMap.pendingMap===request){navMap.pendingMap=null;navMap[feedback]="No confirmation received. Try again.";navMapRedraw();}},8000);
 }
 function drawMapBrowser(data,b,currentPoint){
  const ready=!!currentPoint&&!!b,canRequest=ready&&!!window.pywebview?.api?.map_request;
  if(navMap.pendingMap&&b?.sequence===navMap.pendingMap.sequence&&b.scope===navMap.pendingMap.scope){
-  navMap.mapFeedback=b.result==="not_visited"?"Select a saved, previously visited system.":"";
+  const personal=navMap.pendingMap.kind.startsWith("personal_");
+  if(personal){
+   navMap.personalFeedback=({saved_personal:"System saved to personal bookmarks.",already_saved:"System already bookmarked.",identity_conflict:"Saved bookmark has a different system identity. Review in the manager.",personal_unavailable:"Personal library unavailable; nothing was changed.",not_visited:"Select a previously visited system."})[b.result]||"";
+  }else navMap.mapFeedback=b.result==="not_visited"?"Select a saved, previously visited system.":"";
   navMap.pendingMap=null;
  }
  const bookmarks=navMapBookmarks(b);
@@ -1974,12 +2004,39 @@ function drawMapBrowser(data,b,currentPoint){
  const rows=ready?navMapRows(b):[];
  const status=!ready?"Saved catalogue unavailable":navMap.mapFeedback||(b.query?(rows.length?fmt(rows.length)+(b.more?"+ matches":" matches"):"No saved systems match."):"Search your local travel history.");
  text($("navmap-search-status"),status);
+ drawPersonalBookmarks(data,b,currentPoint);
  const sig=JSON.stringify([rows,currentPoint?.coordinates,b?.scope]);
  if(sig===navMap.browserSig)return;navMap.browserSig=sig;
  const host=$("navmap-search-results");host.replaceChildren();
  for(const row of rows){
   const button=node("button","");button.type="button";button.append(node("strong","",row.name),node("span","",fmt(navMapDistance(row,currentPoint)," ly")));
   button.addEventListener("click",()=>navMapCenter(row));host.append(button);
+ }
+}
+function drawPersonalBookmarks(data,b,currentPoint){
+ const personal=currentPoint?navMapPersonal(b):null,ready=!!personal&&!!window.pywebview?.api?.map_request,blocked=!!navMap.pendingMap;
+ $("navmap-personal-query").disabled=!ready||blocked;
+ $("navmap-personal-search").disabled=!ready||blocked;
+ $("navmap-personal-prev").disabled=!ready||blocked||personal.page===0;
+ $("navmap-personal-next").disabled=!ready||blocked||(personal.page+1)*10>=personal.matched;
+ $("navmap-personal-save").disabled=!ready||blocked||!navMapVisited(data,b,navMap.focus);
+ $("navmap-personal-manage").disabled=!window.pywebview?.api?.request;
+ const status=personal?(navMap.personalFeedback?navMap.personalFeedback+" · ":"")+
+  fmt(personal.matched)+" of "+fmt(personal.total)+" bookmarks · "+fmt(personal.mapped)+" with coordinates"+
+  (personal.moreNearby?" · Nearest markers shown":"")+(personal.matched?" · Page "+fmt(personal.page+1)+" / "+fmt(Math.ceil(personal.matched/10)):""):
+  "Personal map unavailable. Open Manage bookmarks for the local library.";
+ text($("navmap-personal-status"),status);
+ const rows=personal?.rows||[],sig=JSON.stringify([b?.scope,rows,currentPoint?.coordinates]);
+ if(sig===navMap.personalSig)return;navMap.personalSig=sig;
+ const host=$("navmap-personal-results");host.replaceChildren();
+ for(const row of rows){
+  const point={name:row.system,coordinates:row.coordinates},located=navMapPosition(point);
+  const button=node("button","");button.type="button";button.disabled=!located;
+  const names=node("div","personal-row-text");
+  names.append(node("strong","",(row.favorite?"★ ":"")+row.name),node("span","",[row.system,row.body,row.category].filter(Boolean).join(" · ")));
+  button.append(names,node("span","",located?fmt(navMapDistance(point,currentPoint)," ly"):"No coordinates"));
+  if(located)button.addEventListener("click",()=>navMapCenter(point));
+  host.append(button);
  }
 }
 function drawMapIntelligence(focus,currentPoint,data){
@@ -2017,11 +2074,13 @@ function drawNavigationMap(m){
  const route=Array.isArray(data.route)?data.route.filter(navMapPosition):[],plan=m.flightBriefing?.plan;
  const browser=currentPoint?navMapBrowser(data):null;
  navMapScope(browser);
- const bookmarks=navMapBookmarks(browser),bookmarkPoints=Object.values(bookmarks);
+ const bookmarks=navMapBookmarks(browser),bookmarkPoints=Object.values(bookmarks),personalPoints=navMapPersonalPoints(browser);
+ const personalByKey=new Map(personalPoints.map(p=>[navMapKey(p),p]));
  const centerPoint=currentPoint&&navMap.centerKey?navMapKnown(data,browser).find(p=>navMapKey(p)===navMap.centerKey):null;
  if(navMap.centerKey&&!centerPoint){navMap.centerKey=null;navMap.selected=null;navMapFit();}
  const anchor=centerPoint||currentPoint;
  $("navmap-saved-legend").hidden=!currentPoint||!Array.isArray(data.nearby)||!data.nearby.some(p=>p.historical===true);
+ $("navmap-personal-legend").hidden=!currentPoint||!personalPoints.length;
  const routeAvailable=!!currentPoint&&route.length>1&&data.status==="route";
  const overview=data.overview,done=plan?.completed,total=plan?.total;
  const overviewAvailable=!!currentPoint&&["route","arrived"].includes(data.status)&&
@@ -2063,10 +2122,10 @@ function drawNavigationMap(m){
  const within=p=>!!anchor&&navMapDistance(p,anchor)<=100;
  const nearby=[...allNearby,...(centerPoint?navMapRows(browser):[])].filter(within).filter(matchesFilter);
  const localTrail=trail.filter(within).filter(matchesFilter);
- const localBookmarks=bookmarkPoints.filter(within);
- const geometry=fullMode?[currentPoint,overview,route.slice(0,2),bookmarks]:mode==="local"?
-  [currentPoint,data.status,trail,nearby,localTrail,bookmarks,centerPoint,data.historyStatus]:
-  [currentPoint,data.status,trail,route,data.routeOmitted,bookmarks];
+ const localBookmarks=bookmarkPoints.filter(within),localPersonal=personalPoints.filter(within);
+ const geometry=fullMode?[currentPoint,overview,route.slice(0,2),bookmarks,personalPoints]:mode==="local"?
+  [currentPoint,data.status,trail,nearby,localTrail,bookmarks,localPersonal,centerPoint,data.historyStatus]:
+  [currentPoint,data.status,trail,route,data.routeOmitted,bookmarks,personalPoints];
  const key=JSON.stringify([geometry,mode,mode==="local"?navMap.filter:"",navMap.plane,navMap.zoom,navMap.panX,navMap.panY,navMap.selected,plan?.remaining,plan?.remainingLy,plan?.completed,plan?.total]);
  if(key===navMap.signature){drawMapIntelligence(navMap.focus,currentPoint,data);drawMapBrowser(data,browser,currentPoint);return}navMap.signature=key;
  chart.replaceChildren();
@@ -2089,7 +2148,7 @@ function drawNavigationMap(m){
  }
  // A selected remote system is the center, not a pretend ship position.
  const chartRoute=mode==="route"?route:[];
- const visiblePoints=fullMode?[...full,currentPoint]:mode==="route"?chartRoute:[anchor,...(within(currentPoint)?[currentPoint]:[]),...nearby,...localTrail,...localBookmarks];
+ const visiblePoints=fullMode?[...full,currentPoint]:mode==="route"?chartRoute:[anchor,...(within(currentPoint)?[currentPoint]:[]),...nearby,...localTrail,...localBookmarks,...localPersonal];
  const {project,scale,axes,origin}=navMapProjection(visiblePoints,mode==="local"?anchor:currentPoint,navMap.plane,mode,navMap.zoom,navMap.panX,navMap.panY);
  const step=navMapStep(scale),pixelStep=step*scale,grid="#244459";
  const firstX=origin[0]+Math.floor(-origin[0]/pixelStep)*pixelStep,firstY=origin[1]+Math.floor(-origin[1]/pixelStep)*pixelStep;
@@ -2123,6 +2182,7 @@ function drawNavigationMap(m){
  for(const p of (fullMode?[]:mode==="local"?localTrail:trail)){const key=navMapKey(p);markerMap.set(key,{...p,lastVisited:markerMap.get(key)?.lastVisited,kind:"Visited"});}
  if(mode==="local"){
   for(const p of localBookmarks){const k=navMapKey(p);if(!markerMap.has(k))markerMap.set(k,{...p,kind:"Previously visited"});}
+  for(const p of localPersonal){const k=navMapKey(p);if(!markerMap.has(k))markerMap.set(k,{...p,kind:"Personal bookmark"});}
   if(centerPoint&&!markerMap.has(navMapKey(centerPoint)))markerMap.set(navMapKey(centerPoint),{...centerPoint,kind:navMapVisited(data,browser,centerPoint)?"Previously visited":"Plotted waypoint"});
  }
  for(const [i,p] of chartRoute.entries())if(i)markerMap.set(navMapKey(p),{...p,kind:i===1?"Next waypoint":i===chartRoute.length-1&&!data.routeOmitted?"Destination":"Plotted waypoint"});
@@ -2141,12 +2201,14 @@ function drawNavigationMap(m){
  for(const [id,p] of markers){
   if(mode==="local"&&centerPoint&&id===currentKey&&!within(currentPoint))continue;
   const [x,y]=project(p);if(x<8||x>NAVMAP_W-8||y<8||y>NAVMAP_H-8)continue;
-  const isCurrent=p.kind==="Current system",chosen=id===navMap.selected,isSaved=p.kind==="Previously visited",isRoute=p.kind!=="Visited"&&!isSaved&&!isCurrent;
+  const isCurrent=p.kind==="Current system",chosen=id===navMap.selected,isSaved=p.kind==="Previously visited",isRoute=p.kind!=="Visited"&&p.kind!=="Personal bookmark"&&!isSaved&&!isCurrent;
   const g=append("g",{transform:"translate("+x+" "+y+")",class:"map-point",tabindex:0,role:"button","aria-label":p.name+" · "+p.kind,"aria-pressed":chosen});
   g.append(navMapSvg("title",{},p.name+" · "+p.kind+" · "+fmt(navMapDistance(p,currentPoint)," ly")));
   g.append(navMapSvg("circle",{cx:0,cy:0,r:12,fill:"transparent",class:"map-focus",stroke:"transparent",opacity:0}));
   if(navMapScoop(p))g.append(navMapSvg("circle",{r:9,fill:"none",stroke:"#83d7b5","stroke-width":1.2,opacity:.9}));
   const roles=["home","hq"].filter(k=>navMapKey(bookmarks[k])===id);
+  const personal=personalByKey.get(id);
+  if(personal)g.append(navMapSvg("circle",{r:roles.length?19:15,fill:"none",stroke:personal.favorite?"#ffd58b":"#c8a96f","stroke-width":personal.favorite?2:1.5,"stroke-dasharray":roles.length?"3 3":"4 2","data-personal-bookmark":"true"}));
   if(roles.length)g.append(navMapSvg("path",{d:"M0 -15L15 0L0 15L-15 0Z",fill:"none",stroke:roles.includes("home")?"#f1c77c":"#c4aaff","stroke-width":1.7,"data-bookmark":roles.join(" ")}));
   if(isCurrent){
    g.append(navMapSvg("circle",{r:12,stroke:"#77e1ff",fill:"#163d54","stroke-width":1.6}),navMapSvg("circle",{r:4.5,fill:"#9ae9fb"}));
@@ -2184,6 +2246,11 @@ for(const k of ["home","hq"]){
  $("navmap-set-"+k).addEventListener("click",()=>{if(navMap.focus)navMapRequest("set_"+k,{name:navMap.focus.name,coordinates:navMap.focus.coordinates})});
  $("navmap-clear-"+k).addEventListener("click",()=>navMapRequest("clear_"+k));
 }
+$("navmap-personal-form").addEventListener("submit",e=>{e.preventDefault();navMapRequest("personal_search",{query:$("navmap-personal-query").value.trim()})});
+$("navmap-personal-prev").addEventListener("click",()=>{const p=navMapPersonal(navMapBrowser(model?.navigationMap||{}));if(p&&p.page>0)navMapRequest("personal_page",{page:p.page-1})});
+$("navmap-personal-next").addEventListener("click",()=>{const p=navMapPersonal(navMapBrowser(model?.navigationMap||{}));if(p&&(p.page+1)*10<p.matched)navMapRequest("personal_page",{page:p.page+1})});
+$("navmap-personal-save").addEventListener("click",()=>{if(navMap.focus)navMapRequest("personal_save",{name:navMap.focus.name,coordinates:navMap.focus.coordinates})});
+$("navmap-personal-manage").addEventListener("click",async()=>{try{await window.pywebview?.api?.request("personal_bookmarks")}catch{}});
 for(const plane of ["xz","xy","yz"])$("navmap-"+plane).addEventListener("click",()=>{navMap.plane=plane;navMapFit();navMapRedraw()});
 function navMapZoom(factor){navMap.zoom=Math.max(.35,Math.min(8,navMap.zoom*factor));navMap.signature="";navMapRedraw();}
 $("navmap-plus").addEventListener("click",()=>navMapZoom(1.3));$("navmap-minus").addEventListener("click",()=>navMapZoom(1/1.3));
