@@ -8,6 +8,7 @@ on:
       - 'js/multi-commodity-operation.js'
       - 'member/index.html'
       - 'scripts/test_logistics_flight_brief.py'
+      - 'scripts/test-overlay-flight-brief.py'
       - 'standalone/scout/hud_application.py'
       - 'standalone/scout/requirements-command-deck-preview.txt'
       - 'scripts/test_standalone_scout_command_deck.py'
@@ -85,6 +86,10 @@ jobs:
         env:
           MONGREL_LOGISTICS_SCREENSHOTS: scout-dashboard-screenshots
         run: python scripts/test_logistics_flight_brief.py --browser
+      - name: Qualify accepted logistics brief and ship status HUD in Chromium
+        env:
+          MONGREL_FLIGHT_SCREENSHOTS: scout-dashboard-screenshots
+        run: python scripts/test-overlay-flight-brief.py --browser
       - uses: actions/upload-artifact@v4
         if: always()
         with:

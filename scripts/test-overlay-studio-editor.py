@@ -8,7 +8,7 @@ ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT/"experiments/overlay-renderer"))
 from PySide6.QtWidgets import QApplication
 from overlay_studio import Studio
-from studio_layout import default_panel,load,PANELS,UNIFIED_LIMIT
+from studio_layout import default_panel,load,PANELS,UNIFIED_LIMIT,TITLES
 from studio_preview import preview_html,TEMPLATES
 
 for key in PANELS:
@@ -60,6 +60,10 @@ with tempfile.TemporaryDirectory() as directory:
     path=Path(directory)/"studio.json"
     screens={"wide":(0,0,5120,1400),"vertical":(-1080,-400,1080,1880)}
     studio=Studio(path,screens=lambda:(dict(screens),"wide"))
+    choices=[(studio.instrument.itemText(i),studio.instrument.itemData(i)) for i in range(studio.instrument.count())]
+    assert choices==[(TITLES[k],k) for k in sorted(PANELS,key=lambda k:TITLES[k].casefold())]
+    assert studio.instrument.currentData()=="navigation"
+
     assert studio.view is None, "Heavy browser initialized before Studio shell could show"
     studio.show()
     studio.screen_timer.stop()

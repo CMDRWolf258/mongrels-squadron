@@ -64,6 +64,22 @@ draw(8);draw(16,'OBSERVED',{...ship,name:'Other'});assert.equal(active(),undefin
 draw(8);enabled=false;draw(16);enabled=true;draw(16);assert.equal(active(),undefined);
 draw(8);draw(16,'OBSERVED',ship,true);draw(16);assert.equal(active(),undefined);
 draw(8);draw(16,'OBSERVED',{...ship,name:''});assert.equal(active(),undefined);
+
+// The warning bar uses a single red alert animation per observed edge.
+const warning=$('silentWarning'),lock=$('massLockWarning');
+const warn=(silent,mode='OBSERVED',mass=true,craft=ship)=>shipWarnings({},craft,{silentRunning:silent,massLocked:mass},mode);
+warn(true);assert.equal(warning.hidden,false);assert.equal(lock.hidden,false);assert.equal(warning.getAnimations().length,0);
+warn(false);assert.equal(warning.hidden,true);assert.equal(lock.hidden,false);
+warn(true);const pulse=warning.getAnimations()[0];assert.equal(pulse.options.duration,2000);
+warn(true);assert.equal(warning.getAnimations()[0],pulse);
+warn(false);assert.equal(warning.getAnimations().length,0);
+warn(true);assert.notEqual(warning.getAnimations()[0],pulse);
+warn(true,'LAST OBSERVED');assert.equal(warning.hidden,true);assert.equal(lock.hidden,true);assert.equal(warning.getAnimations().length,0);
+warn(true);assert.equal(warning.getAnimations().length,0);
+warn(false);warn(undefined);warn(true);assert.equal(warning.getAnimations().length,0);
+warn(false);warn(true,'OBSERVED',true,{...ship,name:'Other'});assert.equal(warning.getAnimations().length,0);
+warn(false);enabled=false;warn(true);assert.equal(warning.hidden,false);assert.equal(warning.getAnimations().length,0);
+enabled=true;warn(true);assert.equal(warning.getAnimations().length,0);
 """
     subprocess.run(["node","-"],input=code.replace("CASES",json.dumps(cases,ensure_ascii=False)),text=True,encoding="utf-8",check=True)
     # Import the pure independent native expectation without requiring Qt.

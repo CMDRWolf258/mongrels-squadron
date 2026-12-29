@@ -47,6 +47,16 @@ def preview_html(root,key,panel,*,profile=None):
         marker="renderShipCombat(window.shipCombatFixture);"
         if html.count(marker)!=1:raise ValueError("missing own-status fixture")
         html=html.replace(marker,"renderShipCombat(window.onFootFixture);")
+    if key=="cargo" and profile!="onfoot":
+        # Show an explicitly synthetic active brief for positioning; the
+        # actual live instrument remains hidden until Scout accepts a brief.
+        marker="renderCargoMining(window.cargoMiningFixture);"
+        if html.count(marker)!=1:raise ValueError("missing cargo preview fixture")
+        html=html.replace(marker, """window.cargoMiningFixture.logisticsFlight={version:1,stage:"acquisition",
+          title:"Example supply run",origin:"Diaba / market",destination:"Example depot",carrier:"",
+          firstLoadTotal:150,stageTotal:350,rows:[{commodity:"Platinum",tons:150,aboard:220}],
+          observation:{used:284,capacity:395,free:111}};
+        renderCargoMining(window.cargoMiningFixture);""")
     if key=="target" and profile=="ax":
         marker="renderShipCombat(window.shipCombatFixture);"
         if html.count(marker)!=1:raise ValueError("missing target fixture")

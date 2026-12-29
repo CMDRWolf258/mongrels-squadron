@@ -18,6 +18,7 @@ from survey_frame import survey_frame, DiscoveryAlertQueue
 from combat_frame import combat_frame, sanitize_bounties,sanitize_loadout,project_ax_equipment,project_foot_equipment
 from carrier_frame import carrier_frame
 from logistics_frame import project_logistics
+from logistics_flight_frame import project_flight
 from cargo_mining_frame import cargo_mining_frame
 from backpack_frame import project_foot_backpack
 from operations_frame import operations_frame
@@ -302,6 +303,9 @@ def capture_panels(app, surface, *, combat=False, carrier=False, logistics=False
                     bounty={k:v for k,v in bounty.items() if k!="controllingFaction"}
                 clean=sanitize_bounties(bounty,True)
                 if clean is not None: frame["bounties"]=clean
+            if show_cargo and profile!="onfoot" and mapping(app.target_scan_status).get("phase")!="capturing":
+                flight=project_flight(app.snapshot.data,True,age)
+                if flight is not None:frame["logisticsFlight"]=flight
             if (show_cargo or show_session) and mapping(app.target_scan_status).get("phase")!="capturing":
                 observed=cargo_mining_frame(app.snapshot.data,connected=True,age=age)
                 for key,enabled in (("cargo",show_cargo),("miningSession",show_session)):

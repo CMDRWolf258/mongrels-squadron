@@ -84,7 +84,7 @@ def candidates(frame,snapshot,modes,age,now=None):
     logistics=mapping(snapshot.get("colonization"))
     if (cargo.get("used")==0 and cargo.get("partial") is not True and recent(cargo.get("updatedAt"),now,120)
             and "missionNeeds" in cargo and not cargo.get("missionNeeds") and not mining
-            and not logistics.get("enabled") and (danger or surface)):
+            and not logistics.get("enabled") and not frame.get("logisticsFlight") and (danger or surface)):
         dim.add("cargo")
     # A completed project is passive, but a report error, pending delivery,
     # unknown remaining quantity or active construction never is.

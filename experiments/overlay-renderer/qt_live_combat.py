@@ -141,6 +141,8 @@ class CombatPanel(MiningPanel):
             }}),
             footNotice:document.getElementById('footNotice')?.textContent??null,
             ownNotice:document.getElementById('ownNotice')?.textContent??null,
+            warnings:["massLockWarning","silentWarning","lowFuelWarning","overheatWarning"].map(k=>document.getElementById(k)?.hidden===false),
+            warningBar:document.getElementById('ownWarningBar')?.hidden===false,
             alertPending:targetAlertPending(),
             legalStatus:document.getElementById('legalStatus')?.textContent??null,
             targetTitle:document.getElementById('targetTitle')?.textContent??null,
@@ -171,6 +173,9 @@ class CombatPanel(MiningPanel):
                     bars=[str(int(max(0,min(1,pip-j))*100))+"%" for pip in (pips if pips is not None else [0,0,0]) for j in range(4)]
                     if any(observed.get(key)!=value for key,value in fuel.items()) or observed.get("pipWidths")!=bars:
                         raise ValueError("combat_gauge_mismatch")
+                    warnings_visible=[state=="OBSERVED" and status.get(k) is True for k in ("massLocked","silentRunning","lowFuel","overheating")]
+                    if observed.get("warnings")!=warnings_visible or observed.get("warningBar") is not any(warnings_visible):
+                        raise ValueError("ship_warning_mismatch")
                     on_foot=bool(data and data.get("verifiedOnFoot") is True)
                     foot=data.get("foot",{}) if on_foot else {}
                     meters=[]
@@ -237,6 +242,7 @@ class CombatPanel(MiningPanel):
                             "axValues":observed["axValues"]}
                            if self.kind=="target" else {})
             fuel_fields=({key:observed[key] for key in ("fuelTank","fuelTotal","fuelReserve")} if self.kind=="own" else {})
+            if self.kind=="own":fuel_fields.update(silentRunning=observed["warnings"][1],massLocked=observed["warnings"][0])
             self.report(event=self.kind+"_frame",state=state,visible=self.widget.isVisible(),fuelPercent=observed["fuelPercent"],ghost=self.ghost,**fuel_fields,**vitals,**target_fields)
             if same:
                 self.present_alert()

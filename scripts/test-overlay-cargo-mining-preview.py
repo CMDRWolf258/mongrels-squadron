@@ -84,6 +84,17 @@ try:
     wait("frame",state="ROUTE ACTIVE",visible=True)
     wait("cargo_frame",cargoState="OBSERVED HOLD",hold="284 / 395 t",free="111 t",visible=True)
     wait("miningSession_frame",miningState="ACTIVE",refined="220 t",rate="146.7 t/h",output="55,000,000 Cr",visible=True)
+    # Accepted advisory arrives on the same pipe, never changes actual hold.
+    flight={"version":1,"copiedAt":datetime.now(timezone.utc).isoformat(),"stage":"acquisition","title":"Supply run","origin":"Diaba / market",
+            "destination":"Construction depot","carrier":"","stageTotal":350,"firstLoadTotal":150,
+            "rows":[{"commodity":"Platinum","tons":150,"aboard":220}],
+            "observation":{"used":284,"capacity":395,"free":111,"statusAt":datetime.now(timezone.utc).isoformat()}}
+    send({**both,"logisticsFlight":flight})
+    wait("cargo_frame",cargoState="OBSERVED HOLD",hold="284 / 395 t",free="111 t",visible=True,flightVisible=True,flightWarning=True)
+    send({**both,"logisticsFlight":{**flight,"observation":None,"rows":[{"commodity":"Platinum","tons":150}]}})
+    wait("cargo_frame",visible=True,flightVisible=True,flightWarning=False)
+    send(both)
+    wait("cargo_frame",visible=True,flightVisible=False)
     # New additive split is optional on the wire but must render accurately.
     send({**both,"miningSession":{**projected["miningSession"],"shipRefinedTons":85,"surfaceRefinedTons":135}})
     wait("miningSession_frame",miningState="ACTIVE",refined="220 t",refinedSource="SHIP 85 t · SURFACE 135 t",visible=True)

@@ -10,9 +10,10 @@ PANEL_INPUTS={
     "navigation":("navigation","savedNavigation"),
     "miningCompass":("mining","miningNavigation","miningPresentation"),
     "dss":("survey",),
+    "cargo":("cargo","logisticsFlight"),
     "explorationSummary":("survey",),"exobiology":("survey",),
     "bodyIntelligence":("survey",),"discoveryAlerts":("survey",),"discoveryLog":("survey",),
-    **{key:(key,) for key in ("own","target","targetLoadout","miningIntel","notes","routeItinerary","bounties","carrier","logistics","cargo",
+    **{key:(key,) for key in ("own","target","targetLoadout","miningIntel","notes","routeItinerary","bounties","carrier","logistics",
         "miningSession","mission","trade","scoutBoard","scoutNearby","localIntel",
         "factionAlerts","orderAlerts")}
 }

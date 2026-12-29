@@ -145,6 +145,11 @@ body{font-family:var(--chrome-font);font-variant-numeric:tabular-nums}
 /* On-foot instrument uses the existing panel footprint. Missing measurements
    are shown as unknown, not empty-tank/zero-health readings. */
 #shipFlight[hidden],#footVitals[hidden]{display:none!important}
+#ownWarningBar{display:flex;flex-wrap:wrap;gap:5px;padding-top:8px;border-top:1px solid var(--chrome-divider)}
+#ownWarningBar[hidden],#ownWarningBar [hidden]{display:none!important}
+.ship-warning{font-weight:750;font-size:12px;letter-spacing:.055em;padding:4px 7px;border:1px solid currentColor;border-radius:3px;color:var(--amber);background:#f0c77d12}
+#silentWarning{color:#fff;background:#b51f31;border-color:#ff7e89;box-shadow:0 0 6px #ff394c55}
+
 #footVitals{display:grid;gap:10px;min-width:0}
 .foot-meter{display:grid;gap:5px;min-width:0}
 .foot-meter-head{display:flex;justify-content:space-between;align-items:baseline;gap:8px}
@@ -185,7 +190,8 @@ body{font-family:var(--chrome-font);font-variant-numeric:tabular-nums}
 <div id="shipFlight">
 <div class="primary"><div class="fuel-gauge"><svg viewBox="0 0 80 80" aria-hidden="true"><circle cx="40" cy="40" r="32" stroke="#48657a66" stroke-width="6" fill="none"/><circle id="fuelArc" cx="40" cy="40" r="32" stroke-width="6" fill="none" pathLength="100" stroke-dasharray="100" stroke-dashoffset="100" transform="rotate(-90 40 40)"/><circle id="fuelFullSweep" cx="40" cy="40" r="32" stroke-width="4" fill="none" pathLength="100" stroke-dasharray="12 88" stroke-dashoffset="0" transform="rotate(-90 40 40)"/></svg><span class="fuel-percent" id="fuelPercent">—</span><span class="label">MAIN FUEL</span><div class="sub" id="fuelTank">—</div></div><div class="shield-box"><div class="label">SHIELDS</div><div class="shield" id="shieldValue">—</div></div><div class="pips" id="pips"></div></div>
 <div class="metrics"><div class="metric"><span class="label">CURRENT JUMP</span><strong id="jump">—</strong></div><div class="metric"><span class="label">UNLADEN JUMP</span><strong id="unladen">—</strong></div><div class="metric"><span class="label">TOTAL FUEL</span><strong id="fuel">—</strong></div><div class="metric"><span class="label">RESERVE FUEL</span><strong id="fuelReserve">—</strong></div><div class="metric"><span class="label">CARGO</span><strong id="cargo">—</strong></div><div class="metric"><span class="label">MASS</span><strong id="mass">—</strong></div></div>
-<div class="notice" id="ownNotice">Live ship data unavailable.</div></div>
+<div class="notice" id="ownNotice">Live ship data unavailable.</div>
+<div id="ownWarningBar" hidden><span class="ship-warning" id="massLockWarning" hidden>MASS LOCK</span><span class="ship-warning" id="silentWarning" hidden>SILENT RUNNING</span><span class="ship-warning" id="lowFuelWarning" hidden>LOW FUEL</span><span class="ship-warning" id="overheatWarning" hidden>OVERHEAT</span></div></div>
 <div id="footVitals" hidden>
   <div class="foot-meter"><div class="foot-meter-head" id="healthHead"><span class="label">HEALTH</span><strong id="healthValue">—</strong></div><div class="foot-track" id="healthTrack" data-known="false"><b></b></div></div>
   <div class="foot-meter"><div class="foot-meter-head" id="oxygenHead"><span class="label">OXYGEN</span><strong id="oxygenValue">—</strong></div><div class="foot-track" id="oxygenTrack" data-known="false"><b></b></div></div>
@@ -478,6 +484,35 @@ function fuelDisplay(main,reserve,capacity){
     total:valid(main)&&valid(reserve)&&valid(main+reserve)?measure(main+reserve,"t",1):"—",
     reserve:measure(reserve,"t",1)};
 }
+let lastSilent=null;
+function shipWarnings(own,ship,s,mode){
+  const verified=!!own&&mode==="OBSERVED", scope=verified?JSON.stringify([ship.name||"",ship.type||"",ship.fuelCapacity??null]):null;
+  const current=verified&&typeof s.silentRunning==="boolean"?s.silentRunning:null;
+  const prior=lastSilent;
+  const silent=$("silentWarning"), active=verified&&current===true;
+  const rows=[["massLockWarning","massLocked"],["silentWarning","silentRunning"],["lowFuelWarning","lowFuel"],["overheatWarning","overheating"]];
+  let any=false;
+  for(const [id,key] of rows){
+    const visible=verified&&s[key]===true;
+    $(id).hidden=!visible;any=any||visible;
+  }
+  $("ownWarningBar").hidden=!any;
+  const allowed=active&&alertMotionAllowed();
+  if(!allowed||prior?.scope!==scope)for(const a of silent.getAnimations())a.cancel();
+  // Trigger only a verified OFF -> ON edge on the same observed ship.
+  // The static red chip is authoritative and survives disabled motion.
+  if(allowed&&scope&&prior?.scope===scope&&prior.active===false){
+    for(const a of silent.getAnimations())a.cancel();
+    silent.animate([
+      {backgroundColor:"#e3243b",boxShadow:"0 0 12px #ff536a",offset:0},
+      {backgroundColor:"#711322",boxShadow:"0 0 1px #ff536a",offset:.25},
+      {backgroundColor:"#e3243b",boxShadow:"0 0 12px #ff536a",offset:.5},
+      {backgroundColor:"#711322",boxShadow:"0 0 1px #ff536a",offset:.75},
+      {backgroundColor:"#b51f31",boxShadow:"0 0 6px #ff394c55",offset:1}
+    ],{duration:2000,easing:"ease-in-out"});
+  }
+  lastSilent=scope?{scope,active:current}:null;
+}
 function ownMotion(own,ship,s,mode,percent,shield,pips,full){
   // Suppress on startup, stale telemetry, ship changes and disabled motion.
   const scope=own&&mode==="OBSERVED"?JSON.stringify([ship.name||"",ship.type||"",ship.fuelCapacity??null]):null;
@@ -564,9 +599,8 @@ function renderShipCombat(frame,deferTargetAlert=false){
     cell.querySelector("strong").textContent=v===undefined?"—":fmt(v,1);
     cell.querySelectorAll(".pip-bar b").forEach((bar,j)=>bar.style.width=(v===undefined?0:100*Math.max(0,Math.min(1,v-j)))+"%");
   }
-  const warnings=[["massLocked","MASS LOCK"],["silentRunning","SILENT RUNNING"],["lowFuel","LOW FUEL"],["overheating","OVERHEAT"]].filter(([k])=>s[k]===true).map(([,v])=>v);
-  put("ownNotice",!live?"Live ship data unavailable.":!own?"Waiting for verified ship context.":telemetryMode==="MOTHERSHIP"?(own.assumedMothership===true?"Last known mothership · awaiting ship observation.":"Last ship readings while in SRV."):telemetryMode==="LAST OBSERVED"?"Retained ship observation · not current flight telemetry.":telemetryMode==="TELEMETRY UNAVAILABLE"?"Live telemetry unavailable · last reported loadout only.":warnings.length?warnings.join(" · "):"");
-  $("ownNotice").classList.toggle("caution",warnings.length>0);
+  shipWarnings(own,ship,s,telemetryMode);
+  put("ownNotice",!live?"Live ship data unavailable.":!own?"Waiting for verified ship context.":telemetryMode==="MOTHERSHIP"?(own.assumedMothership===true?"Last known mothership · awaiting ship observation.":"Last ship readings while in SRV."):telemetryMode==="LAST OBSERVED"?"Retained ship observation · not current flight telemetry.":telemetryMode==="TELEMETRY UNAVAILABLE"?"Live telemetry unavailable · last reported loadout only.":"");
   const t=live&&f.target?.verifiedTarget===true?f.target:null;
   put("targetState",!live?"OFFLINE":t?"OBSERVED":"NO TARGET");
   const ax=t?.ax&&typeof t.ax.type==="string"?t.ax:null, ref=ax?.reference;
@@ -662,7 +696,7 @@ function updateBountyMotion(b){
   }
   bountyCountFrame=requestAnimationFrame(step);
 }
-window.shipCombatFixture={schema:1,connected:true,own:{verifiedShip:true,telemetryMode:"OBSERVED",ship:{name:"Triad",type:"Corsair",fuelCapacity:16,shieldsUp:true,currentJumpRange:25,maxJumpRange:29.5,currentMass:1040.3},status:{fuelMain:10,fuelReserve:.5,cargo:0,pips:[2.5,1.5,2]}},target:{verifiedTarget:true,pilotName:"Synthetic contact",ship:"Alliance Chieftain",legalStatus:"Wanted",bounty:186000,legalAmounts:{GlobalBounty:180000,LocalUnconfirmedFactionFine:6000},subsystem:{name:"Power Plant"}}};
+window.shipCombatFixture={schema:1,connected:true,own:{verifiedShip:true,telemetryMode:"OBSERVED",ship:{name:"Triad",type:"Corsair",fuelCapacity:16,shieldsUp:true,currentJumpRange:25,maxJumpRange:29.5,currentMass:1040.3},status:{fuelMain:10,fuelReserve:.5,cargo:0,pips:[2.5,1.5,2],massLocked:true,silentRunning:true}},target:{verifiedTarget:true,pilotName:"Synthetic contact",ship:"Alliance Chieftain",legalStatus:"Wanted",bounty:186000,legalAmounts:{GlobalBounty:180000,LocalUnconfirmedFactionFine:6000},subsystem:{name:"Power Plant"}}};
 window.onFootFixture={schema:1,connected:true,own:{verifiedOnFoot:true,telemetryMode:"ON FOOT",ship:{},status:{},
   foot:{location:"Planet surface",health:.84,oxygen:.42,temperatureKelvin:218.5,gravityG:.24,selectedWeapon:"TK Aphelion",breathableAtmosphere:false,lowOxygen:true,cold:true}}};
 window.axTargetFixture={schema:1,connected:true,target:{verifiedTarget:true,ship:"Thargoid Basilisk",scanStage:3,subsystem:{name:"Heart"},ax:{type:"Interceptor",reference:{heartTotal:5,speedMps:530,swarmTotal:64}}}};

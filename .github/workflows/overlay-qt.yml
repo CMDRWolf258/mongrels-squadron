@@ -17,6 +17,7 @@ on:
       - 'scripts/test-overlay-carrier-frame.py'
       - 'scripts/test-overlay-carrier-preview.py'
       - 'scripts/test-overlay-logistics-frame.py'
+      - 'scripts/test-overlay-flight-brief.py'
       - 'scripts/test-overlay-cargo-mining-frame.py'
       - 'scripts/test-overlay-operations-frame.py'
       - 'scripts/test-overlay-scout-intel-frame.py'
@@ -56,6 +57,8 @@ jobs:
         run: python scripts/test-overlay-cargo-mining-frame.py
       - name: Verify Raven logistics display projection
         run: python scripts/test-overlay-logistics-frame.py
+      - name: Verify local logistics flight brief and Silent Running edge
+        run: python scripts/test-overlay-flight-brief.py
       - name: Verify carrier director display projection
         run: python scripts/test-overlay-carrier-frame.py
       - name: Verify ship and combat display projection

@@ -259,6 +259,32 @@ class LogisticsWorkspace:
         age=(self.clock()-copied).total_seconds()
         return not -FUTURE_SKEW<=age<=MAX_AGE
 
+    def hud_view(self,snapshot,generation,age):
+        """The accepted first load only; a replacement preview never leaks.
+        
+        Called once on Scout's existing publish cadence. No clipboard, new
+        network call, custody change or stored account information.
+        """
+        scope=self.sync(snapshot,generation,age)
+        brief=self.active
+        if scope is None or scope!=self.scope or brief is None or self.expired(brief):
+            return None
+        obs=observed_cargo(snapshot,brief,self.clock())
+        # A small and stable ASCII JSON budget, including multi-byte labels.
+        def compact(value):
+            if len(json.dumps(value,ensure_ascii=True))<=180:return value
+            while len(json.dumps(value+"…",ensure_ascii=True))>180:value=value[:-1]
+            return value+"…"
+        data={"version":1,"copiedAt":brief["copiedAt"],"stage":brief["stage"],
+              **{k:compact(brief[k]) for k in ("title","origin","destination","carrier")},
+              "stageTotal":brief["stageTotal"],"firstLoadTotal":sum(r["tons"] for r in brief["firstLoad"]),
+              "rows":[dict(r) for r in brief["firstLoad"]],"observation":None}
+        if obs["status"]=="observed":
+            physical={r["commodity"]:r["physical"] for r in obs["rows"]}
+            data["observation"]={k:obs[k] for k in ("used","capacity","free","statusAt")}
+            for row in data["rows"]:row["aboard"]=physical[row["commodity"]]
+        return data if len(json.dumps(data,ensure_ascii=True,separators=(",",":")))<=4096 else None
+
     def view(self,snapshot,generation,age):
         scope=self.sync(snapshot,generation,age)
         value={"status":"ready" if scope else "waiting","canImport":scope is not None,

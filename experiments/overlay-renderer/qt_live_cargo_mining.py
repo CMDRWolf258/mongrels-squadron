@@ -19,6 +19,8 @@ def instrument_html(root,kind):
     replacement="""window.renderFittedInstrument=function(frame){
       const kind=KIND, keys=KEYS, fields=FIELDS, d=frame[kind];
       const counts=Object.fromEntries(keys.map(k=>[k,d?.[k]?.length||0]));
+      const flight=kind==="cargo"?frame.logisticsFlight:null;
+      let flightCount=Math.min(6,flight?.rows?.length||0);
       const fits=()=>document.documentElement.scrollWidth<=innerWidth+1 &&
           document.querySelector('main').getBoundingClientRect().bottom<=innerHeight+1;
       while(true){
@@ -27,16 +29,31 @@ def instrument_html(root,kind):
           data[k]=d[k].slice(0,counts[k]);
           data[k+"Omitted"]=(d[k+"Omitted"]||0)+d[k].length-counts[k];
         }
-        window.renderCargoMining(data?{...frame,[kind]:data}:frame);
-        if(fits()||!d)break;
+        window.renderCargoMining(data?{...frame,[kind]:data}:frame,flightCount);
+        if(fits()||(!d&&!flight))break;
         // Reduce the longest list first; retain source order and explicit counts.
         const key=keys.reduce((a,b)=>counts[b]>counts[a]?b:a,keys[0]);
+        if(flightCount>counts[key]){flightCount--;continue;}
         if(!counts[key])break;
         counts[key]--;
       }
       const groupText=document.getElementById(kind==="cargo"?"cargoRows":"miningRows");
       return JSON.stringify({...Object.fromEntries(fields.map(k=>[k,document.getElementById(k).textContent])),
-          fits:fits(),counts,omissions:[...groupText.querySelectorAll(":scope > .detail")].map(e=>e.textContent)});
+          fits:fits(),counts,flight:kind==="cargo"?{
+              visible:!document.getElementById("flightBrief").hidden,
+              title:document.getElementById("flightTitle").textContent,
+              stage:document.getElementById("flightStage").textContent,
+              origin:document.getElementById("flightOrigin").textContent,
+              destination:document.getElementById("flightDestination").textContent,
+              carrier:document.getElementById("flightCarrier").textContent,
+              carrierVisible:!document.getElementById("flightCarrierWrap").hidden,
+              first:document.getElementById("flightFirst").textContent,
+              total:document.getElementById("flightTotal").textContent,
+              hold:document.getElementById("flightHold").textContent,
+              warning:document.getElementById("flightHold").dataset.warning,
+              omitted:document.getElementById("flightOmitted").textContent,
+              rows:[...document.querySelectorAll("#flightRows .row")].map(r=>[r.firstElementChild.firstChild.textContent,r.querySelector(".detail")?.textContent||"",r.lastElementChild.textContent])
+          }:null,omissions:[...groupText.querySelectorAll(":scope > .detail")].map(e=>e.textContent)});
     };
     window.renderFittedInstrument({schema:1,connected:false});
 """
@@ -48,7 +65,11 @@ def instrument_html(root,kind):
 def projection(frame,kind):
     d=frame.get(kind)
     if kind=="cargo" and isinstance(d,dict) and d.get("mode")=="FOOT":d=None
-    return {"schema":1,"connected":True,kind:d} if frame.get("connected") is True and isinstance(d,dict) else {"schema":1,"connected":False}
+    if frame.get("connected") is not True:return {"schema":1,"connected":False}
+    result={"schema":1,"connected":True}
+    if isinstance(d,dict):result[kind]=d
+    if kind=="cargo" and isinstance(frame.get("logisticsFlight"),dict):result["logisticsFlight"]=frame["logisticsFlight"]
+    return result if len(result)>2 else {"schema":1,"connected":False}
 
 def qty(value,suffix=""):
     if value is None: return "—"
@@ -57,7 +78,7 @@ def qty(value,suffix=""):
 def expected(frame,kind):
     d=frame.get(kind)
     if kind=="cargo":
-        if not d: return dict.fromkeys(FIELDS[kind],"—")|{"cargoState":"OFFLINE"}
+        if not d: return dict.fromkeys(FIELDS[kind],"—")|{"cargoState":"STANDBY" if frame.get("logisticsFlight") else "OFFLINE"}
         used,capacity=d["used"],d.get("capacity")
         # Match the actual cargo template for observed manifests, qualified
         # transfers, and lower-bound observations. A contradictory expected
@@ -81,6 +102,26 @@ def expected(frame,kind):
         "output":qty(d.get("outputValue")," Cr") if d.get("priceSource") else "—",
         "revenue":qty(revenue," Cr/h")+" · estimated" if d.get("priceSource") and revenue is not None else "—"}
 
+FLIGHT_STAGES={"acquisition":"ACQUIRE MISSING CARGO","loading":"LOAD CARRIER","unloading":"UNLOAD CARRIER","direct":"DIRECT DELIVERY","delivery":"DELIVER STAGED STOCK"}
+
+def expected_flight(data,shown):
+    if not data:
+        return {"visible":False,"title":"","stage":"","origin":"","destination":"","carrier":"",
+                "carrierVisible":False,"first":"","total":"","hold":"","warning":"false","omitted":"","rows":[]}
+    obs=data.get("observation")
+    over=max(0,data["firstLoadTotal"]-obs["free"]) if obs is not None else None
+    hold=("Verified free "+qty(obs["free"]," t")+(" · "+qty(over," t")+" over free space if all added" if over else
+          " · Proposed load fits additional space")) if obs is not None else "Cargo comparison unavailable · verify in Scout."
+    missing=len(data["rows"])-shown
+    return {"visible":True,"title":data["title"],"stage":FLIGHT_STAGES[data["stage"]],
+            "origin":data["origin"] or ("Multiple sources possible" if data["stage"]=="acquisition" else "Not specified"),
+            "destination":data["destination"] or "Not specified","carrier":data["carrier"],"carrierVisible":bool(data["carrier"]),
+            "first":"FIRST LOAD "+qty(data["firstLoadTotal"]," t"),"total":"STAGE "+qty(data["stageTotal"]," t"),
+            "hold":hold,"warning":str(over is not None and over>0).lower(),
+            "omitted":f"{missing} more planned commodities · see Scout" if missing else "",
+            "rows":[[r["commodity"],qty(r["aboard"]," t")+" physically aboard" if obs is not None else "Aboard unknown",
+                     qty(r["tons"]," t")+" proposed"] for r in data["rows"][:shown]]}
+
 class InstrumentPanel(MiningPanel):
     def on_load(self,ok):
         if not ok:
@@ -94,8 +135,17 @@ class InstrumentPanel(MiningPanel):
         if not self.loaded: return
         projected=projection(frame,self.kind)
         d=projected.get(self.kind)
-        scope=(frame.get("currentSystem"),d.get("status"),d.get("system")) if d else None
-        self.begin_presentation(frame,self.kind,scope!=self.body)
+        flight=projected.get("logisticsFlight")
+        flight_scope=(flight["copiedAt"],flight["stage"],flight["title"],flight["origin"],flight["destination"]) if flight else None
+        if self.kind=="cargo":
+            # Hide the prior plan on a replace, clear or disconnect rather
+            # than showing ghosted stale quantities during an async DOM update.
+            prior=getattr(self,"flight_scope",None)
+            changed=prior!=flight_scope
+            self.flight_scope=flight_scope
+        else:changed=False
+        scope=(frame.get("currentSystem"),(d or {}).get("status"),(d or {}).get("system"),flight_scope) if (d or flight) else None
+        self.begin_presentation(frame,self.kind,scope!=self.body,strict=changed)
         if self.pending:
             if time.monotonic()-self.started>2: self.shutdown(self.kind+"_render_timeout",True)
             return
@@ -114,6 +164,11 @@ class InstrumentPanel(MiningPanel):
                 observed=json.loads(raw)
                 if type(observed.get("fits")) is not bool or any(observed.get(k)!=v for k,v in expected(projected,self.kind).items()):
                     raise ValueError("instrument_render_mismatch")
+                if self.kind=="cargo":
+                    display=observed["flight"]
+                    shown=len(display["rows"])
+                    if shown>min(6,len((flight or {}).get("rows",[]))) or display!=expected_flight(flight,shown):
+                        raise ValueError("flight_brief_render_mismatch")
                 counts=observed["counts"]
                 omissions=[]
                 for k in LISTS[self.kind]:
@@ -134,7 +189,10 @@ class InstrumentPanel(MiningPanel):
                 return
             self.last=signature if same else None
             self.finish_presentation(self.kind,same,scope)
-            self.report(event=self.kind+"_frame",visible=self.widget.isVisible(),ghost=self.ghost,counts=counts,**expected(projected,self.kind))
+            self.report(event=self.kind+"_frame",visible=self.widget.isVisible(),ghost=self.ghost,counts=counts,
+                        **({"flightVisible":bool(flight),"flightRowCount":len(observed["flight"]["rows"]),
+                            "flightWarning":observed["flight"]["warning"]=="true"} if self.kind=="cargo" else {}),
+                        **expected(projected,self.kind))
         self.page.runJavaScript(script,0,done)
 
 class CargoPanel(InstrumentPanel):

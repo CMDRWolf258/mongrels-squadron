@@ -294,7 +294,9 @@ class Studio(QWidget):
         for p in PROFILES: self.profile.addItem(PROFILE_TITLES[p],p)
         self.profile.setCurrentIndex(self.profile.findData(profile or "navigation"))
         self.instrument=QComboBox()
-        for key in PANELS: self.instrument.addItem(TITLES[key],key)
+        for key in sorted(PANELS,key=lambda key:TITLES[key].casefold()):
+            self.instrument.addItem(TITLES[key],key)
+        self.instrument.setCurrentIndex(self.instrument.findData("navigation"))
         if profile:
             visible_keys=[key for key,panel in self.draft["profiles"][profile].items() if panel["visible"]]
             if visible_keys: self.instrument.setCurrentIndex(self.instrument.findData(visible_keys[0]))
