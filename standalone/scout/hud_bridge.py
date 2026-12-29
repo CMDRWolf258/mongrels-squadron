@@ -41,7 +41,7 @@ from hud_alerts import acknowledge,normalize as normalize_alert_ack,known_ids
 from community_lookup import CommunityLookup,ACTIONS as COMMUNITY_ACTIONS
 from bookmark_controller import BookmarkController
 from squad_bookmark_controller import SquadBookmarkController
-from race_courses import qualified_fix
+from race_courses import qualified_fix,authoring_fix
 from race_guidance import project as race_guidance_projection,TARGET_LEASE,FINISH_LEASE
 
 PORT=43857
@@ -78,6 +78,33 @@ def race_sample(base,mining,source,scope_token,observed,now):
     fix.update(commander=base["commander"],vehicle="Ship" if mode=="ship" else "SRV",eligible=eligible,
                scopeToken=scope_token,sampleTime=observed,sourceTime=when.timestamp())
     if "heading" in mining:fix["heading"]=mining["heading"]
+    if "altitude" in mining:
+        fix.update(altitude=mining["altitude"],
+                   altitudeDatum="radius" if source["Flags"]&ALTITUDE_FROM_RADIUS else "terrain")
+    return fix
+
+
+def race_authoring_sample(base,source,scope,generation,now):
+    """Explicit course capture from a stable, post-fence Status.json report.
+
+    A stale timestamp alone does not make coordinates unusable as authored
+    waypoints. This function cannot authorize practice or a HUD gate crossing.
+    """
+    if not isinstance(source,dict) or surface_vehicle(source) is None or source.get("Flags2",0)&(1<<12):
+        return None
+    if scope[5] is None:
+        body=source.get("bodyName")
+        if not isinstance(body,str) or not body.casefold().startswith((base["system"]["name"]+" ").casefold()):
+            return None
+        scope=(*scope[:5],body.casefold(),*scope[6:])
+    mining=surface_display(source,scope,now)
+    if mining is None:return None
+    fix=authoring_fix({**base,"surfaceMining":mining,"surfaceRead":{"state":"live"}},0,base["commander"],now)
+    if fix is None:return None
+    when=stamp(source["timestamp"])
+    fix.update(commander=base["commander"],sourceTime=when.timestamp(),
+               reportedAgeSeconds=(now-when).total_seconds(),scopeToken=(generation,scope),
+               vehicle="Ship" if surface_vehicle(source)=="ship" else "SRV")
     if "altitude" in mining:
         fix.update(altitude=mining["altitude"],
                    altitudeDatum="radius" if source["Flags"]&ALTITUDE_FROM_RADIUS else "terrain")
@@ -996,6 +1023,25 @@ class HudBridge:
             if base is not None and not route_observation_fresh(base):
                 base={**base,"navigation":unverified_navigation(base)}
             return base,age
+
+    def race_capture_observation(self):
+        """Native explicit authoring read; does not renew any live race lease."""
+        with self.surface_lock:
+            with self.lock:
+                scope=self.surface_scope
+                generation=self.surface_generation
+                if scope is None or self.state is None or self.published is None or not 0<=self.clock()-self.published<=MAX_AGE:
+                    return None
+            source=status_snapshot(scope[0])
+            with self.lock:
+                if (scope!=self.surface_scope or generation!=self.surface_generation
+                        or self.state is None or self.published is None or not 0<=self.clock()-self.published<=MAX_AGE):
+                    return None
+                prior=self.surface_sample
+                if prior is not None and prior[0]==scope:
+                    before=stamp(prior[2].get("timestamp"));current=stamp(source.get("timestamp"))
+                    if before is not None and current is not None and current<before:return None
+                return race_authoring_sample(self.state,source,scope,generation,datetime.now(timezone.utc))
 
     def race_observation(self):
         """Private native consumer; reuse the HUD's most recent disk read."""

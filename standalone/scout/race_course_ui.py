@@ -13,6 +13,8 @@ from race_courses import (RaceCourseStore,VEHICLES,LAYOUTS,DEFAULT_RADIUS,MAX_CH
                           qualified_fix,capture_checkpoint)
 from race_runtime import RaceRun
 from race_guidance import target_for
+from inventory import stamp
+from datetime import datetime,timezone
 
 DATUM_LABELS={"":"Not set","terrain":"Terrain (AGL)","radius":"Planet radius"}
 LABEL_DATUM={v:k for k,v in DATUM_LABELS.items()}
@@ -33,20 +35,88 @@ def current_race_fix(app,scope):
     return fix
 
 
+def observed_fighter(app):
+    dashboard=(app.last_snapshot or {}).get("dashboard") or {}
+    when=stamp(dashboard.get("timestamp"))
+    flags=dashboard.get("Flags")
+    return (dashboard.get("status")=="observed" and when is not None
+            and 0<=(datetime.now(timezone.utc)-when).total_seconds()<=5
+            and type(flags) is int and bool(flags&(1<<25)))
+
+
+def capture_unavailable(app,scope,state=None,age=None,*,authoring=False):
+    """Explain rejection using observed status only; no new capture authority."""
+    if scope is None or scope!=scope_for(app):
+        return "Waiting for verified commander journal. Stay in position and retry after Scout recovers."
+    if observed_fighter(app):
+        return "Ship-launched fighter practice is not supported yet. Return to the main ship."
+    if not observed_location(app.last_snapshot):
+        return "Waiting for verified current-system journal identity. Let Scout finish reading the journal."
+    if getattr(app,"hud_bridge",None) is None or not isinstance(state,dict) or type(age) not in (int,float) or not 0<=age<=5:
+        return "Scout/HUD surface feed is unavailable or stale. Confirm both programs are running."
+    read=state.get("surfaceRead") or {};raw=state.get("surfaceMining") or {}
+    when=stamp(raw.get("surfaceObservedAt"))
+    if not authoring and when is not None and (datetime.now(timezone.utc)-when).total_seconds()>5:
+        return "Elite's last position is over 5 seconds old. Waiting for a fresh Status.json update."
+    return {
+        "status_read_gap":"Status.json is temporarily unreadable. Stay in position and retry after the next update.",
+        "surface_mode_changed":"Surface flight is not qualified. Leave supercruise/glide and use the main ship or SRV.",
+        "qualified":"Position report is available but race vehicle or current journal identity could not be verified.",
+        "body_not_current":"Status body does not match the current journal body. Wait for Scout to verify it.",
+        "surface_timestamp_unqualified":"Surface timestamp is not current. If it persists, check Windows clock sync.",
+        "surface_fields_missing":"Elite has not supplied a complete body/latitude/longitude fix. Wait for a complete position update.",
+        "older_surface_sample":"Waiting for a new position rather than an older Status.json sample.",
+        "small_clock_lead":"Game surface timestamp is ahead of the PC clock. Check Windows clock sync, then retry.",
+        "journal_scope_unavailable":"No verified surface journal context. Wait for Scout to verify the current body.",
+    }.get(read.get("reason"),"Surface position is not verified. Check the current body and Scout/HUD connection.")
+
+
 def current_fix(app,scope):
-    fix=current_race_fix(app,scope)
-    if fix is not None:return fix
+    """Explicit editor capture; return a verified fix or a specific error."""
+    if scope is not None and scope==scope_for(app) and observed_fighter(app):
+        return None,capture_unavailable(app,scope)
     bridge=getattr(app,"hud_bridge",None)
-    if scope is None or scope!=scope_for(app) or bridge is None:return None
-    # Explicit capture only. No new poller, no change to the HUD's target,
-    # and no access to the private saved surface-destination file.
+    if scope is None or scope!=scope_for(app) or bridge is None:return None,capture_unavailable(app,scope)
+    author=getattr(bridge,"race_capture_observation",None)
+    if callable(author):
+        fix=author()
+        if scope!=scope_for(app) or bridge is not getattr(app,"hud_bridge",None):return None,capture_unavailable(app,scope)
+        observed=observed_location(app.last_snapshot)
+        if (fix and isinstance(fix.get("commander"),str) and fix["commander"].casefold()==scope[1].casefold()
+                and observed and fix["systemAddress"]==observed["address"] and fix["system"]==observed["system"]):
+            return fix,None
+        # Do not fall back to display data or a live sample that bypasses the
+        # new authoring restrictions. Read the rejection detail only.
+        state,age=bridge.read_state()
+        return None,capture_unavailable(app,scope,state,age,authoring=True)
+    # Compatibility/test bridges lacking the explicit read can only use fresh
+    # direct fixes. The production bridge always supports the authoring read.
+    fix=current_race_fix(app,scope)
+    if fix is not None:return fix,None
     state,age=bridge.read_state()
-    if scope!=scope_for(app) or bridge is not getattr(app,"hud_bridge",None):return None
+    if scope!=scope_for(app) or bridge is not getattr(app,"hud_bridge",None):return None,capture_unavailable(app,scope)
     fix=qualified_fix(state,age,scope[1])
     observed=observed_location(app.last_snapshot)
     if not fix or not observed or fix["systemAddress"]!=observed["address"] or fix["system"]!=observed["system"]:
-        return None
-    return fix
+        return None,capture_unavailable(app,scope,state,age)
+    return fix,None
+
+
+def report_age_text(fix):
+    age=fix.get("reportedAgeSeconds",0)
+    if age<5:return ""
+    if age<60:return f"Game report {int(age)} s old."
+    return f"Game report {int(age//60)} min {int(age%60)} s old."
+
+
+def same_report(left,right):
+    """Revalidate the scope and reported coordinates after a confirmation.
+
+    A newer timestamp with unchanged coordinates is fine (fuel can update).
+    """
+    fields=("scopeToken","vehicle","systemAddress","system","body","planetRadius",
+            "latitude","longitude","altitude","altitudeDatum")
+    return all(left.get(k)==right.get(k) for k in fields)
 
 
 def distance_text(m):
@@ -76,6 +146,7 @@ class RaceCourseDialog:
         self.app=app;self.closed=False;self.scope=None;self.store=None
         self.courses=[];self.course=None;self.points=[];self.radius_evidence=None
         self.run=None;self.best=None;self.run_saved=False
+        self.paused_edit=None;self._restore_selection=None
         self.window=tk.Toplevel(app.root)
         if getattr(app,"deck_hidden",False):self.window.withdraw()
         self.window.title("Mongrel Scout — Race courses")
@@ -155,12 +226,25 @@ class RaceCourseDialog:
     def poll(self):
         if self.closed:return
         scope=scope_for(self.app)
+        # An explicit journal generation or a different verified commander
+        # invalidates the transient edit. A mere read gap must not erase it.
+        if self.paused_edit is not None and (
+                getattr(self.app,"generation",self.paused_edit["scope"][0])!=self.paused_edit["scope"][0]
+                or scope is not None and scope!=self.paused_edit["scope"]):
+            self.paused_edit=None
+            if scope is None:self.status.set("Journal source changed. Previous draft was not restored.")
         if scope!=self.scope:
+            if (scope is None and self.scope is not None and self.course is not None
+                    and not self.app.closed and getattr(self.app,"generation",self.scope[0])==self.scope[0]):
+                self.pause_edit()
+            elif scope is not None and self.scope is not None:
+                self.paused_edit=None
             if self.run:self.run.abort("Commander or journal changed.")
             self.scope=scope;self.store=None;self.courses=[]
             self.clear_course();self.render_library()
             if scope is not None:self.refresh()
-            else:self.status.set("Commander journal unavailable. Private courses hidden.")
+            else:self.status.set("Waiting for commander journal. Course editing paused; private data hidden." if self.paused_edit
+                                 else "Commander journal unavailable. Private courses hidden.")
         if self.run and self.run.active:
             fix=None
             try:
@@ -180,6 +264,36 @@ class RaceCourseDialog:
         # read cache. Idle course authoring retains its previous cadence.
         self.window.after(100 if self.run and self.run.active else 300,self.poll)
 
+    def pause_edit(self):
+        """Keep one detached edit in memory, never in an unverified UI."""
+        i=self.point_index()
+        self.paused_edit={"scope":self.scope,"course":deepcopy(self.course),
+                          "points":deepcopy(self.points),"radius":deepcopy(self.radius_evidence),
+                          "fields":{k:v.get() for k,v in self.vars.items()},
+                          "pointFields":{k:v.get() for k,v in self.point_vars.items()},
+                          "selected":self.points[i]["id"] if i is not None else None,
+                          "dirty":self.dirty(),"aborted":bool(self.run and self.run.active)}
+
+    def restore_edit(self):
+        paused=self.paused_edit
+        if (paused is None or self.store is None or self.scope is None or self.course is not None
+                or scope_for(self.app)!=self.scope or paused["scope"]!=self.scope):return
+        self.load_course(paused["course"])
+        self.points=paused["points"];self.radius_evidence=paused["radius"]
+        for k,v in paused["fields"].items():self.vars[k].set(v)
+        # Preserve un-applied text as well as captured checkpoints. The
+        # Treeview emits a queued selection event while we restore its row.
+        self._restore_selection=paused["selected"]
+        self.render_points(paused["selected"])
+        for k,v in paused["pointFields"].items():self.point_vars[k].set(v)
+        if self.course.get("id") and self.library.exists(self.course["id"]):
+            self.library.selection_set(self.course["id"])
+        self.status.set("Course restored after journal verification. "+
+                        ("Practice stopped; re-arm when ready." if paused["aborted"]
+                         else "Unsaved edits retained; save before closing."))
+        self.paused_edit=None
+        self.buttons()
+
     def publish_guidance(self,clear=False):
         writer=getattr(getattr(self.app,"hud_bridge",None),"publish_race_guidance",None)
         if callable(writer):
@@ -187,7 +301,7 @@ class RaceCourseDialog:
 
     def allowed(self):
         if self.closed or self.scope is None or scope_for(self.app)!=self.scope:
-            self.status.set("Commander changed. Refresh the private library.")
+            self.status.set("Waiting for verified commander journal. Editing is paused.")
             return False
         return not (self.run and self.run.active)
 
@@ -216,6 +330,7 @@ class RaceCourseDialog:
             store=RaceCourseStore(self.app.preferences_root,self.scope[1])
             self.courses=store.list();self.store=store;self.render_library()
             self.status.set(f"{self.scope[1]} · {len(self.courses)} private courses")
+            self.restore_edit()
         except ERRORS:
             self.store=None;self.courses=[];self.render_library()
             self.status.set("Course library unavailable. Saved data was not replaced.")
@@ -234,6 +349,7 @@ class RaceCourseDialog:
 
     def clear_course(self):
         self.publish_guidance(clear=True)
+        self._restore_selection=None
         self.course=None;self.points=[];self.radius_evidence=None
         self.run=None;self.best=None;self.render_practice()
         self.body.set("No course open")
@@ -242,6 +358,7 @@ class RaceCourseDialog:
 
     def load_course(self,c):
         self.publish_guidance(clear=True)
+        self._restore_selection=None
         self.course=deepcopy(c);self.points=deepcopy(c["checkpoints"]);self.radius_evidence=None
         self.run=None;self.best=None
         if c.get("id"):
@@ -255,10 +372,10 @@ class RaceCourseDialog:
     def new(self):
         if not self.allowed() or self.store is None or not self.discard_ok():return
         try:
-            fix=current_fix(self.app,self.scope)
-            if fix is None:raise ValueError("Move to a current, verified surface fix with Scout/HUD connected, then retry.")
+            fix,reason=current_fix(self.app,self.scope)
+            if fix is None:raise ValueError(reason)
             self.load_course({**identity(fix),"name":"New course","vehicle":"Ship","layout":"Point-to-point","laps":1,"notes":"","checkpoints":[]})
-            self.status.set("New course captured on current body. Add checkpoints, then save.")
+            self.status.set(("New course on current body. Add checkpoints, then save. "+report_age_text(fix)).strip())
         except ERRORS as exc:self.status.set(str(exc) if isinstance(exc,ValueError) else "Surface fix unavailable.")
 
     def open_selected(self):
@@ -284,6 +401,11 @@ class RaceCourseDialog:
 
     def choose_point(self):
         i=self.point_index()
+        if i is not None and self.points[i]["id"]==self._restore_selection:
+            # Selection remains on the restored row: keep the exact typed
+            # values until the pilot changes selection or loads a course.
+            self.buttons();return
+        self._restore_selection=None
         if i is not None:
             for k,v in self.point_vars.items():
                 p=self.points[i]
@@ -309,10 +431,34 @@ class RaceCourseDialog:
     def capture(self):
         if not self.allowed() or self.course is None:return
         try:
-            fix=current_fix(self.app,self.scope)
+            fix,reason=current_fix(self.app,self.scope)
+            if fix is None:raise ValueError(reason)
+            course=self.course;scope=self.scope;bridge=getattr(self.app,"hud_bridge",None)
+            # A busy/stationary game may leave a valid report unchanged. For
+            # genuinely old reports ask once on this explicit capture rather
+            # than require motion. Revalidate after the modal event loop.
+            if fix.get("reportedAgeSeconds",0)>30:
+                height=f" · {fix['altitude']:.0f} m ({fix['altitudeDatum']})" if "altitude" in fix else ""
+                if not messagebox.askyesno("Use last reported position?",
+                        f"{report_age_text(fix)}\n{fix['body']}\n"
+                        f"{fix['latitude']:.6f}, {fix['longitude']:.6f}{height}\n\n"
+                        "Are you still at this position? Capture it as the checkpoint?",
+                        parent=self.window):
+                    self.status.set("Capture cancelled. No checkpoint added.")
+                    return
+                if not self.allowed() or self.course is not course or self.scope!=scope or bridge is not getattr(self.app,"hud_bridge",None):return
+                latest,reason=current_fix(self.app,scope)
+                if latest is None or not same_report(fix,latest):
+                    raise ValueError(reason or "Reported position changed. Capture again at your intended position.")
+                fix=latest
             p=capture_checkpoint(self.course,fix,self.point_vars["name"].get(),float(self.point_vars["radius"].get()))
             if self.course["planetRadius"] is None and fix["planetRadius"] is not None:self.radius_evidence=fix
             self.append_point(p)
+            detail=report_age_text(fix)
+            if self.vars["vehicle"].get()=="Ship" and p.get("altitude") is None:
+                self.status.set(("Checkpoint captured without altitude. Edit height/reference or recapture when available. "+detail).strip())
+            elif detail:
+                self.status.set("Checkpoint added from latest reported position. "+detail+" Save course to keep changes.")
         except ERRORS as exc:self.status.set(str(exc) if isinstance(exc,ValueError) else "Fresh matching surface fix unavailable.")
 
     def append_point(self,p):
@@ -433,6 +579,9 @@ class RaceCourseDialog:
             if not messagebox.askyesno("Abort practice?","Closing the race window ends this practice session.",parent=self.window):return
             self.abort()
         if self.scope is not None and self.dirty() and not self.discard_ok():return
+        if self.paused_edit and self.paused_edit["dirty"]:
+            if not messagebox.askyesno("Discard paused edit?","A course draft is paused while journal verification is unavailable. Closing discards it. Continue?",parent=self.window):return
+        self.paused_edit=None
         self.publish_guidance(clear=True)
         self.closed=True;self.window.destroy()
 

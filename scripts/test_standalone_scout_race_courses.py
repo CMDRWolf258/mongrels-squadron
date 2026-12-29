@@ -8,7 +8,7 @@ import sys
 
 ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT/"standalone/scout"))
-from race_courses import (RaceCourseStore,qualified_fix,new_checkpoint,capture_checkpoint,preview,
+from race_courses import (RaceCourseStore,qualified_fix,authoring_fix,new_checkpoint,capture_checkpoint,preview,
                           angular_distance,normalize,MAX_COURSES,MAX_CHECKPOINTS)
 
 now=datetime(2026,12,29,12,tzinfo=timezone.utc)
@@ -30,6 +30,66 @@ for change in ({"bodyName":"Other A 1"},{"systemAddress":"5"},{"hasLatLong":Fals
 assert qualified_fix(state,5.1,"Pilot",now) is None
 assert qualified_fix(state,0,"Other",now) is None
 assert qualified_fix({**state,"surfaceMining":{**state["surfaceMining"],"planetRadius":None}},0,"Pilot",now)["planetRadius"] is None
+
+# Reproduce the pilot's hovering main-ship flags and intermittent status
+# reports, without using the pilot's private body/coordinates.
+from hud_bridge import HudBridge,race_authoring_sample
+import json
+reported=now-timedelta(seconds=20)
+boundary=now-timedelta(minutes=3)
+source={"status":"observed","timestamp":reported.isoformat(),"Flags":18939912,"Flags2":0,
+        "bodyName":"Test 1 A","latitude":17.2,"longitude":64.3,"altitude":36,"planetRadius":767112.9375}
+base={**state,"ship":{"shipId":9}}
+scope=(Path("."),"session","Pilot","epoch",state["system"]["address"],"test 1 a",9,boundary)
+authored=race_authoring_sample(base,source,scope,0,now)
+assert authored["reportedAgeSeconds"]==20 and authored["altitude"]==36 and authored["altitudeDatum"]=="terrain"
+assert authored["latitude"]==17.2 and authored["longitude"]==64.3
+assert race_authoring_sample(base,source,(*scope[:5],None,*scope[6:]),0,now)==authored
+for change in ({"timestamp":(boundary-timedelta(seconds=1)).isoformat()},
+               {"timestamp":(now+timedelta(seconds=1)).isoformat()},
+               {"bodyName":"Test 1 B"},{"Flags":(1<<25)|(1<<21)},{"Flags":(1<<24)|(1<<21)|(1<<4)},
+               {"Flags2":1<<12},{"status":"changing"},{"latitude":91}):
+    assert race_authoring_sample(base,{**source,**change},scope,0,now) is None,change
+# No live eligibility for the same old direct data; authoring does not relax
+# the strict runtime parser.
+old={**state,"surfaceMining":{**state["surfaceMining"],"surfaceObservedAt":reported.isoformat()}}
+assert authoring_fix(old,0,"Pilot",now)==fix and qualified_fix(old,0,"Pilot",now) is None
+assert authoring_fix(old,6,"Pilot",now) is None
+assert authoring_fix({**old,"surfaceRead":{"state":"brief_surface_gap"}},0,"Pilot",now) is None
+# Exercise the actual explicit disk reader, and ensure it does not populate
+# or renew the runtime cache or target.
+with TemporaryDirectory() as tmp:
+    from unittest.mock import patch
+    bridge=HudBridge(clock=lambda:100.)
+    active_scope=(Path(tmp),*scope[1:])
+    bridge.surface_scope=active_scope
+    bridge.state=base;bridge.published=100.
+    raw={"event":"Status","timestamp":reported.isoformat(),"Flags":source["Flags"],"Flags2":0,
+         "BodyName":source["bodyName"],"Latitude":source["latitude"],"Longitude":source["longitude"],
+         "Altitude":source["altitude"],"PlanetRadius":source["planetRadius"]}
+    path=Path(tmp)/"Status.json";path.write_text(json.dumps(raw),encoding="utf-8")
+    with patch("hud_bridge.datetime") as dt:
+        dt.now.return_value=now
+        for _ in range(3):
+            result=bridge.race_capture_observation()
+            assert result["latitude"]==17.2 and result["reportedAgeSeconds"]==20
+        assert bridge.race_fix is None and bridge.race_read_at is None and bridge.race_target is None
+        raw["timestamp"]=(boundary-timedelta(seconds=1)).isoformat()
+        path.write_text(json.dumps(raw),encoding="utf-8")
+        assert bridge.race_capture_observation() is None
+        raw["timestamp"]=reported.isoformat()
+        path.write_text(json.dumps(raw),encoding="utf-8")
+        bridge.published=90.
+        assert bridge.race_capture_observation() is None
+        bridge.published=100.
+        def transition(directory):
+            bridge.surface_generation+=1
+            return source
+        with patch("hud_bridge.status_snapshot",side_effect=transition):
+            assert bridge.race_capture_observation() is None
+    bridge.surface_scope=None
+    assert bridge.race_capture_observation() is None
+print("Stationary authoring: delayed direct Status.json, same-body fences and strict timed-race isolation passed.")
 
 def rejects(fn):
     try:fn()
@@ -99,20 +159,58 @@ assert '["Race courses","race_courses"]' in deck and '"race_courses":None' in ac
 assert '"surface_destinations","personal_bookmarks","exit_scout","race_courses"' in actions
 print("Race courses: exact-body capture, revision fences, geometry, draft and capacity checks passed.")
 
+# These checks require no Tk window or active Elite game.
+from types import SimpleNamespace
+from unittest.mock import patch
+from race_course_ui import current_fix,capture_unavailable,same_report,report_age_text
+class App:
+    closed=False;deck_hidden=False;generation=0
+    last_snapshot={"status":"observed","unread":False,
+        "observation":{"commander":"Pilot","system":"Test","system_timestamp":now.isoformat(),
+                       "system_source":"FSDJump","shutdown_observed":False},
+        "navigationObservation":{"system":{"name":"Test","address":"18446744073709551615",
+                "coordinates":[1,2,3],"observedAt":now.isoformat(),"source":"FSDJump"}}}
+    def deck_journal_scope(self):
+        return (self.generation,self.last_snapshot["observation"]["commander"]) if self.last_snapshot else None
+app=App()
+app.last_snapshot=deepcopy(app.last_snapshot)
+live=deepcopy(state)
+live["surfaceMining"]["surfaceObservedAt"]=datetime.now(timezone.utc).isoformat()
+app.hud_bridge=SimpleNamespace(read_state=lambda:(live,0))
+scope=app.deck_journal_scope()
+# No motion or change in coordinates is required for a fresh capture.
+for _ in range(3):
+    capture,reason=current_fix(app,scope)
+    assert capture==fix and reason is None
+app.last_snapshot["dashboard"]={"status":"observed","Flags":1<<25,"timestamp":datetime.now(timezone.utc).isoformat()}
+capture,reason=current_fix(app,scope)
+assert capture is None and "fighter" in reason
+del app.last_snapshot["dashboard"]
+live["surfaceMining"]["surfaceObservedAt"]=(datetime.now(timezone.utc)-timedelta(seconds=10)).isoformat()
+capture,reason=current_fix(app,scope)
+assert capture is None and "over 5 seconds old" in reason
+live["surfaceMining"]=None
+for detail,phrase in (("status_read_gap","unreadable"),("body_not_current","does not match"),
+                      ("surface_fields_missing","latitude/longitude"),("small_clock_lead","ahead"),
+                      ("journal_scope_unavailable","journal context")):
+    live["surfaceRead"]={"state":"scope_unavailable","reason":detail}
+    capture,reason=current_fix(app,scope)
+    assert capture is None and phrase in reason,(capture,reason)
+# Production capture path can retain the actual last stable report even
+# when the live/timing reader would reject the older timestamp.
+app.hud_bridge=SimpleNamespace(race_capture_observation=lambda:dict(authored),read_state=lambda:(live,0))
+capture,reason=current_fix(app,scope)
+assert capture==authored and reason is None and report_age_text(capture)=="Game report 20 s old."
+assert same_report(capture,{**capture,"reportedAgeSeconds":60,"sourceTime":capture["sourceTime"]+1})
+assert not same_report(capture,{**capture,"latitude":0})
+assert not same_report(capture,{**capture,"scopeToken":"different"})
+app.last_snapshot=None
+assert "commander journal" in capture_unavailable(app,scope)
+print("Race capture: stationary fresh fix, fighter rejection, stale timestamp and specific rejection diagnostics passed.")
+
 if "--ui" in sys.argv:
     import tkinter as tk
-    from types import SimpleNamespace
-    from unittest.mock import patch
     from race_course_ui import RaceCourseDialog
-    class App:
-        closed=False;deck_hidden=False;generation=0
-        last_snapshot={"status":"observed","unread":False,
-            "observation":{"commander":"Pilot","system":"Test","system_timestamp":now.isoformat(),
-                           "system_source":"FSDJump","shutdown_observed":False},
-            "navigationObservation":{"system":{"name":"Test","address":"18446744073709551615",
-                    "coordinates":[1,2,3],"observedAt":now.isoformat(),"source":"FSDJump"}}}
-        def deck_journal_scope(self):
-            return (self.generation,self.last_snapshot["observation"]["commander"]) if self.last_snapshot else None
     with TemporaryDirectory() as root:
         app=App();app.preferences_root=Path(root);app.root=tk.Tk();app.root.withdraw()
         live=deepcopy(state);live["surfaceMining"]["surfaceObservedAt"]=datetime.now(timezone.utc).isoformat()
@@ -124,6 +222,43 @@ if "--ui" in sys.argv:
             dialog.new();assert dialog.course["body"]=="Test 1 A"
             dialog.vars["name"].set("Race course")
             dialog.capture();assert len(dialog.points)==1
+            # A long stationary pause prompts, not forces movement. Re-read
+            # after confirmation; cancels and changed positions add nothing.
+            parked={**fix,"commander":"Pilot","altitude":36,"altitudeDatum":"terrain",
+                    "vehicle":"Ship","scopeToken":"parked","reportedAgeSeconds":60}
+            app.hud_bridge=SimpleNamespace(race_capture_observation=lambda:dict(parked),read_state=lambda:(live,0))
+            with patch("race_course_ui.messagebox.askyesno",return_value=False):
+                dialog.capture()
+            assert len(dialog.points)==1
+            def move_during_prompt(*args,**kw):
+                parked["latitude"]=1
+                return True
+            with patch("race_course_ui.messagebox.askyesno",side_effect=move_during_prompt):
+                dialog.capture()
+            assert len(dialog.points)==1 and "position changed" in dialog.status.get()
+            with patch("race_course_ui.messagebox.askyesno",return_value=True):
+                dialog.capture()
+            assert len(dialog.points)==2 and dialog.points[-1]["altitude"]==36
+            dialog.points.pop();dialog.render_points()
+            app.hud_bridge=SimpleNamespace(read_state=lambda:(live,0))
+            # A transient unverified journal must hide, not discard, the
+            # private in-memory edit. Preserve un-applied point text too.
+            app.root.update_idletasks()
+            dialog.vars["notes"].set("Unfinished test")
+            dialog.point_vars["name"].set("Unapplied checkpoint text")
+            dialog.point_vars["radius"].set("500")
+            old_snapshot=app.last_snapshot
+            captured=deepcopy(dialog.points)
+            app.last_snapshot=None;dialog.poll()
+            assert dialog.course is None and not dialog.points and not dialog.courses
+            assert dialog.vars["name"].get()=="" and dialog.point_vars["name"].get()==""
+            assert dialog.paused_edit is not None and str(dialog.controls["capture"].cget("state"))=="disabled"
+            dialog.poll();assert dialog.paused_edit is not None
+            app.last_snapshot=old_snapshot;dialog.poll();app.root.update_idletasks()
+            assert dialog.paused_edit is None and dialog.points==captured
+            assert dialog.vars["name"].get()=="Race course" and dialog.vars["notes"].get()=="Unfinished test"
+            assert dialog.point_vars["name"].get()=="Unapplied checkpoint text" and dialog.point_vars["radius"].get()=="500"
+            assert "Course restored" in dialog.status.get()
             dialog.point_vars["name"].set("Finish");dialog.point_vars["latitude"].set("0");dialog.point_vars["longitude"].set("-179.9")
             dialog.add_manual();assert len(dialog.points)==2
             dialog.move(-1);assert dialog.points[0]["name"]=="Finish"
@@ -145,6 +280,12 @@ if "--ui" in sys.argv:
             app.hud_bridge=SimpleNamespace(race_observation=lambda:dict(sample),read_state=lambda:(live,0))
             dialog.arm();assert dialog.run.active and str(dialog.controls["save"].cget("state"))=="disabled"
             assert "waiting for a new observable fix" in dialog.quality.get()
+            app.last_snapshot=None;dialog.poll()
+            assert dialog.run is None and dialog.paused_edit["aborted"] is True
+            app.last_snapshot=old_snapshot;dialog.poll()
+            assert dialog.course["id"]==sprint["id"] and dialog.run is None
+            assert "Practice stopped" in dialog.status.get()
+            dialog.arm();assert dialog.run.active
             sample.update(longitude=degrees(200),sourceTime=1001.,sampleTime=at+1)
             with patch("race_course_ui.time.monotonic",return_value=at+1):dialog.poll()
             assert dialog.run.phase=="finished" and dialog.best is not None and abs(dialog.best-1/3)<.001
@@ -158,10 +299,16 @@ if "--ui" in sys.argv:
             assert dialog.quality.get()==""
             # Edit draft cleared on commander transition; old course retained.
             dialog.vars["name"].set("Unsaved")
+            app.last_snapshot=None;dialog.poll()
+            assert dialog.paused_edit is not None
             app.generation+=1;app.last_snapshot={"status":"observed","unread":False,"observation":{"commander":"Other"}}
             dialog.poll()
-            assert dialog.course is None and not dialog.points and not dialog.courses and dialog.vars["name"].get()==""
+            assert dialog.course is None and not dialog.points and not dialog.courses and dialog.vars["name"].get()=="" and dialog.paused_edit is None
             assert RaceCourseStore(root,"Pilot").list()[0]["name"]=="Race course"
+            # Even returning to the former owner after a real generation
+            # change cannot expose the old in-memory draft.
+            app.last_snapshot=old_snapshot;dialog.poll()
+            assert dialog.course is None and dialog.paused_edit is None
             app.last_snapshot=None;dialog.poll();assert dialog.store is None
         finally:
             # A failed test must not block CI on a native confirmation modal.

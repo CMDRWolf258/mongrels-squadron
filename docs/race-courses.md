@@ -24,9 +24,16 @@ Ship gates require a signed altitude in meters and an explicit reference:
   the terrain raycast. This is an approximate clearance-band checkpoint,
   not an absolutely positioned world-space ring.
 
-Capture uses a current strict local Status.json fix (not display-retained
-fields) on the exact current journal body. It records available signed
-altitude and reference from the same frame. If unavailable, enter a height
+Course creation and checkpoint capture use the latest directly read
+Status.json report (not display-retained fields) on the exact current
+verified journal body, after the current session/mode boundary. Elite may
+leave coordinates and the timestamp unchanged while a vehicle is stationary;
+no movement is required to author a course. The editor shows the report age
+if over five seconds, and asks the pilot to confirm the displayed coordinates
+if a checkpoint report is over 30 seconds old. It rechecks the scope and
+position after confirmation. The original five-second limit still applies to
+race timing and guidance; course capture cannot renew a runtime lease.
+Capture records available signed altitude and reference from the same frame. If unavailable, enter a height
 manually using a known reference; existing 2D ship courses remain editable
 but cannot arm until every checkpoint has height. SRV gates only require
 horizontal coordinates and ignore altitude. Latitude and longitude alone
@@ -82,8 +89,15 @@ Private per-commander SQLite under preferences/race-courses, version 2
 the newer schema rather than overwrite it). 100 courses, 64 checkpoints per
 course. One bounded best full-course time per saved revision. Real course
 edits invalidate that revision's PB; saving an unchanged course preserves it.
-No session history or cross-PC sync. Commander/journal context changes clear
-private lists and terminate practice. Revision checks prevent recording a
+No session history or cross-PC sync. If journal verification temporarily
+drops out, the editor hides its private data, disables editing and retains
+one detached unsaved draft in memory. Only the same verified commander and
+unchanged journal generation may restore it, including captured checkpoints
+and un-applied field text. A different commander or explicit journal
+generation change discards the paused edit. Any active practice stops and
+must be re-armed after recovery. Save explicitly to retain changes on disk
+before closing; a paused unsaved draft is not a saved course.
+Revision checks prevent recording a
 time for a replaced course. Raw race samples never enter the normal HUD snapshot.
 
 Synthetic geometry, altitude, timestamp, mode, storage and native Windows
