@@ -5,7 +5,7 @@ import vm from "node:vm";
 import {fileURLToPath} from "node:url";
 import path from "node:path";
 const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),"..");
-const script=execFileSync("python",["-c","import sys;sys.path.insert(0,'experiments/overlay-renderer');from race_guidance_template import SCRIPT;print(SCRIPT)"],{cwd:root,encoding:"utf8"});
+const script=execFileSync("python",["-c","import sys;sys.path.insert(0,'experiments/overlay-renderer');from race_guidance_template import SCRIPT;sys.stdout.buffer.write(SCRIPT.encode('utf-8'))"],{cwd:root,encoding:"utf8"});
 test("render motion is bounded and stale or changed targets do not retain an old ring",()=>{
   const elements=new Map();let timerId=0;const timers=new Map();
   function el(id){
