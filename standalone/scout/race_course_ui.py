@@ -1,0 +1,316 @@
+"""Native Scout-only race course editor. No race execution or HUD target writes."""
+from copy import deepcopy
+import sqlite3
+import tkinter as tk
+from tkinter import ttk,messagebox
+
+from command_ui import style_dialog
+from personal_bookmark_ui import scope_for
+from personal_bookmarks import observed_location
+from race_courses import (RaceCourseStore,VEHICLES,LAYOUTS,DEFAULT_RADIUS,MAX_CHECKPOINTS,
+                          FIELDS,identity,same_body,normalize,preview,new_checkpoint,
+                          qualified_fix,capture_checkpoint)
+
+ERRORS=(OSError,sqlite3.Error,ValueError,TypeError,KeyError,OverflowError,tk.TclError)
+
+
+def current_fix(app,scope):
+    bridge=getattr(app,"hud_bridge",None)
+    if scope is None or scope!=scope_for(app) or bridge is None:return None
+    # Explicit capture only. No new poller, no change to the HUD's target,
+    # and no access to the private saved surface-destination file.
+    state,age=bridge.read_state()
+    if scope!=scope_for(app) or bridge is not getattr(app,"hud_bridge",None):return None
+    fix=qualified_fix(state,age,scope[1])
+    observed=observed_location(app.last_snapshot)
+    if not fix or not observed or fix["systemAddress"]!=observed["address"] or fix["system"]!=observed["system"]:
+        return None
+    return fix
+
+
+def distance_text(m):
+    return "—" if m is None else f"{m/1000:.2f} km" if m>=1000 else f"{m:.0f} m"
+
+
+class RaceCourseDialog:
+    def __init__(self,app):
+        self.app=app;self.closed=False;self.scope=None;self.store=None
+        self.courses=[];self.course=None;self.points=[];self.radius_evidence=None
+        self.window=tk.Toplevel(app.root)
+        if getattr(app,"deck_hidden",False):self.window.withdraw()
+        self.window.title("Mongrel Scout — Race Course Builder")
+        self.window.geometry(f"{min(1000,int(self.window.winfo_screenwidth()*.94))}x{min(780,int(self.window.winfo_screenheight()*.9))}")
+        self.window.minsize(680,570);style_dialog(self.window)
+        frame=ttk.Frame(self.window,style="Scout.Dialog.TFrame",padding=10);frame.pack(fill="both",expand=True)
+        self.status=tk.StringVar(value="Waiting for commander journal")
+        self.body=tk.StringVar(value="No course open")
+        self.summary=tk.StringVar(value="")
+        self.controls={};self.course_inputs=[];self.point_inputs=[]
+        def label(parent,title):return ttk.Label(parent,text=title,style="Scout.Dialog.TLabel")
+        def button(parent,key,title,cmd):
+            b=ttk.Button(parent,text=title,style="Scout.TButton",command=cmd);b.pack(side="left",padx=(0,5),pady=2);self.controls[key]=b
+        ttk.Label(frame,textvariable=self.status,style="Scout.Dialog.TLabel",wraplength=900).pack(anchor="w")
+        top=ttk.Frame(frame,style="Scout.Dialog.TFrame");top.pack(fill="x",pady=3)
+        button(top,"new","New on current body",self.new)
+        button(top,"open","Open",self.open_selected)
+        button(top,"delete","Delete course",self.delete)
+        button(top,"refresh","Refresh library",self.refresh)
+        ttk.Button(top,text="Close",style="Scout.TButton",command=self.close).pack(side="right")
+        table=ttk.Frame(frame,style="Scout.Dialog.TFrame");table.pack(fill="x",pady=3)
+        self.library=ttk.Treeview(table,columns=("name","vehicle","body","count"),show="headings",height=4,selectmode="browse")
+        for k,t,w in (("name","Course",210),("vehicle","Vehicle",80),("body","Body",310),("count","Checkpoints",90)):
+            self.library.heading(k,text=t);self.library.column(k,width=w,minwidth=55,stretch=k in ("name","body"))
+        y=ttk.Scrollbar(table,orient="vertical",command=self.library.yview);self.library.configure(yscrollcommand=y.set)
+        self.library.pack(side="left",fill="x",expand=True);y.pack(side="right",fill="y")
+        self.library.bind("<<TreeviewSelect>>",lambda _:self.buttons())
+        self.library.bind("<Double-1>",lambda _:self.open_selected())
+        ttk.Label(frame,textvariable=self.body,style="Scout.Dialog.TLabel",wraplength=900).pack(anchor="w",pady=4)
+        form=ttk.Frame(frame,style="Scout.Dialog.TFrame");form.pack(fill="x")
+        form.columnconfigure(1,weight=1);form.columnconfigure(3,weight=1)
+        self.vars={k:tk.StringVar(value=v) for k,v in {"name":"","vehicle":"Ship","layout":"Point-to-point","laps":"1","notes":""}.items()}
+        for i,(k,title) in enumerate((("name","Course name"),("vehicle","Vehicle"),("layout","Layout"),("laps","Laps"),("notes","Notes"))):
+            row,col=divmod(i,2);col*=2
+            label(form,title).grid(row=row,column=col,sticky="w",padx=(0,5),pady=2)
+            opts=VEHICLES if k=="vehicle" else LAYOUTS if k=="layout" else None
+            w=ttk.Combobox(form,textvariable=self.vars[k],values=opts,state="readonly",style="Scout.Dialog.TCombobox") if opts else ttk.Entry(form,textvariable=self.vars[k])
+            w.grid(row=row,column=col+1,columnspan=3 if k=="notes" else 1,sticky="ew",padx=(0,6),pady=2)
+            self.course_inputs.append((w,"readonly" if opts else "normal",k))
+        self.vars["layout"].trace_add("write",lambda *_:self.on_layout())
+        self.vars["laps"].trace_add("write",lambda *_:self.update_summary())
+        ttk.Label(frame,textvariable=self.summary,style="Scout.Dialog.TLabel",wraplength=900).pack(anchor="w",pady=4)
+        table=ttk.Frame(frame,style="Scout.Dialog.TFrame");table.pack(fill="both",expand=True,pady=2)
+        self.checkpoints=ttk.Treeview(table,columns=("index","name","lat","lon","radius","leg"),show="headings",height=5,selectmode="browse")
+        for k,t,w in (("index","#",40),("name","Checkpoint",200),("lat","Latitude",105),("lon","Longitude",105),("radius","Range",85),("leg","From previous",120)):
+            self.checkpoints.heading(k,text=t);self.checkpoints.column(k,width=w,minwidth=36,stretch=k=="name")
+        y=ttk.Scrollbar(table,orient="vertical",command=self.checkpoints.yview);self.checkpoints.configure(yscrollcommand=y.set)
+        self.checkpoints.pack(side="left",fill="both",expand=True);y.pack(side="right",fill="y")
+        self.checkpoints.bind("<<TreeviewSelect>>",lambda _:self.choose_point())
+        entry=ttk.Frame(frame,style="Scout.Dialog.TFrame");entry.pack(fill="x",pady=3)
+        self.point_vars={k:tk.StringVar(value=v) for k,v in {"name":"","latitude":"","longitude":"","radius":str(DEFAULT_RADIUS)}.items()}
+        for i,(k,title) in enumerate((("name","Checkpoint name"),("latitude","Latitude"),("longitude","Longitude"),("radius","Range (m)"))):
+            row,col=divmod(i,2);col*=2;entry.columnconfigure(col+1,weight=1)
+            label(entry,title).grid(row=row,column=col,sticky="w",padx=(0,5),pady=2)
+            w=ttk.Entry(entry,textvariable=self.point_vars[k]);w.grid(row=row,column=col+1,sticky="ew",padx=(0,6),pady=2);self.point_inputs.append(w)
+        bar=ttk.Frame(frame,style="Scout.Dialog.TFrame");bar.pack(fill="x")
+        button(bar,"add","Add manual",self.add_manual)
+        button(bar,"capture","Capture current",self.capture)
+        button(bar,"apply","Apply to selected",self.apply_point)
+        button(bar,"up","Move up",lambda:self.move(-1))
+        button(bar,"down","Move down",lambda:self.move(1))
+        button(bar,"remove","Remove",self.remove)
+        bottom=ttk.Frame(frame,style="Scout.Dialog.TFrame");bottom.pack(fill="x",pady=3)
+        button(bottom,"save","Save course",self.save)
+        ttk.Label(bottom,text="Course authoring only · race execution and HUD gates not enabled",style="Scout.Dialog.TLabel").pack(side="left",padx=8)
+        self.window.protocol("WM_DELETE_WINDOW",self.close)
+        self.poll()
+
+    def poll(self):
+        if self.closed:return
+        scope=scope_for(self.app)
+        if scope!=self.scope:
+            self.scope=scope;self.store=None;self.courses=[]
+            self.clear_course();self.render_library()
+            if scope is not None:self.refresh()
+            else:self.status.set("Commander journal unavailable. Private courses hidden.")
+        self.buttons()
+        self.window.after(300,self.poll)
+
+    def allowed(self):
+        if self.closed or self.scope is None or scope_for(self.app)!=self.scope:
+            self.status.set("Commander changed. Refresh the private library.")
+            return False
+        return True
+
+    def on_layout(self):
+        if self.vars["layout"].get()=="Point-to-point":self.vars["laps"].set("1")
+        self.buttons();self.update_summary()
+
+    def fields(self):
+        laps=int(self.vars["laps"].get()) if self.vars["layout"].get()=="Circuit" else 1
+        return {"name":self.vars["name"].get(),"vehicle":self.vars["vehicle"].get(),
+                "layout":self.vars["layout"].get(),"laps":laps,"notes":self.vars["notes"].get(),"checkpoints":deepcopy(self.points)}
+
+    def dirty(self):
+        if self.course is None:return False
+        if not self.course.get("id"):return True
+        try:return normalize(self.fields())!={k:self.course[k] for k in FIELDS} or self.radius_evidence is not None
+        except ERRORS:return True
+
+    def discard_ok(self):
+        scope=self.scope
+        return (not self.dirty() or messagebox.askyesno("Discard course changes?","Unsaved course changes will be discarded.",parent=self.window)) and self.allowed() and scope==self.scope
+
+    def refresh(self):
+        if not self.allowed():return
+        try:
+            store=RaceCourseStore(self.app.preferences_root,self.scope[1])
+            self.courses=store.list();self.store=store;self.render_library()
+            self.status.set(f"{self.scope[1]} · {len(self.courses)} private courses")
+        except ERRORS:
+            self.store=None;self.courses=[];self.render_library()
+            self.status.set("Course library unavailable. Saved data was not replaced.")
+        self.buttons()
+
+    def render_library(self):
+        prior=self.library.selection();prior=prior[0] if prior else None
+        self.library.delete(*self.library.get_children())
+        for c in self.courses:
+            self.library.insert("","end",iid=c["id"],values=(c["name"],c["vehicle"],c["body"],len(c["checkpoints"])))
+        if prior and self.library.exists(prior):self.library.selection_set(prior)
+
+    def selected_course(self):
+        sel=self.library.selection()
+        return next((c for c in self.courses if sel and c["id"]==sel[0]),None)
+
+    def clear_course(self):
+        self.course=None;self.points=[];self.radius_evidence=None
+        self.body.set("No course open")
+        for k,v in {"name":"","vehicle":"Ship","layout":"Point-to-point","laps":"1","notes":""}.items():self.vars[k].set(v)
+        self.clear_point();self.render_points()
+
+    def load_course(self,c):
+        self.course=deepcopy(c);self.points=deepcopy(c["checkpoints"]);self.radius_evidence=None
+        self.body.set(f'{c["body"]} · {c["systemAddress"]} · planetary radius {distance_text(c["planetRadius"])}')
+        for k in self.vars:self.vars[k].set(str(c[k]))
+        self.clear_point();self.render_points();self.buttons()
+
+    def new(self):
+        if not self.allowed() or self.store is None or not self.discard_ok():return
+        try:
+            fix=current_fix(self.app,self.scope)
+            if fix is None:raise ValueError("Move to a current, verified surface fix with Scout/HUD connected, then retry.")
+            self.load_course({**identity(fix),"name":"New course","vehicle":"Ship","layout":"Point-to-point","laps":1,"notes":"","checkpoints":[]})
+            self.status.set("New course captured on current body. Add checkpoints, then save.")
+        except ERRORS as exc:self.status.set(str(exc) if isinstance(exc,ValueError) else "Surface fix unavailable.")
+
+    def open_selected(self):
+        c=self.selected_course()
+        if not c or not self.allowed() or not self.discard_ok():return
+        if c!=self.selected_course():return
+        self.load_course(c);self.status.set("Editing "+c["name"])
+
+    def delete(self):
+        c=self.selected_course();scope=self.scope
+        if not c or not self.allowed() or self.store is None:return
+        if not messagebox.askyesno("Delete course","Delete "+c["name"]+"?",parent=self.window):return
+        if not self.allowed() or self.scope!=scope or c!=self.selected_course():return
+        try:
+            self.store.delete(c["id"],c["revision"])
+            if self.course and self.course.get("id")==c["id"]:self.clear_course()
+            self.refresh();self.status.set("Course deleted")
+        except ERRORS:self.status.set("Course changed or could not be deleted. Refresh the library.")
+
+    def point_index(self):
+        sel=self.checkpoints.selection()
+        return next((i for i,p in enumerate(self.points) if sel and p["id"]==sel[0]),None)
+
+    def choose_point(self):
+        i=self.point_index()
+        if i is not None:
+            for k,v in self.point_vars.items():v.set(str(self.points[i][k]))
+        self.buttons()
+
+    def clear_point(self):
+        for k,v in {"name":"","latitude":"","longitude":"","radius":str(DEFAULT_RADIUS)}.items():self.point_vars[k].set(v)
+
+    def point(self,ident=None):
+        v=self.point_vars
+        return new_checkpoint(v["name"].get(),float(v["latitude"].get()),float(v["longitude"].get()),float(v["radius"].get()),ident)
+
+    def add_manual(self):
+        if not self.allowed() or self.course is None:return
+        try:self.append_point(self.point())
+        except ERRORS:self.status.set("Enter valid latitude, longitude, and range (1–10,000 m).")
+
+    def capture(self):
+        if not self.allowed() or self.course is None:return
+        try:
+            fix=current_fix(self.app,self.scope)
+            p=capture_checkpoint(self.course,fix,self.point_vars["name"].get(),float(self.point_vars["radius"].get()))
+            if self.course["planetRadius"] is None and fix["planetRadius"] is not None:self.radius_evidence=fix
+            self.append_point(p)
+        except ERRORS as exc:self.status.set(str(exc) if isinstance(exc,ValueError) else "Fresh matching surface fix unavailable.")
+
+    def append_point(self,p):
+        if len(self.points)>=MAX_CHECKPOINTS:raise ValueError("Checkpoint limit reached.")
+        self.points.append(p);self.clear_point();self.render_points(p["id"])
+        self.status.set("Checkpoint added. Save course to keep changes.")
+
+    def apply_point(self):
+        i=self.point_index()
+        if not self.allowed() or i is None or self.course is None:return
+        try:
+            p=self.point(self.points[i]["id"]);self.points[i]=p;self.render_points(p["id"])
+            self.status.set("Checkpoint edited. Save course to keep changes.")
+        except ERRORS:self.status.set("Enter valid checkpoint fields.")
+
+    def move(self,delta):
+        i=self.point_index()
+        if not self.allowed() or i is None or not 0<=i+delta<len(self.points):return
+        p=self.points.pop(i);self.points.insert(i+delta,p);self.render_points(p["id"])
+
+    def remove(self):
+        i=self.point_index()
+        if not self.allowed() or i is None:return
+        self.points.pop(i);self.clear_point();self.render_points()
+
+    def render_points(self,select=None):
+        self.checkpoints.delete(*self.checkpoints.get_children())
+        model=self.update_summary()
+        legs=(model or {}).get("legs")
+        for i,p in enumerate(self.points):
+            leg=distance_text(legs[i-1]) if i and legs is not None else "—"
+            self.checkpoints.insert("","end",iid=p["id"],values=(i+1,p["name"] or f"Checkpoint {i+1}",f'{p["latitude"]:.6f}',f'{p["longitude"]:.6f}',distance_text(p["radius"]),leg))
+        if select and self.checkpoints.exists(select):self.checkpoints.selection_set(select);self.checkpoints.see(select)
+        self.buttons()
+
+    def update_summary(self):
+        if not hasattr(self,"summary"):return None
+        if not self.course:self.summary.set("");return None
+        try:
+            fields=self.fields()
+            # Preview is read-only; leave temporary invalid names/duplicates
+            # editable while requiring full validation at Save.
+            r=self.course["planetRadius"] if self.radius_evidence is None else self.radius_evidence["planetRadius"]
+            model=preview({**fields,"planetRadius":r})
+            text=f'{len(self.points)}/{MAX_CHECKPOINTS} checkpoints · '+("Course defined" if model["ready"] else f'Draft — needs {model["minimum"]} checkpoints')
+            text+=" · Approx. "+distance_text(model["totalDistance"])
+            if model["overlapLegs"]:text+=" · Overlapping checkpoint ranges: "+", ".join(map(str,model["overlapLegs"]))
+            self.summary.set(text)
+            return model
+        except ERRORS:self.summary.set("Enter a valid lap count.");return None
+
+    def buttons(self):
+        if not hasattr(self,"checkpoints"):return
+        active=self.scope is not None and self.store is not None
+        editing=active and self.course is not None
+        row=self.selected_course();i=self.point_index()
+        for k,b in self.controls.items():
+            enabled=(self.scope is not None if k=="refresh" else active if k=="new" else active and row is not None if k in ("open","delete")
+                     else editing and len(self.points)<MAX_CHECKPOINTS if k in ("add","capture") else editing and i is not None and i>0 if k=="up"
+                     else editing and i is not None and i+1<len(self.points) if k=="down" else editing and i is not None if k in ("apply","remove") else editing)
+            b.configure(state="normal" if enabled else "disabled")
+        for widget,state,k in self.course_inputs:
+            widget.configure(state=state if editing and (k!="laps" or self.vars["layout"].get()=="Circuit") else "disabled")
+        for w in self.point_inputs:w.configure(state="normal" if editing else "disabled")
+
+    def save(self):
+        if not self.allowed() or self.store is None or self.course is None:return
+        try:
+            c=self.store.save(self.fields(),body_fix=self.course,ident=self.course.get("id"),revision=self.course.get("revision"),radius_evidence=self.radius_evidence)
+            self.load_course(c);self.refresh()
+            if self.library.exists(c["id"]):self.library.selection_set(c["id"])
+            self.status.set("Saved "+c["name"])
+        except ERRORS as exc:self.status.set(str(exc) if isinstance(exc,ValueError) else "Course could not be saved; existing data retained.")
+
+    def close(self):
+        if self.closed:return
+        if self.scope is not None and self.dirty() and not self.discard_ok():return
+        self.closed=True;self.window.destroy()
+
+
+def show(app):
+    prior=getattr(app,"race_course_dialog",None)
+    if prior is None or prior.closed:prior=app.race_course_dialog=RaceCourseDialog(app)
+    else:prior.window.lift()
+    return prior.window
