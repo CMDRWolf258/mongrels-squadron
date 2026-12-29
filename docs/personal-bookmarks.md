@@ -45,6 +45,38 @@ projection, not a duplicate database. Scope changes invalidate both map
 selection and outstanding requests. Private notes, raw IDs and revisions do
 not cross the Command Deck renderer boundary.
 
-Personal bookmarks are not exposed to the HUD Controller, website, other PCs
-or outbound reporting. Later integration should reuse this bounded private
-store or a separately authorized sync.
+## Paired HUD Controller
+
+The Flight Deck's Personal Bookmarks drawer works in every profile, with a
+touch-friendly searchable, paginated list (eight rows per request), favorites
+and system/body filters, and explicit create, edit and delete. It reads the
+native Scout SQLite library over the existing loopback compatibility bridge.
+Only the paired Controller can make HTTP requests through HUD. Scout requires
+a live, complete named journal observation, a current publication lease and an
+opaque commander/session/folder token. Every edit, delete and navigation
+handoff revalidates the selected row revision; no website credentials or live
+reporting enabling are required.
+
+The bridge publishes only a capability and scope token in ordinary telemetry;
+bookmark rows, notes and identifiers are demand-only. They are not persisted
+in browser storage or sent to the website. On a scope change or disconnect the
+Controller drops rows/drafts and invalidates in-flight responses. A backgrounded
+Controller discards its view and reloads after a fresh state. Use Current System
+fills the last verified current system, only while the same system is still
+observed; a save associates identity only when Scout has matching evidence.
+Unverified manual names remain manual.
+
+Use Ship Route and Use Carrier Route fill the existing destination field only.
+The Navigation profile may need to be opened for ship plotting; carrier
+handoff opens the Carrier Comms workspace. Neither starts or plots a route,
+copies to the clipboard, moves a ship or schedules a carrier jump.
+Surface Destinations opens the existing saved-coordinate chooser filtered
+by exact saved system address, system name and full body name. Only bookmarks
+with a verified system address and a body name can apply this filter.
+The pilot still selects Navigate explicitly on a matching coordinate. No
+latitude or longitude is invented from a body bookmark, and existing targets
+are not changed by browsing. Clear the filter to restore all saved destinations.
+The HUD remains the sole writer of the separate coordinate library.
+
+All bookmark changes remain local to the PC currently running Scout.
+Cross-PC sync and website sharing are not included.
