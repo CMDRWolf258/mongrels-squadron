@@ -648,7 +648,7 @@ def display_game_label(kind,value):
     return result+(" (Primary)" if primary else "") if result else value
 # MONGREL_GAME_CATALOG_END
 
-APP_VERSION = "0.18.81"
+APP_VERSION = "0.18.82"
 SCOUT_STATE_URL = "http://127.0.0.1:43857/v1/state"
 SCOUT_MATERIALS_URL = "http://127.0.0.1:43857/v1/materials"
 SCOUT_ODYSSEY_URL = "http://127.0.0.1:43857/v1/odyssey-materials"
