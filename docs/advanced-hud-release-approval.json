@@ -1,9 +1,9 @@
 {
   "schema": 1,
-  "reviewedRevision": "958354cb5bd59fdbac42a03543361f684b2e07aa",
-  "scopeSHA256": "d142cea771741a9a590ddbdc2a360ea280ce9311153501ccd3191729bd4edb8a",
-  "reviewer": "ChatGPT technical package review for CMDRWolf258; verified unsigned channel authorized 2026-12-18 and Cartographics/HUD stability release explicitly authorized 2026-12-28",
-  "reviewRecord": "docs/advanced-hud-release-review-2026-12-28-carto-surface-stability.md",
+  "reviewedRevision": "a100f56a98bb1b436a00c7ad4aa4403908a3dfa3",
+  "scopeSHA256": "9c72fedfab346eeaea674347d79dd70934e5fdd02b00db202f37bc94afda6358",
+  "reviewer": "ChatGPT technical package review for CMDRWolf258; previously authorized verified unsigned channel, coordinated qualified updates authorized 2026-12-29",
+  "reviewRecord": "docs/advanced-hud-release-review-2026-12-29-surface-navigation.md",
   "sourceCorrespondenceVerified": true,
   "noticesVerified": true,
   "replacementInstructionsVerified": true,
