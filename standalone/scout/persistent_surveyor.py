@@ -134,7 +134,9 @@ class PersistentSurveyor:
                 or len(self.pending)>=MAX_PENDING):
             self.pause("journal_coverage_unverified")
             return
-        self.pending.append((dict(event),nav["name"],nav["address"]))
+        station=getattr(reader.hud,"station",None)
+        dock=dict(station) if kind in ("SellExplorationData","MultiSellExplorationData") and isinstance(station,dict) else None
+        self.pending.append((dict(event),nav["name"],nav["address"],dock))
 
     def finish(self,reader,snapshot):
         if self.status=="resuming":
@@ -170,8 +172,10 @@ class PersistentSurveyor:
         try:
             # The HUD publishes one state after this verified journal drain.
             # Do not recompute and discard a full exploration snapshot per event.
-            for event,system,ident in self.pending:
-                self.ledger.apply(self.scope[2],event,system,ident,historic=False,defer_snapshot=True)
+            for entry in self.pending:
+                event,system,ident=entry[:3]
+                dock=entry[3] if len(entry)>3 else None
+                self.ledger.apply(self.scope[2],event,system,ident,historic=False,defer_snapshot=True,carto_dock=dock)
                 self.dirty=True
             self.pending=[]
             if shutdown:

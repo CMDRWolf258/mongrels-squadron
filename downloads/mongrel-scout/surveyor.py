@@ -1240,6 +1240,19 @@ class Surveyor:
                     total INTEGER NOT NULL, timestamp TEXT NOT NULL,
                     PRIMARY KEY(commander, digest)
                 );
+                CREATE TABLE IF NOT EXISTS carto_sale_audit (
+                    commander TEXT NOT NULL, digest TEXT NOT NULL,
+                    timestamp TEXT NOT NULL, batch_key TEXT NOT NULL,
+                    scope TEXT NOT NULL, model TEXT NOT NULL,
+                    estimate INTEGER, base INTEGER, bonus INTEGER, paid INTEGER,
+                    known_systems INTEGER NOT NULL, reported_systems INTEGER NOT NULL,
+                    prior_unattributed INTEGER NOT NULL,
+                    PRIMARY KEY(commander, digest)
+                );
+                CREATE INDEX IF NOT EXISTS ix_carto_audit_latest
+                    ON carto_sale_audit(commander,timestamp);
+                CREATE INDEX IF NOT EXISTS ix_carto_audit_batch
+                    ON carto_sale_audit(commander,batch_key);
                 CREATE TABLE IF NOT EXISTS expeditions (
                     id INTEGER PRIMARY KEY AUTOINCREMENT,
                     commander TEXT NOT NULL,
@@ -1663,9 +1676,90 @@ class Surveyor:
             self._capture_prestart_candidates(conn, commander, session, active)
         return {"applied": True}
 
+    @staticmethod
+    def _carto_amount(value: Any) -> int | None:
+        # Journal amounts must be explicit. Missing fields aren't zero credits.
+        return value if type(value) is int and 0 <= value <= 10**15 else None
+
+    def _audit_carto_sale(self, conn, commander, digest, event, address, dock):
+        """Freeze prospective diagnostic evidence before any sale reconciliation.
+
+        Never infer the set of sold systems from MultiSell.Discovered, or use
+        an earlier portfolio estimate as if it described a single page.
+        These rows do not change credits, valuation formulas or outstanding data.
+        """
+        timestamp = event.get("timestamp")
+        try:
+            sold = datetime.fromisoformat(timestamp.replace("Z", "+00:00"))
+            if sold.tzinfo is None:
+                return
+        except (AttributeError, TypeError, ValueError):
+            return
+        names = event.get("Systems") if event.get("event") == "SellExplorationData" else None
+        named = isinstance(names, list) and 0 < len(names) <= 1000
+        requested = []
+        if named:
+            requested = [_text(item.get("SystemName") if isinstance(item, Mapping) else item).casefold()
+                         if isinstance(item, (str, Mapping)) else "" for item in names]
+        scope = "named_partial" if named else "portfolio"
+        batch = "receipt:" + digest
+        if not named and isinstance(dock, Mapping):
+            market = dock.get("marketId")
+            try:
+                docked = datetime.fromisoformat(dock.get("timestamp", "").replace("Z", "+00:00"))
+                if (isinstance(market, str) and market.isascii() and market.isdigit()
+                        and 0 < int(market) < 2**64 and docked.tzinfo is not None and docked <= sold):
+                    material = json.dumps([address, market, docked.isoformat(), MODEL], separators=(",", ":"))
+                    batch = "dock:" + hashlib.sha256(material.encode()).hexdigest()
+            except (AttributeError, TypeError, ValueError, OverflowError):
+                pass
+        earlier = conn.execute(
+            "SELECT estimate,known_systems,reported_systems,prior_unattributed "
+            "FROM carto_sale_audit WHERE commander=? AND batch_key=? "
+            "ORDER BY rowid LIMIT 1", (commander, batch)).fetchone()
+        if earlier is not None:
+            estimate, known, reported, prior = tuple(earlier)
+        else:
+            prior = int(conn.execute(
+                "SELECT EXISTS(SELECT 1 FROM sales s LEFT JOIN carto_sale_audit a "
+                "ON a.commander=s.commander AND a.digest=s.digest WHERE s.commander=? "
+                "AND (a.digest IS NULL OR (a.scope!='named' AND a.batch_key!=?)))",
+                (commander, batch)).fetchone()[0])
+            # One pass over the same stored estimates used by the unsold balance,
+            # only at the first receipt in a sale group, never on HUD polling.
+            values = {}
+            portfolio = covered = 0
+            for row in conn.execute("SELECT info FROM systems WHERE commander=?", (commander,)):
+                info = json.loads(row["info"])
+                value = self._carto_amount(info.get("estimatedOutstanding"))
+                coverage = self._carto_amount(info.get("valueCoverage"))
+                if named:
+                    name = _text(info.get("name")).casefold()
+                    if name in requested:
+                        values.setdefault(name, []).append(value if coverage and value is not None else None)
+                elif coverage and value is not None:
+                    portfolio += value
+                    covered += 1
+            if named:
+                matched = [values[name][0] for name in set(requested) if name
+                           and len(values.get(name, [])) == 1 and values[name][0] is not None]
+                known, reported = len(matched), len(requested)
+                estimate = self._carto_amount(sum(matched)) if matched else None
+                if known == reported:
+                    scope = "named"
+            else:
+                known, reported = covered, 0
+                estimate = self._carto_amount(portfolio) if covered else None
+        conn.execute("INSERT INTO carto_sale_audit VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                     (commander, digest, timestamp, batch, scope, MODEL, estimate,
+                      self._carto_amount(event.get("BaseValue")),
+                      self._carto_amount(event.get("Bonus")),
+                      self._carto_amount(event.get("TotalEarnings")), known, reported, prior))
+
     def apply(self, commander: str, event: Mapping[str, Any], fallback_system: str = "",
               fallback_address: Any = None, *, historic: bool = False,
-              position: Any = None, defer_snapshot: bool = False) -> dict[str, Any] | None:
+              position: Any = None, defer_snapshot: bool = False,
+              carto_dock: Mapping[str, Any] | None = None) -> dict[str, Any] | None:
         """Apply journal truth; batch callers may request one snapshot after the drain.
 
         Deferral affects only readback, not live alerts, accounting or commits.
@@ -1764,6 +1858,15 @@ class Surveyor:
                     detail=f"{count} reported bodies" if count is not None and count>=0 else "")
             revalue_systems = set()
             if kind in {"SellExplorationData", "MultiSellExplorationData"}:
+                if not historic:
+                    # Diagnostic failures must never block the authoritative payout.
+                    conn.execute("SAVEPOINT carto_accuracy")
+                    try:
+                        self._audit_carto_sale(conn, commander, digest, event, address, carto_dock)
+                    except (ValueError, TypeError, OverflowError, sqlite3.Error, RecursionError):
+                        conn.execute("ROLLBACK TO carto_accuracy")
+                    finally:
+                        conn.execute("RELEASE carto_accuracy")
                 amount = _int(event.get("TotalEarnings"))
                 if amount is not None and amount >= 0:
                     conn.execute(

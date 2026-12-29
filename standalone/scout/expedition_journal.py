@@ -103,6 +103,44 @@ def _read_info(db, table, commander, address, body=None):
     value=json.loads(row[0]) if row else {}
     return value if isinstance(value,dict) else {}
 
+def _latest_carto_audit(db, commander):
+    """Read the newest locally observed sale group, independent of expedition.
+    Earlier databases have no prospective audit evidence.
+    """
+    if not db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='carto_sale_audit'").fetchone():
+        return None
+    row=db.execute("SELECT * FROM carto_sale_audit WHERE commander=? ORDER BY timestamp DESC,rowid DESC LIMIT 1",
+                   (commander,)).fetchone()
+    if row is None:
+        return None
+    totals=db.execute(
+        "SELECT COUNT(*) AS pages,COUNT(base) AS base_count,SUM(base) AS base,"
+        "COUNT(bonus) AS bonus_count,SUM(bonus) AS bonus,COUNT(paid) AS paid_count,SUM(paid) AS paid "
+        "FROM carto_sale_audit WHERE commander=? AND batch_key=?", (commander,row["batch_key"])).fetchone()
+    out={"time":row["timestamp"],"scope":row["scope"],"estimate":row["estimate"],
+         "pages":totals["pages"],"knownSystems":row["known_systems"],"reportedSystems":row["reported_systems"],
+         "priorUnattributed":bool(row["prior_unattributed"]),
+         "grouped":row["batch_key"].startswith("dock:")}
+    for field in ("base","bonus","paid"):
+        out[field]=totals[field] if totals[field+"_count"]==totals["pages"] else None
+    return out
+
+def _project_carto_audit(value):
+    if not isinstance(value,dict) or stamp(value.get("time")) is None:
+        return None
+    scope=value.get("scope")
+    if scope not in ("named","named_partial","portfolio"):
+        return None
+    pages,known,reported=(amount(value.get(k)) for k in ("pages","knownSystems","reportedSystems"))
+    if not pages or known is None or reported is None:
+        return None
+    if scope=="named" and (not reported or known!=reported) or scope=="named_partial" and (not reported or known>=reported) or scope=="portfolio" and reported:
+        return None
+    out={"time":text(value["time"],40),"scope":scope,"pages":pages,"knownSystems":known,"reportedSystems":reported,
+         "priorUnattributed":value.get("priorUnattributed") is not False,"grouped":value.get("grouped") is True}
+    out.update({k:amount(value.get(k)) for k in ("estimate","base","bonus","paid")})
+    return out
+
 def read_journal(root, commander, index=0, page=0, category="highlights"):
     if not isinstance(category,str) or category not in FILTERS or type(index) is not int or type(page) is not int or min(index,page)<0:
         return empty("unavailable")
@@ -118,9 +156,10 @@ def read_journal(root, commander, index=0, page=0, category="highlights"):
             db.set_progress_handler(lambda: int(monotonic()>deadline),1000)
             # A single consistent snapshot while the game continues logging.
             db.execute("BEGIN")
+            audit=_latest_carto_audit(db,commander)
             count=db.execute("SELECT COUNT(*) FROM expeditions WHERE commander=?",(commander,)).fetchone()[0]
             if not count:
-                return empty("no_expeditions")
+                return {**empty("no_expeditions"),"cartoAudit":audit}
             index=min(index,count-1)
             expedition=db.execute("SELECT id,started_at,ended_at FROM expeditions WHERE commander=? ORDER BY id DESC LIMIT 1 OFFSET ?",
                                   (commander,index)).fetchone()
@@ -158,7 +197,7 @@ def read_journal(root, commander, index=0, page=0, category="highlights"):
                              "detail":detail,"amount":row["amount"],"excluded":bool(row["excluded"])})
             return {"status":"ready","index":index,"expeditionCount":count,"startedAt":params["start"],"endedAt":params["end"],
                     "category":category,"page":page,"total":total,"detailCount":detail_count,
-                    "summary":{key:value or 0 for key,value in report.items()},"rows":rows}
+                    "summary":{key:value or 0 for key,value in report.items()},"rows":rows,"cartoAudit":audit}
     except (OSError,sqlite3.Error,ValueError,TypeError,OverflowError,RecursionError):
         return empty("unavailable")
 
@@ -169,8 +208,11 @@ def project(value):
     revision=amount(value.get("revision")) or 0
     status=value.get("status")
     if status!="ready":
-        return empty(status if status in ("idle","loading","identity_unverified","no_ledger","no_expeditions","unavailable") else "unavailable",revision)
-    out={"status":"ready","revision":revision}
+        out=empty(status if status in ("idle","loading","identity_unverified","no_ledger","no_expeditions","unavailable") else "unavailable",revision)
+        if status=="no_expeditions":
+            out["cartoAudit"]=_project_carto_audit(value.get("cartoAudit"))
+        return out
+    out={"status":"ready","revision":revision,"cartoAudit":_project_carto_audit(value.get("cartoAudit"))}
     for key in ("index","expeditionCount","page","total","detailCount"):
         number=amount(value.get(key))
         if number is None:
