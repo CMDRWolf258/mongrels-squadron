@@ -112,6 +112,7 @@ class RaceRun:
 
     def update(self,fix,now):
         if not self.active:return
+        if self.phase=="running":self.elapsed=max(0.,now-self.started)
         gap=now-self.last_seen>MAX_GAP
         if gap and self.phase=="running":
             self.abort("Position update gap — re-arm to practice again.");return
