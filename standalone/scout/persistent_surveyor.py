@@ -168,8 +168,10 @@ class PersistentSurveyor:
             self.pause("journal_coverage_unverified")
             return self.view()
         try:
+            # The HUD publishes one state after this verified journal drain.
+            # Do not recompute and discard a full exploration snapshot per event.
             for event,system,ident in self.pending:
-                self.ledger.apply(self.scope[2],event,system,ident,historic=False)
+                self.ledger.apply(self.scope[2],event,system,ident,historic=False,defer_snapshot=True)
                 self.dirty=True
             self.pending=[]
             if shutdown:
