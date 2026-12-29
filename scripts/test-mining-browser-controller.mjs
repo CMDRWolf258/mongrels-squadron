@@ -90,7 +90,7 @@ test('Signal # is an exact local filter combined with body, commodity and minimu
   const hideCenter=run('','','0','1');
   assert.doesNotMatch(hideCenter.html,/CENTER ONLY/);
   // No fetches or navigation requests are made by these filters.
-  assert.doesNotMatch(pick('function renderMiningBrowseResults','function reviewMiningSearchResult'),/await api\(/);
+  assert.doesNotMatch(pick('function renderMiningBrowseResults','var depositReviewBusy'),/await api\(/);
 });
 
 test('Signal options are numeric, scoped to chosen body and reset when unavailable',()=>{
@@ -427,4 +427,38 @@ test('Latest deposit notices distinguish real squad receipts from queue, review 
   }
   assert.match(script,/var receipt=miningDepositPublishMessage\(phase,share,autoShare\)/);
   assert.match(script,/notice.className="notice "\+\(receipt.success\?"success":"review"\)/);
+});
+
+test('Personal duplicate queue is read on demand and confirms only the selected local warning',async()=>{
+  class Node {
+    constructor(tag){this.tag=tag;this.children=[];this.textContent='';this.disabled=false;}
+    append(...children){this.children.push(...children);}
+    replaceChildren(...children){this.children=children;}
+    querySelectorAll(tag){return this.children.flatMap(n=>[...(n.tag===tag?[n]:[]),...n.querySelectorAll(tag)]);}
+    get text(){return [this.textContent,...this.children.map(n=>n.text)].join(' ');}
+  }
+  const nodes=new Map(),requests=[];let approved=false,consent=false;
+  const localEl=id=>{if(!nodes.has(id))nodes.set(id,new Node('div'));return nodes.get(id);};
+  const ctx={el:localEl,document:{createElement:tag=>new Node(tag)},setText:(n,s)=>n.textContent=s,
+    mongrelDisplayLabel:(_k,v)=>v,confirm:()=>consent,
+    api:async(path,body)=>{requests.push({path,body});if(body){approved=true;return {ok:true};}
+      return {ok:true,localCount:approved?0:1,localReturned:approved?0:1,localReviews:approved?[]:[{
+        id:22,systemName:'Other system',body:'A 1',signal:3,commodity:'Gold',rigs:4,latitude:0,longitude:0.001,
+        notes:'<img onerror=alert(1)>',nearestMatch:{distanceM:120},existing:{id:21,latitude:0,longitude:0,rigs:8}
+      }]};}};
+  vm.runInNewContext(pick('var depositReviewBusy=false;','async function reviewMiningSearchResult')+'this.load=loadDepositReviewQueue;',ctx);
+  assert.equal(requests.length,0);
+  await ctx.load();
+  const host=localEl('depositReviewRows');
+  assert.match(host.text,/Other system/);assert.match(host.text,/Existing deposit/);assert.match(host.text,/Incoming deposit/);
+  assert.match(host.text,/<img onerror=alert\(1\)>/);
+  const button=host.querySelectorAll('button')[0];
+  await button.onclick();assert.equal(requests.length,1);
+  consent=true;await button.onclick();
+  assert.equal(requests.length,3);
+  assert.equal(requests[1].path,'/api/mining-browser/review');
+  assert.equal(requests[1].body.id,'22');assert.equal(requests[1].body.decision,'confirm_distinct');
+  assert.equal(requests[2].path,'/api/mining-browser/reviews');
+  assert.match(localEl('depositReviewNotice').text,/No local duplicate warnings/);
+  assert.match(html,/href="https:\/\/ten16-archive\.pages\.dev\/mining-review\.html"/);
 });

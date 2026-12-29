@@ -588,7 +588,14 @@ body[data-rail=compact] .nav-toggle{justify-content:center}
  <div class="mining-workspace-nav" role="group" aria-label="Mining records">
   <button class="action" id="mining-history-tab" type="button" aria-controls="mining-history-workspace" aria-pressed="true">Session history</button>
   <button class="action" id="mining-comparison-tab" type="button" aria-controls="mining-comparison" aria-pressed="false">Location &amp; commodity comparison</button>
+  <button class="action" id="mining-review-tab" type="button" aria-controls="mining-deposit-review" aria-pressed="false">Deposit review</button>
  </div>
+ <article class="card hidden" id="mining-deposit-review">
+  <h2>Deposit review · all systems</h2>
+  <p class="muted">Review shared mining submissions, compare deposit coordinates, distance and rig counts, then keep the existing location, replace it, or approve both as distinct.</p>
+  <div class="operations-actions"><button class="action" id="mining-open-review" type="button">Open shared deposit review</button></div>
+  <p id="mining-review-feedback" class="muted" role="status">Your Discord Site Admin session authorizes decisions in the archive. Personal-only warnings can be reviewed in the HUD Controller's Surface Mining panel.</p>
+ </article>
  <article class="card hidden" id="mining-comparison">
   <div class="mining-toolbar"><h2>Location &amp; commodity intelligence</h2><div class="operations-actions">
    <select id="mining-compare-method" class="select" aria-label="Compare completed mining methods"><option value="all">All refinery sessions</option><option value="ship">Ship only</option><option value="surface">Surface only</option><option value="rhino">Confirmed Rhino only</option><option value="mixed">Mixed ship / surface</option></select>
@@ -1086,14 +1093,26 @@ function drawMiningComparison(h,ready){
  list(commodities,group.commodities,"tons",false);
 }
 function drawMiningPane(){
- const history=miningPane==="history";
+ const history=miningPane==="history",comparison=miningPane==="comparison",review=miningPane==="review";
  $("mining-history-tab").setAttribute("aria-pressed",String(history));
- $("mining-comparison-tab").setAttribute("aria-pressed",String(!history));
+ $("mining-comparison-tab").setAttribute("aria-pressed",String(comparison));
+ $("mining-review-tab").setAttribute("aria-pressed",String(review));
  $("mining-history-workspace").classList.toggle("hidden",!history);
- $("mining-comparison").classList.toggle("hidden",history);
+ $("mining-comparison").classList.toggle("hidden",!comparison);
+ $("mining-deposit-review").classList.toggle("hidden",!review);
+ $("mining-open-review").disabled=miningReviewBusy||!window.pywebview?.api?.request;
 }
+let miningReviewBusy=false;
 function initMining(){
- for(const pane of ["history","comparison"])$("mining-"+pane+"-tab").addEventListener("click",()=>{miningPane=pane;drawMiningPane()});
+ for(const pane of ["history","comparison","review"])$("mining-"+pane+"-tab").addEventListener("click",()=>{miningPane=pane;drawMiningPane()});
+ $("mining-open-review").addEventListener("click",async()=>{
+  if(miningReviewBusy||!window.pywebview?.api?.request)return;
+  miningReviewBusy=true;drawMiningPane();
+  try{const accepted=await window.pywebview.api.request("open_mining_review");
+      text($("mining-review-feedback"),accepted?"Opening the Discord-authenticated archive in your browser.":"Review page could not be opened. Try again.")}
+  catch{text($("mining-review-feedback"),"Local browser handoff unavailable.")}
+  finally{miningReviewBusy=false;drawMiningPane()}
+ });
  $("mining-compare-method").addEventListener("change",()=>drawMining());
  $("mining-compare-order").addEventListener("change",()=>drawMining());
  $("mining-method").addEventListener("change",()=>{miningSelected="";drawMining()});

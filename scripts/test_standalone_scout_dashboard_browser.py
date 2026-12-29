@@ -1040,6 +1040,14 @@ def verify_cockpit(page, cockpit):
     expect(page.locator("#mining-history-list .mining-history-row")).to_have_count(0)
     expect(page.locator("#mining-detail")).not_to_be_visible()
     assert "Synthetic" not in page.locator("#mining-intelligence").inner_text()
+    page.locator("#mining-review-tab").click()
+    expect(page.locator("#mining-deposit-review")).to_be_visible()
+    expect(page.locator("#mining-history-workspace")).not_to_be_visible()
+    expect(page.locator("#mining-comparison")).not_to_be_visible()
+    expect(page.locator("#mining-deposit-review")).to_contain_text("approve both as distinct")
+    page.locator("#mining-open-review").click()
+    assert page.evaluate("testRequests.at(-1)")=="open_mining_review"
+
 
 
 
