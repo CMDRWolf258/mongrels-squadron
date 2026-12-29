@@ -1120,6 +1120,7 @@ def expedition_capture(page, data, out, name, width):
         expect(page.locator("#journal-carto-learning-status")).to_contain_text("0 / 5 qualified periods")
         expect(page.locator("#journal-carto-learning-note")).to_contain_text("baseline only")
         expect(page.locator("#journal-carto-forecast")).to_contain_text("0 Cr")
+        assert not page.locator("#journal-carto-qualified-period").is_visible()
         assert page.locator("#journal-carto-audit").get_attribute("data-review")=="false"
         page.screenshot(path=str(out/f"expedition-cartographics-{name}-{width}.png"),full_page=True,animations="disabled")
         page.locator("#journal-timeline-tab").click()
@@ -1260,6 +1261,11 @@ def verify_expedition(page, data):
     render(page,checked)
     expect(page.locator("#journal-carto-forecast")).to_contain_text("8,750,000 Cr")
     expect(page.locator("#journal-carto-learning-status")).to_contain_text("5 qualified periods")
+    expect(page.locator("#journal-carto-qualified-period")).to_be_visible()
+    expect(page.locator("#journal-carto-qualified-values")).to_contain_text("2,000,000 Cr")
+    expect(page.locator("#journal-carto-qualified-values")).to_contain_text("1,500,000 Cr")
+    expect(page.locator("#journal-carto-qualified-result")).to_contain_text("500,000 Cr (33.3%)")
+    expect(page.locator("#journal-carto-scope-status")).to_contain_text("Unverified scope")
     page.evaluate("window.testRequests=[]")
     page.locator("#journal-carto-confirm").click()
     assert page.evaluate("window.testRequests")==["carto_confirm_empty"]
@@ -1272,6 +1278,8 @@ def verify_expedition(page, data):
     assert not page.locator("#journal-carto-audit").is_visible()
     assert page.locator("#journal-carto-audit-values").evaluate("e=>e.childElementCount")==0
     assert page.locator("#journal-carto-diagnostic-values").evaluate("e=>e.childElementCount")==0
+    assert not page.locator("#journal-carto-qualified-period").is_visible()
+    assert page.locator("#journal-carto-qualified-values").evaluate("e=>e.childElementCount")==0
     expect(page.locator("#journal-carto-expedition-amount")).to_have_text("—")
     expect(page.locator("#journal-carto-portfolio-amount")).to_have_text("—")
 

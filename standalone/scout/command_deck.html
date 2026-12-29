@@ -773,6 +773,12 @@ body[data-rail=compact] .nav-toggle{justify-content:center}
   <div class="journal-carto-checkpoint">
    <h4>Calibration &amp; forecast</h4>
    <p id="journal-carto-learning-status" role="status"></p>
+   <div id="journal-carto-qualified-period" class="hidden">
+    <h4>Latest qualified period</h4>
+    <p class="muted" id="journal-carto-qualified-date"></p>
+    <div class="journal-values" id="journal-carto-qualified-values"></div>
+    <p id="journal-carto-qualified-result"></p>
+   </div>
    <div class="journal-values" id="journal-carto-forecast"></div>
    <p class="muted" id="journal-carto-learning-note"></p>
    <details id="journal-carto-history-panel"><summary>Recent confirmed checkpoints</summary><div id="journal-carto-history" class="journal-rows"></div></details>
@@ -1377,6 +1383,19 @@ function drawCartoLearning(data){
  text($("journal-carto-checkpoint-status"),latest?"Last confirmed empty · "+(journalUtc(latest.at)||latest.at)+". Confirm again only after selling every remaining page.":"Sell every page at Universal Cartographics, then confirm to establish a clean starting balance.");
  text($("journal-carto-feedback"),({pending:"Recording confirmed checkpoint…",confirmed:"Empty checkpoint recorded. Discovery and payout history retained.",cancelled:"Confirmation cancelled; no changes made.",unavailable:"Checkpoint not verified; refresh and check the current docking context."})[controls?.status]||"");
  const state=learning?.state,factor=learning?.factor,samples=learning?.samples||0;
+ const qualified=history.find(h=>h.qualification==="qualified");
+ const qBasis=qualified&&Number.isSafeInteger(qualified.base)&&Number.isSafeInteger(qualified.bonus)&&
+       Number.isSafeInteger(qualified.base+qualified.bonus)?qualified.base+qualified.bonus:null;
+ const qComparable=Number.isSafeInteger(qualified?.estimate)&&qualified.estimate>0&&qBasis!==null&&qBasis>0;
+ $("journal-carto-qualified-period").classList.toggle("hidden",!qComparable);
+ text($("journal-carto-qualified-date"),qComparable?(journalUtc(qualified.at)||qualified.at)+" · complete, observed period":"");
+ journalValues($("journal-carto-qualified-values"),qComparable?[["Recorded estimate",qualified.estimate],
+   [qualified.paid===qBasis?"Actual earnings · base + discovery bonus":"Journal base + discovery bonus",qBasis],
+   ...(qualified.paid!==qBasis?[["Actual total earnings",qualified.paid]]:[])]:[],false);
+ const qGap=qComparable?qualified.estimate-qBasis:null;
+ text($("journal-carto-qualified-result"),qComparable?(qGap===0?"Estimate matches the journal base + discovery bonus.":
+   "Estimate "+(qGap>0?"above":"below")+" the journal base + discovery bonus by "+fmt(Math.abs(qGap)," Cr")+
+   " ("+(Math.abs(qGap)/qBasis*100).toFixed(1)+"%)."):"");
  const raw=controls?.rawForecast;
  const adjusted=state==="adjusted_preview"&&typeof factor==="number"&&Number.isSafeInteger(raw)&&learning.model===controls?.forecastModel?Math.round(raw*factor):null;
  text($("journal-carto-learning-status"),!learning?"No empty checkpoint yet.":state==="adjusted_preview"?"Consistent valuation bias · "+samples+" qualified periods":state==="variable"?"Variable results · formula review recommended":state==="within_tolerance"?"No consistent material bias · "+samples+" qualified periods":"Collecting evidence · "+samples+" / 5 qualified periods");
