@@ -1,4 +1,4 @@
-"""Private travel-catalogue browser. No game commands, network or raw IDs."""
+"""Travel catalogue and separately requested squad map. No game commands or raw IDs."""
 from contextlib import closing
 from copy import deepcopy
 from datetime import datetime,timezone
@@ -13,11 +13,12 @@ from route_recovery import instant
 from mining_history import owner_key
 from personal_bookmark_map import PersonalBookmarkMap,project as project_personal,PAGE_SIZE
 from personal_bookmarks import MAX_BOOKMARKS,clean
+from squad_bookmark_map import SquadBookmarkMap,project as project_squad
 
 MAX_WIRE=2048
 MAX_RESULTS=20
 SCOPE=re.compile(r"[0-9a-f]{32}\Z")
-KINDS=("search","set_home","set_hq","clear_home","clear_hq","personal_search","personal_page","personal_save")
+KINDS=("search","set_home","set_hq","clear_home","clear_hq","personal_search","personal_page","personal_save","squad_search","squad_next","squad_prev","squad_clear")
 
 def clean_text(v,limit=140):
     if not isinstance(v,str) or len(v)>limit or any(ord(c)<32 or ord(c)==127 for c in v):return None
@@ -34,7 +35,7 @@ def validate_request(value):
         query=clean_text(value.get("query"))
         if set(value)!=set(common)|{"query"} or query is None or 0<len(query)<2:raise ValueError("invalid map search")
         return {**common,"query":query}
-    if kind=="personal_search":
+    if kind in ("personal_search","squad_search"):
         if set(value)!=set(common)|{"query"}:raise ValueError("invalid personal search")
         return {**common,"query":clean(value.get("query"),140)}
     if kind=="personal_page":
@@ -68,7 +69,7 @@ class MapGate:
         return True
 
 def empty():
-    return {"status":"unavailable","scope":None,"sequence":0,"query":"","rows":[],"more":False,"bookmarks":{},"result":None,"personal":None}
+    return {"status":"unavailable","scope":None,"sequence":0,"query":"","rows":[],"more":False,"bookmarks":{},"result":None,"personal":None,"squad":None}
 
 def record(row,cutoff):
     from travel_history import safe_visit
@@ -85,12 +86,14 @@ class TravelBrowser:
         self.state=empty()
         self.retry_at=0.
         self.personal=PersonalBookmarkMap(self.history.path.parent,clock)
+        self.squad=SquadBookmarkMap(self.history.path.parent,clock)
         self.personal_query=""
         self.personal_page=0
     def invalidate(self):
         self.identity=self.key=None
         self.state=empty()
         self.personal.invalidate()
+        self.squad.invalidate()
         self.personal_query=""
         self.personal_page=0
     def _bookmarks(self,db,scope,cutoff):
@@ -164,6 +167,8 @@ class TravelBrowser:
                         self.personal_query=request["query"]
                         self.personal_page=0
                     elif kind=="personal_page":self.personal_page=request["page"]
+                    elif kind.startswith("squad_"):
+                        result=self.squad.request(self.state["scope"],commander,kind,request.get("query",""))
                     elif kind=="personal_save":
                         point=self._resolve(db,scope,request,loc)
                         result=self.personal.save_visited(commander,point) if point else "not_visited"
@@ -182,6 +187,7 @@ class TravelBrowser:
             return deepcopy(self.state)
 
     def _personal_view(self,commander,system):
+        self.state["squad"]=self.squad.snapshot(self.state["scope"])
         self.state["personal"]=self.personal.view(commander,system,self.personal_query,self.personal_page)
         if self.state["personal"].get("status")=="ready":self.personal_page=self.state["personal"]["page"]
 
@@ -201,5 +207,5 @@ def project(value,observed_at):
                 "lastVisited":row["observedAt"],"historical":True,"arrival":"Location"}
     return {"scope":scope,"sequence":seq,"query":query,"rows":[p for r in rows if (p:=point(r))],
         "more":value.get("more") is True,"bookmarks":{k:p for k,r in bookmarks.items() if (p:=point(r))},
-        "result":value.get("result") if value.get("result") in ("ok","not_visited","saved_personal","already_saved","identity_conflict","personal_unavailable") else None,
-        "personal":project_personal(value.get("personal"))}
+        "result":value.get("result") if value.get("result") in ("ok","not_visited","saved_personal","already_saved","identity_conflict","personal_unavailable","squad_busy","squad_unavailable") else None,
+        "personal":project_personal(value.get("personal")),"squad":project_squad(value.get("squad"))}

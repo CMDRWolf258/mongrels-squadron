@@ -34,6 +34,5 @@ the Scout holds a short-lived local lease scoped to its current journal and
 credential revision. Website network calls run outside the live-state lock.
 No requests are triggered by automatic HUD polling. Shared rows expire after
 two minutes, or when the commander/connection or Controller visibility changes.
-Galactic map visibility and sharing saved surface targets or race courses are
-later integrations. Actual member/officer accounts and deployed D1/Discord
+The Scout Command Deck galactic map now has an explicit Squad bookmarks refresh/search. Violet dashed markers show only the current authenticated page (12 records per page) and only those with reported coordinates within 100 LY of the selected map center. A distant result can be centered directly. Member-reported geometry never counts as a journal visit. Pages expire after two minutes or when the journal scope/website credential changes; no automatic network requests, position reporting or local writes occur. Sharing saved surface targets or race courses remains a later integration. Actual member/officer accounts and deployed D1/Discord
 remain live smoke-test requirements.

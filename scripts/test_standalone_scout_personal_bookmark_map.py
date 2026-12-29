@@ -86,3 +86,81 @@ with TemporaryDirectory() as root:
     assert corrupt.path.read_bytes()==b"not sqlite"
     assert view.view("Other",system)["total"]==1
 print("Personal map: grouped coordinates, remote paging, manual locations, safe saves, redaction, owner isolation and bounded requests passed")
+
+# Squad pages reuse the existing authenticated list endpoint. The local request
+# carries no ship geometry, token, identity, cursor or arbitrary write fields.
+from squad_bookmark_map import SquadBookmarkMap,project as squad_project,LEASE_SECONDS
+from squad_bookmarks import wire_key
+from threading import Event
+
+for request in (req("squad_search",query="Canyon"),req("squad_next"),req("squad_prev"),req("squad_clear")):
+    assert decode_request(encode_request(request))==request
+for request in (req("squad_search",query="x"*141),req("squad_search",query="x",coordinates=[1,2,3]),
+                req("squad_next",cursor="a"*64),req("squad_clear",expectedOwnerId="1"*17)):
+    try:encode_request(request)
+    except ValueError:pass
+    else:raise AssertionError("invalid squad map request accepted")
+
+class FakeCredentials:
+    rev=("protected",b"a")
+    def __init__(self,root):pass
+    def revision(self):return self.rev
+
+def record(i):
+    row={"system":f"Shared {i}","body":"","name":f"Canyon {i}","category":"Scenic",
+         "notes":"never sent to renderer","address":str(1000+i),"bodyId":None,"coordinates":[i,0,1]}
+    return {"key":wire_key(row),"revision":"c"*32,"contributor":"Another pilot",
+            "canEdit":False,"row":row}
+
+records=sorted((record(i) for i in range(14)),key=lambda r:r["key"])
+commands=[]
+started,release=Event(),Event()
+block=[False]
+def transport(root,command,guard):
+    assert guard()
+    commands.append(command)
+    if block[0]:
+        started.set()
+        assert release.wait(2)
+    found=[r for r in records if r["key"]>command["cursor"]]
+    rows=found[:12]
+    return {"ok":True,"protocol":1,"ownerId":"1"*17,"commander":"Pilot","role":"member",
+            "rows":rows,"nextCursor":rows[-1]["key"] if rows else command["cursor"],"more":len(found)>12}
+
+with TemporaryDirectory() as root:
+    t=[0.]
+    view=SquadBookmarkMap(root,lambda:t[0],transport=transport,credential_factory=FakeCredentials)
+    scope="a"*32
+    assert view.snapshot(scope)["status"]=="idle" and not commands
+    def request(kind,query=""):
+        assert view.request(scope,"Pilot",kind,query)=="ok"
+        if kind!="squad_clear":
+            view.thread.join(3)
+            assert not view.thread.is_alive()
+        return view.snapshot(scope)
+    result=request("squad_search","Canyon")
+    assert result["status"]=="ready" and len(result["rows"])==12 and result["more"]
+    assert commands[-1]=={"action":"list","expectedCommander":"Pilot","cursor":"","query":"Canyon","category":"","kind":""}
+    assert all(k not in json.dumps(squad_project(result)) for k in ("never sent","ownerId","revision","contributor","address"))
+    assert request("squad_next")["page"]==1
+    assert len(view.snapshot(scope)["rows"])==2 and not view.snapshot(scope)["more"]
+    assert request("squad_prev")["page"]==0 and commands[-1]["cursor"]==""
+    assert len(commands)==3
+    t[0]+=LEASE_SECONDS
+    assert view.snapshot(scope)["status"]=="expired" and not view.snapshot(scope)["rows"]
+    assert request("squad_search")["status"]=="ready"
+    view.credentials.rev=("protected",b"changed")
+    assert view.snapshot(scope)["status"]=="unavailable"
+    assert request("squad_search")["status"]=="ready"
+    assert view.snapshot("b"*32)["status"]=="unavailable"
+    block[0]=True
+    assert view.request(scope,"Pilot","squad_search","Canyon")=="ok"
+    assert started.wait(2) and view.snapshot(scope)["status"]=="loading"
+    assert view.request(scope,"Pilot","squad_next")=="squad_busy"
+    assert view.request(scope,"Pilot","squad_clear")=="ok"
+    release.set()
+    view.thread.join(3)
+    assert view.snapshot(scope)["status"]=="idle" and not view.snapshot(scope)["rows"]
+    # Old result cannot cross a scope/credential invalidation.
+    assert not view.thread.is_alive()
+print("Squad map: explicit requests, bounded pages, redaction, expiry, identity fences and cancellation passed")
