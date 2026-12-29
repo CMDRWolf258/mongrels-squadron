@@ -199,3 +199,118 @@ with tempfile.TemporaryDirectory() as directory:
     Surveyor(target)  # additive re-upgrade, not a replay.
     assert audit("Named") is None
 print("Cartographics accuracy: capture before reconcile, named/unknown scope, paginated dock sessions, actual credits, deduplication, restart, missing data, historic isolation, legacy upgrade and commander isolation passed")
+
+# Empty-portfolio checkpoints are user attestations, not synthetic earnings.
+# A period can contain multiple receipts / named sales, but learning must have
+# qualified continuous observation and sufficient complete-value evidence.
+with tempfile.TemporaryDirectory() as directory:
+    ledger=Surveyor(destination(directory))
+    name="Learning"
+    from datetime import datetime,timedelta,timezone
+    clock=datetime(2026,10,11,12,tzinfo=timezone.utc)
+    def ticktime():
+        global clock
+        clock+=timedelta(seconds=1)
+        return clock.strftime("%Y-%m-%dT%H:%M:%SZ")
+    ledger._utc_now=ticktime
+    capture="continuous-runtime"
+    def scan(address,body=1):
+        ledger.apply(name,fixture("FSDJump",ticktime(),StarSystem="L"+str(address),SystemAddress=address))
+        ledger.apply(name,fixture("Scan",ticktime(),SystemAddress=address,BodyID=body,
+                     BodyName="L"+str(address)+" "+str(body),PlanetClass="Earthlike body",
+                     MassEM=1.,TerraformState="",WasDiscovered=False,WasMapped=False,ScanType="Detailed"))
+    def mapping(address,body=1,efficient=True):
+        fields={"ProbesUsed":6,"EfficiencyTarget":8} if efficient else {}
+        return ledger.apply(name,fixture("SAAScanComplete",ticktime(),SystemAddress=address,
+                                         BodyID=body,**fields))
+    scan(501)
+    old=ledger.snapshot(name)["unsoldEstimate"]
+    assert old>0
+    ledger.apply(name,fixture("MultiSellExplorationData",ticktime(),BaseValue=old,Bonus=0,TotalEarnings=old))
+    # A named prior sale or anonymous old data must not poison next interval.
+    baseline=ledger.confirm_carto_empty(name,capture,"dock-start")
+    assert baseline["qualification"]=="baseline" and ledger.snapshot(name)["unsoldEstimate"]==0
+    assert ledger.snapshot(name)["confirmedSalesLifetime"]==old
+    assert ledger.confirm_carto_empty(name,capture,"dock-start")["id"]==baseline["id"]
+    assert ledger.snapshot(name)["bodies"] and "cartoEmptyBaseline" not in ledger.snapshot(name)["bodies"][0]
+    scan(501)  # re-scan old sold body: never count it again
+    assert ledger.snapshot(name)["unsoldEstimate"]==0
+    mapped=mapping(501)
+    raw=mapped["currentSystemBaseEstimate"]-old
+    assert raw>1000000 and mapped["unsoldEstimate"]==raw,(raw,mapped["unsoldEstimate"])
+    # Two pages whose sum has a consistent 25% bias. Capture actual separately.
+    actual=raw*3//4
+    dock={"marketId":"80","timestamp":ticktime()}
+    ledger.apply(name,fixture("MultiSellExplorationData",ticktime(),BaseValue=actual//2,Bonus=0,TotalEarnings=actual//2),carto_dock=dock)
+    ledger.apply(name,fixture("MultiSellExplorationData",ticktime(),BaseValue=actual-actual//2,Bonus=0,TotalEarnings=actual-actual//2+50),carto_dock=dock)
+    period=ledger.confirm_carto_empty(name,capture,"dock-1")
+    assert period["estimate"]==raw and period["base"]==actual and period["paid"]==actual+50 and period["receipts"]==2 and period["qualification"]=="qualified",period
+    assert ledger.snapshot(name)["unsoldEstimate"]==0
+    mapping(501) # remapping previously mapped data does not restore it
+    assert ledger.snapshot(name)["unsoldEstimate"]==0
+    for i in range(2,6):
+        addr=500+i
+        scan(addr); mapping(addr)
+        estimate=ledger.snapshot(name)["unsoldEstimate"]
+        assert estimate>=1000000
+        # Named sale within an otherwise confirmed whole period.
+        actual=estimate*3//4
+        ledger.apply(name,fixture("SellExplorationData",ticktime(),
+                    Systems=["L"+str(addr)],BaseValue=actual,Bonus=0,TotalEarnings=actual))
+        sample=ledger.confirm_carto_empty(name,capture,"dock-"+str(i))
+        assert sample["qualification"]=="qualified" and sample["estimate"]==estimate,sample
+    result=project(read_journal(directory,name))
+    learn=result["cartoLearning"]
+    assert learn["samples"]==5 and learn["state"]=="adjusted_preview" and .85<learn["factor"]<.9,learn
+    assert len(learn["history"])==6 and learn["model"]==module.MODEL
+    assert project(read_journal(directory,"Other")).get("cartoLearning") is None
+    # Simulated app restart / lost journal boundary never becomes a sample.
+    ledger=Surveyor(destination(directory));ledger._utc_now=ticktime
+    scan(506);mapping(506)
+    ledger.apply(name,fixture("MultiSellExplorationData",ticktime(),BaseValue=1234567,Bonus=0,TotalEarnings=1234567))
+    assert ledger.confirm_carto_empty(name,"new-runtime","dock-6")["qualification"]=="coverage_gap"
+    assert ledger.snapshot(name)["unsoldEstimate"]==0
+    # Every page needs a base, bonus and actual amount.
+    scan(507);mapping(507)
+    ledger.apply(name,fixture("MultiSellExplorationData",ticktime(),BaseValue=1234567,TotalEarnings=1234567))
+    assert ledger.confirm_carto_empty(name,"new-runtime","dock-7")["qualification"]=="incomplete_receipts"
+    # Unknown probe efficiency is not a reliable point estimate.
+    scan(508);mapping(508,efficient=False)
+    ledger.apply(name,fixture("MultiSellExplorationData",ticktime(),BaseValue=1234567,Bonus=0,TotalEarnings=1234567))
+    assert ledger.confirm_carto_empty(name,"new-runtime","dock-8")["qualification"]=="unpriced_data"
+    # Sold-all reconciliation never modifies actual receipt totals or other commanders.
+    assert project(read_journal(directory,name))["cartoLearning"]["samples"]==5
+    assert ledger.snapshot("Other")["unsoldEstimate"] is None
+print("Cartographics checkpoints: empty baseline, repeat-scan/map dedupe, incremental DSS, paginated/explicit sales, five independent calibration periods, bounded forecast, restart, incomplete/uncertain receipts and commander isolation passed")
+
+# Native-only worker confirms exact observed station and active commander.
+from types import SimpleNamespace
+from persistent_surveyor import PersistentSurveyor
+with tempfile.TemporaryDirectory() as directory:
+    ledger=Surveyor(destination(directory))
+    when=datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    ledger.apply("Docked",fixture("Location",when,StarSystem="Port system",SystemAddress=900))
+    station={"name":"Port","marketId":"99","timestamp":when}
+    reader=SimpleNamespace(directory=Path(directory),hud=SimpleNamespace(epoch="e",station=station),
+        observation=SimpleNamespace(commander="Docked",game_version="4.0.0"),navigation=SimpleNamespace(system={"name":"Port system","address":"900"}),
+        reporting_evidence=lambda *args,**kwargs:True)
+    runtime=PersistentSurveyor(Path(directory))
+    runtime.ledger=ledger;runtime.status="active";runtime.scope=runtime.context(reader);runtime.current=("Port system","900")
+    try:
+        runtime.confirm_carto_empty(reader,{},dict(station,marketId="100"))
+        raise AssertionError("changed docking context accepted")
+    except PermissionError:
+        pass
+    assert project(read_journal(directory,"Docked")).get("cartoLearning") is None
+    view=runtime.confirm_carto_empty(reader,{},station)
+    assert view["data"]["cartoForecastRaw"]==0
+    capture=runtime.carto_capture
+    runtime.observe(reader,{"event":"Died"},live_append=True)
+    assert runtime.carto_capture!=capture and "cartoForecastRaw" not in runtime.view()["data"]
+    reader.hud.station=None
+    try:
+        runtime.confirm_carto_empty(reader,{},station)
+        raise AssertionError("undocked checkpoint accepted")
+    except PermissionError:
+        pass
+print("Cartographics worker: current dock identity, native control, forecast scope and death continuity invalidation passed")

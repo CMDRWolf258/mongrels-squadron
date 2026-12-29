@@ -3123,3 +3123,35 @@ with TemporaryDirectory() as root:
         assert worker.cancelled.is_set() and w._gear_scan is None and not w.gear.rows
         assert not gear_path(root,"Wolf").exists()
 print("Leaving historical gear view cancels detached recovery without writes")
+
+# The only renderer operation is a fixed native confirmation request. The
+# actual checkpoint is queued for the verified journal worker; no DB mutation
+# occurs in the webview handler, or when native confirmation is rejected.
+from desktop import Desktop
+from types import SimpleNamespace
+from unittest.mock import patch
+scope=(5,"Pilot")
+identity=("epoch","Pilot","Diaba","42")
+dock={"name":"Test Port","marketId":"123","timestamp":"2026-10-02T12:00:00Z"}
+context=(scope,identity,dock)
+def checkpoint_app():
+    return SimpleNamespace(closed=False,command_deck_preview=object(),surveyor_action=None,
+                           reporting_action=None,root=object(),_carto_confirmation_context=lambda:context)
+app=checkpoint_app()
+with patch("command_deck_dialogs.deck_work_area",return_value=None),patch("command_deck_dialogs.prompt",return_value=False):
+    assert not Desktop.request_carto_checkpoint(app)
+    assert not hasattr(app,"carto_pending") and app.carto_notice==(scope,"cancelled")
+app=checkpoint_app()
+def move(*args):
+    app._carto_confirmation_context=lambda:None
+    return True
+with patch("command_deck_dialogs.deck_work_area",return_value=None),patch("command_deck_dialogs.prompt",side_effect=move):
+    assert not Desktop.request_carto_checkpoint(app) and not hasattr(app,"carto_pending")
+app=checkpoint_app()
+with patch("command_deck_dialogs.deck_work_area",return_value=None),patch("command_deck_dialogs.prompt",return_value=True):
+    assert Desktop.request_carto_checkpoint(app)
+    assert app.carto_pending[0]==scope and app.carto_pending[1][:3]==(identity,"carto_checkpoint",dock)
+    assert not Desktop.request_carto_checkpoint(app)
+from persistent_surveyor import ACTIONS as SURVEYOR_HTTP_ACTIONS
+assert "carto_checkpoint" not in SURVEYOR_HTTP_ACTIONS and "carto_confirm_empty" not in SURVEYOR_HTTP_ACTIONS
+print("Cartographics native confirmation: decline, changed scope, single queued worker action and no HUD HTTP exposure passed")

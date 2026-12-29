@@ -10,6 +10,8 @@ from surveyor_migration import destination,legacy_path,migrate,validate
 from contextlib import closing
 import sqlite3
 import json
+import uuid
+import hashlib
 
 MAX_PENDING=512
 MAX_VIEW=1024*1024
@@ -27,6 +29,7 @@ class PersistentSurveyor:
         self.dirty=True
         self.resume_version=None
         self.resume_identity=False
+        self.carto_capture=uuid.uuid4().hex
 
     @staticmethod
     def context(reader):
@@ -53,6 +56,7 @@ class PersistentSurveyor:
             with closing(sqlite3.connect(target.resolve().as_uri()+"?mode=ro",uri=True,timeout=2)) as db:
                 validate(db)
         self.ledger=reader.shadow_surveyor.ledger_type(target)
+        self.carto_capture=uuid.uuid4().hex
         self.scope=self.context(reader)
         self.current=(nav["name"],nav["address"])
         self.pending=[]
@@ -123,6 +127,11 @@ class PersistentSurveyor:
         if self.context(reader)!=self.scope:
             self.pause("journal_scope_changed")
             return
+        if kind=="Died":
+            # Death can destroy unsold exploration data. Never interpret that
+            # loss as evidence the valuation model overestimated.
+            self.carto_capture=uuid.uuid4().hex
+            self.dirty=True
         if kind not in self.ledger.SURVEY_EVENTS:
             return
         when=stamp(event.get("timestamp"))
@@ -209,6 +218,23 @@ class PersistentSurveyor:
         self.dirty=True
         return self.view()
 
+    def confirm_carto_empty(self,reader,snapshot,expected_dock):
+        # Separate native-only operation, NOT in HUD HTTP ACTIONS.
+        if (self.status!="active" or self.context(reader)!=self.scope or self.pending
+                or not reader.reporting_evidence(snapshot,require_recent=False)
+                or not isinstance(expected_dock,dict)):
+            raise PermissionError("Current Cartographics context unavailable")
+        nav=reader.navigation.system or {}
+        station=getattr(reader.hud,"station",None)
+        if (self.current!=(nav.get("name"),nav.get("address")) or not isinstance(station,dict)
+                or not address(station.get("marketId")) or stamp(station.get("timestamp")) is None
+                or expected_dock!={k:station.get(k) for k in ("name","marketId","timestamp")}):
+            raise PermissionError("Docking context changed")
+        dock=hashlib.sha256(json.dumps([nav["address"],station["marketId"],station["timestamp"]]).encode()).hexdigest()
+        self.ledger.confirm_carto_empty(self.scope[2],self.carto_capture,dock)
+        self.dirty=True
+        return self.view()
+
     def community_context(self,reader,snapshot):
         if (self.status!="active" or self.context(reader)!=self.scope or self.pending
                 or not reader.reporting_evidence(snapshot,require_recent=False)):
@@ -252,6 +278,14 @@ class PersistentSurveyor:
                     "cartographicsComparison","intelligence")
                 data={k:data[k] for k in keys if k in data}
                 data["system"]={k:system[k] for k in ("name","address","bodyCount","honked","fssComplete","lastObservedAt","explorationVisitStartedAt") if k in system}
+                # Live corrected forecast is available only while the ledger
+                # is continuously observed from the same empty checkpoint and
+                # there are no later sales whose scope is unresolved.
+                if data.get("unsoldEstimateStatus")=="estimated_from_confirmed_empty_checkpoint":
+                    with self.ledger.lock,self.ledger._connect() as db:
+                        checkpoint=self.ledger._carto_checkpoint(db,self.scope[2])
+                    if checkpoint is not None and checkpoint["capture_id"]==self.carto_capture and checkpoint["model"]==data.get("valueModel"):
+                        data["cartoForecastRaw"]=data.get("unsoldEstimate")
                 data["persistentLedger"]=True
                 data["historicalOnly"]=False
                 data["estimateCoverage"]="migrated_and_observed_journal"

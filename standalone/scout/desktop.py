@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import argparse
 import sys
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor,Future
 from pathlib import Path
 import tkinter as tk
 from tkinter import filedialog, ttk, messagebox
@@ -662,9 +662,80 @@ class Desktop:
             browser=self.journal_browser=JournalBrowser(self.preferences_root)
         return browser.request(action,self.deck_journal_scope())
 
+    def _carto_confirmation_context(self):
+        from navigation_observation import address
+        from inventory import stamp
+        scope=self.deck_journal_scope()
+        snap=self.last_snapshot or {}
+        hud=snap.get("hudObservation") or {}
+        station=hud.get("station")
+        runtime=snap.get("persistentSurveyor") or {}
+        system=(runtime.get("data") or {}).get("system") or {}
+        if (scope is None or snap.get("hudCompatibilityReady") is not True or runtime.get("status")!="active"
+                or not hud.get("epoch") or not address(system.get("address")) or not system.get("name")
+                or not isinstance(station,dict) or not address(station.get("marketId"))
+                or stamp(station.get("timestamp")) is None or not station.get("name")):
+            return None
+        return scope,(hud["epoch"],scope[1],system["name"],system["address"]),{k:station.get(k) for k in ("name","marketId","timestamp")}
+
+    def request_carto_checkpoint(self):
+        # The webview only asks to show an owner-controlled native prompt.
+        # It cannot choose a commander, checkpoint time, or receipt scope.
+        if (self.closed or getattr(self,"command_deck_preview",None) is None or self.surveyor_action is not None
+                or self.reporting_action is not None or getattr(self,"carto_prompt_active",False)
+                or getattr(self,"carto_attempt",None) is not None):
+            return False
+        context=self._carto_confirmation_context()
+        if context is None:
+            return False
+        from command_deck_dialogs import deck_work_area,prompt
+        scope,identity,dock=context
+        self.carto_prompt_active=True
+        try:
+            accepted=prompt(self.root,deck_work_area(),"Confirm all Cartographics data sold",
+                "Commander "+scope[1]+" · "+dock["name"]+"\n\n"
+                "Confirm ONLY if Universal Cartographics in Elite now shows no remaining exploration data to sell. "
+                "Sell every page first. This starts a new local empty-portfolio checkpoint and resets Scout's estimated unsold exploration balance. "
+                "Discovery history, expedition earnings, confirmed payouts and Vista Genomics are retained. "
+                "The first checkpoint or a journal coverage break is not used to calibrate. Do not confirm if data remains.")
+        finally:
+            self.carto_prompt_active=False
+        if not accepted:
+            self.carto_notice=(scope,"cancelled")
+            return False
+        if self.closed or self._carto_confirmation_context()!=context or self.surveyor_action is not None or self.reporting_action is not None:
+            self.carto_notice=(scope,"unavailable")
+            return False
+        response=Future()
+        self.carto_pending=(scope,(identity,"carto_checkpoint",dock,response))
+        self.carto_attempt=(scope,response)
+        self.carto_notice=(scope,"pending")
+        return True
+
     def expedition_journal_view(self):
         browser=getattr(self,"journal_browser",None)
-        return browser.view(self.deck_journal_scope()) if browser is not None else None
+        if browser is None:
+            return None
+        scope=self.deck_journal_scope()
+        attempt=getattr(self,"carto_attempt",None)
+        if attempt is not None and attempt[1].done():
+            owner,response=attempt
+            self.carto_attempt=None
+            result=response.result() if not response.cancelled() else {"ok":False}
+            self.carto_notice=(owner,"confirmed" if result.get("ok") else "unavailable")
+            if owner==scope and result.get("ok"):
+                browser.request("journal_refresh",scope)
+        value=browser.view(scope)
+        notice=getattr(self,"carto_notice",None)
+        snap=(self.last_snapshot or {}).get("persistentSurveyor") or {}
+        data=snap.get("data") or {}
+        return {**value,"cartoControls":{
+            "canConfirm":self._carto_confirmation_context() is not None and self.surveyor_action is None and self.reporting_action is None
+                          and not getattr(self,"carto_prompt_active",False) and getattr(self,"carto_attempt",None) is None,
+            "status":notice[1] if notice and notice[0]==scope else "idle",
+            "rawForecast":data.get("cartoForecastRaw") if scope is not None and snap.get("status")=="active" else None,
+            "forecastModel":data.get("valueModel") if scope is not None else None}}
+
 
     def request_mining_history(self,action):
         if self.closed or self.command_deck_preview is None or not self.deck_journal_scope():
@@ -861,7 +932,8 @@ class Desktop:
                             enabled=community.command(action,current)
                             response.set_result({"ok":True,"communityEnabled":enabled,"queued":enabled})
                         else:
-                            view=runtime.control(reader,snapshot,action,value)
+                            view=(runtime.confirm_carto_empty(reader,snapshot,value) if action=="carto_checkpoint"
+                                  else runtime.control(reader,snapshot,action,value))
                             snapshot["persistentSurveyor"]=view
                             response.set_result({"ok":True,"exploration":view["data"]})
                     except (ValueError,PermissionError):
@@ -1015,7 +1087,19 @@ class Desktop:
             reporting = getattr(self,"reporting",None)
             bridge=getattr(self,"hud_bridge",None)
             restore=bridge.mission_restore() if bridge is not None else None
-            command=bridge.take_surveyor_command() if bridge is not None else None
+            pending=getattr(self,"carto_pending",None)
+            command=None
+            if pending is not None:
+                self.carto_pending=None
+                scope,request=pending
+                # Same commander, directory generation and exact dock still
+                # required by both native owner and serialized reader worker.
+                if scope==self.deck_journal_scope():
+                    command=request
+                elif not request[3].done():
+                    request[3].set_result({"ok":False,"error":"surveyor_context_changed"})
+            if command is None:
+                command=bridge.take_surveyor_command() if bridge is not None else None
             intelligence=getattr(bridge,"intelligence",None)
             community=getattr(bridge,"community",None)
             if hasattr(self,"mining_history_page"):

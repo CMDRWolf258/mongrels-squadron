@@ -11,6 +11,7 @@ from pathlib import Path
 import json
 import sqlite3
 from time import monotonic
+from statistics import median
 
 from inventory import stamp
 from navigation_observation import label
@@ -141,6 +142,72 @@ def _project_carto_audit(value):
     out.update({k:amount(value.get(k)) for k in ("estimate","base","bonus","paid")})
     return out
 
+CARTO_QUALIFICATIONS=("baseline","coverage_gap","incomplete_receipts","unpriced_data","small_sample","no_activity","qualified")
+CARTO_HISTORY=8
+CARTO_MIN_SAMPLES=5
+
+def _carto_learning(db, commander):
+    if not db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='carto_checkpoints'").fetchone():
+        return None
+    rows=db.execute("SELECT confirmed_at,model,estimate,base,bonus,paid,receipts,unpriced,qualification "
+                    "FROM carto_checkpoints WHERE commander=? ORDER BY id DESC LIMIT ?", (commander,CARTO_HISTORY)).fetchall()
+    if not rows:
+        return None
+    model=rows[0]["model"]
+    samples=db.execute("SELECT estimate,base,bonus FROM carto_checkpoints WHERE commander=? AND model=? "
+                       "AND qualification='qualified' ORDER BY id DESC LIMIT 10",(commander,model)).fetchall()
+    ratios=[(r["base"]+r["bonus"])/r["estimate"] for r in samples if r["estimate"]>=1000000 and r["base"]+r["bonus"]>=1000000]
+    mid=median(ratios) if ratios else None
+    factor=None
+    # Stable, persistent same-direction bias only. A wide spread, inconsistent
+    # sign, or extreme regime implies a formula/scope review, not a multiplier.
+    state="collecting"
+    if len(ratios)>=CARTO_MIN_SAMPLES:
+        consistent=all(.5<=r<=2 for r in ratios) and median(abs(r-mid) for r in ratios)<=.10
+        if not consistent:
+            state="variable"
+        elif .90<=mid<=1.10:
+            state="within_tolerance"
+        elif sum(r<.90 if mid<.90 else r>1.10 for r in ratios)*5 < len(ratios)*4:
+            state="variable"
+        else:
+            state="adjusted_preview"
+            factor=round(max(.85,min(1.15,1+(mid-1)*.5)),4)
+    return {"history":[{"at":r["confirmed_at"],"estimate":r["estimate"],"base":r["base"],"bonus":r["bonus"],
+                         "paid":r["paid"],"receipts":r["receipts"],"unpriced":r["unpriced"],"qualification":r["qualification"]}
+                        for r in rows],"model":model,"samples":len(ratios),"state":state,
+            "medianRatio":round(mid,4) if mid is not None and 0<=mid<=100 else None,"factor":factor}
+
+def _project_carto_learning(value):
+    if not isinstance(value,dict) or not isinstance(value.get("history"),list):
+        return None
+    history=[]
+    for row in value["history"][:CARTO_HISTORY]:
+        if not isinstance(row,dict) or stamp(row.get("at")) is None or row.get("qualification") not in CARTO_QUALIFICATIONS:
+            continue
+        history.append({"at":text(row["at"],40),"qualification":row["qualification"],
+                        **{k:amount(row.get(k)) for k in ("estimate","base","bonus","paid","receipts","unpriced")}})
+    if not history:
+        return None
+    state=value.get("state")
+    factor=value.get("factor")
+    ratio=value.get("medianRatio")
+    samples=amount(value.get("samples"))
+    if state not in ("collecting","variable","within_tolerance","adjusted_preview") or samples is None or samples>10:
+        return None
+    factor=factor if state=="adjusted_preview" and samples>=CARTO_MIN_SAMPLES and type(factor) in (int,float) and .85<=factor<=1.15 else None
+    ratio=ratio if type(ratio) in (int,float) and 0<=ratio<=100 else None
+    return {"history":history,"model":text(value.get("model"),100),"samples":samples,"state":state,
+            "medianRatio":ratio,"factor":factor}
+
+def _project_carto_controls(value):
+    if not isinstance(value,dict):
+        return None
+    status=value.get("status")
+    return {"canConfirm":value.get("canConfirm") is True,
+            "status":status if status in ("idle","pending","confirmed","cancelled","unavailable") else "idle",
+            "rawForecast":amount(value.get("rawForecast")),"forecastModel":text(value.get("forecastModel"),100)}
+
 def read_journal(root, commander, index=0, page=0, category="highlights"):
     if not isinstance(category,str) or category not in FILTERS or type(index) is not int or type(page) is not int or min(index,page)<0:
         return empty("unavailable")
@@ -157,9 +224,10 @@ def read_journal(root, commander, index=0, page=0, category="highlights"):
             # A single consistent snapshot while the game continues logging.
             db.execute("BEGIN")
             audit=_latest_carto_audit(db,commander)
+            learning=_carto_learning(db,commander)
             count=db.execute("SELECT COUNT(*) FROM expeditions WHERE commander=?",(commander,)).fetchone()[0]
             if not count:
-                return {**empty("no_expeditions"),"cartoAudit":audit}
+                return {**empty("no_expeditions"),"cartoAudit":audit,"cartoLearning":learning}
             index=min(index,count-1)
             expedition=db.execute("SELECT id,started_at,ended_at FROM expeditions WHERE commander=? ORDER BY id DESC LIMIT 1 OFFSET ?",
                                   (commander,index)).fetchone()
@@ -197,7 +265,7 @@ def read_journal(root, commander, index=0, page=0, category="highlights"):
                              "detail":detail,"amount":row["amount"],"excluded":bool(row["excluded"])})
             return {"status":"ready","index":index,"expeditionCount":count,"startedAt":params["start"],"endedAt":params["end"],
                     "category":category,"page":page,"total":total,"detailCount":detail_count,
-                    "summary":{key:value or 0 for key,value in report.items()},"rows":rows,"cartoAudit":audit}
+                    "summary":{key:value or 0 for key,value in report.items()},"rows":rows,"cartoAudit":audit,"cartoLearning":learning}
     except (OSError,sqlite3.Error,ValueError,TypeError,OverflowError,RecursionError):
         return empty("unavailable")
 
@@ -211,8 +279,12 @@ def project(value):
         out=empty(status if status in ("idle","loading","identity_unverified","no_ledger","no_expeditions","unavailable") else "unavailable",revision)
         if status=="no_expeditions":
             out["cartoAudit"]=_project_carto_audit(value.get("cartoAudit"))
+            out["cartoLearning"]=_project_carto_learning(value.get("cartoLearning"))
+            out["cartoControls"]=_project_carto_controls(value.get("cartoControls"))
         return out
-    out={"status":"ready","revision":revision,"cartoAudit":_project_carto_audit(value.get("cartoAudit"))}
+    out={"status":"ready","revision":revision,"cartoAudit":_project_carto_audit(value.get("cartoAudit")),
+         "cartoLearning":_project_carto_learning(value.get("cartoLearning")),
+         "cartoControls":_project_carto_controls(value.get("cartoControls"))}
     for key in ("index","expeditionCount","page","total","detailCount"):
         number=amount(value.get(key))
         if number is None:

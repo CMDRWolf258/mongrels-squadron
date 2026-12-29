@@ -36,6 +36,7 @@ ACTIONS={
     "update_install":None,
     "diagnostics":None,
     "journal_dialog":None,
+    "carto_confirm_empty":None,
     "hud_control":None,
     "hud_application":None,
     "legacy_window":None,
@@ -93,6 +94,8 @@ def dispatch(app,action):
         return app.request_mining_history(action)
     if action in JOURNAL_ACTIONS:
         return app.request_expedition_journal(action)
+    if action=="carto_confirm_empty":
+        return app.request_carto_checkpoint()
     if action in ("surveyor_enable","surveyor_pause"):
         return app.request_deck_surveyor(action=="surveyor_enable")
     if action in ("reporting_start","reporting_start_share","reporting_stop","scout_link_on","scout_link_off","raven_start","raven_stop"):

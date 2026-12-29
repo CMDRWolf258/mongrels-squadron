@@ -1196,6 +1196,22 @@ def verify_expedition(page, data):
     expect(page.locator("#journal-carto-audit-date")).to_contain_text("3 receipts")
     assert page.locator("#journal-carto-audit").get_attribute("data-review")=="false"
     assert not page.locator("#journal-content").is_visible()
+    learning={"model":"example-model","samples":5,"state":"adjusted_preview","medianRatio":.75,"factor":.875,
+              "history":[{"at":"2026-10-02T12:10:00Z","qualification":"qualified","estimate":2000000,
+                          "base":1500000,"bonus":0,"paid":1500000,"receipts":3,"unpriced":0}]}
+    checked["expeditionJournal"]=project_expedition({**checked["expeditionJournal"],"cartoLearning":learning,
+        "cartoControls":{"canConfirm":True,"status":"idle","rawForecast":10000000,"forecastModel":"example-model"}})
+    render(page,checked)
+    expect(page.locator("#journal-carto-forecast")).to_contain_text("8,750,000 Cr")
+    expect(page.locator("#journal-carto-learning-status")).to_contain_text("5 qualified periods")
+    page.evaluate("window.testRequests=[]")
+    page.locator("#journal-carto-confirm").click()
+    assert page.evaluate("window.testRequests")==["carto_confirm_empty"]
+    checked["expeditionJournal"]["cartoControls"].update(canConfirm=False,status="pending",forecastModel="different-model")
+    render(page,checked)
+    expect(page.locator("#journal-carto-feedback")).to_contain_text("Recording confirmed")
+    assert page.locator("#journal-carto-confirm").is_disabled()
+    assert page.locator("#journal-carto-forecast").evaluate("e=>e.childElementCount")==0
     render(page,other)
     assert not page.locator("#journal-carto-audit").is_visible()
     assert page.locator("#journal-carto-audit-values").evaluate("e=>e.childElementCount")==0
