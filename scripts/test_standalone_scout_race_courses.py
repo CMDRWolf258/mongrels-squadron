@@ -222,6 +222,8 @@ if "--ui" in sys.argv:
             dialog.new();assert dialog.course["body"]=="Test 1 A"
             dialog.vars["name"].set("Race course")
             dialog.capture();assert len(dialog.points)==1
+            assert dialog.points[0]["name"]=="Start" and dialog.points[0]["radius"]==500
+            dialog.capture();assert len(dialog.points)==1 and "same position" in dialog.status.get()
             # A long stationary pause prompts, not forces movement. Re-read
             # after confirmation; cancels and changed positions add nothing.
             parked={**fix,"commander":"Pilot","altitude":36,"altitudeDatum":"terrain",
@@ -239,7 +241,8 @@ if "--ui" in sys.argv:
             with patch("race_course_ui.messagebox.askyesno",return_value=True):
                 dialog.capture()
             assert len(dialog.points)==2 and dialog.points[-1]["altitude"]==36
-            dialog.points.pop();dialog.render_points()
+            assert dialog.points[-1]["name"]=="Checkpoint 2" and dialog.points[-1]["radius"]==500
+            dialog.points.pop();dialog.render_points(dialog.points[0]["id"])
             app.hud_bridge=SimpleNamespace(read_state=lambda:(live,0))
             # A transient unverified journal must hide, not discard, the
             # private in-memory edit. Preserve un-applied point text too.
@@ -263,6 +266,14 @@ if "--ui" in sys.argv:
             dialog.add_manual();assert len(dialog.points)==2
             dialog.move(-1);assert dialog.points[0]["name"]=="Finish"
             dialog.save();assert len(dialog.courses)==1 and not dialog.dirty()
+            assert str(dialog.controls["arm"].cget("state"))=="disabled" # missing heights
+            dialog.render_points(dialog.points[0]["id"])
+            dialog.point_vars["name"].set("Unapplied edit")
+            assert dialog.dirty()
+            with patch("race_course_ui.messagebox.askyesno",return_value=False):
+                dialog.save()
+            assert dialog.points[0]["name"]=="Finish"
+            dialog.load_course(dialog.course)
             # Wrong body does not capture a new checkpoint.
             live["surfaceMining"]["bodyName"]="Test 2"
             dialog.capture();assert len(dialog.points)==2
@@ -277,6 +288,11 @@ if "--ui" in sys.argv:
             at=monotonic()
             sample={**fix,"commander":"Pilot","latitude":0.,"longitude":degrees(-100),"vehicle":"Ship","eligible":True,
                     "altitude":100,"altitudeDatum":"radius","scopeToken":"race","sourceTime":1000.,"sampleTime":at}
+            approach={**sample,"scopeToken":(0,"scope"),"reportedAgeSeconds":20}
+            # A parked pilot can arm before the next timing-eligible report.
+            app.hud_bridge=SimpleNamespace(race_observation=lambda:None,race_capture_observation=lambda:dict(approach),read_state=lambda:(live,0))
+            dialog.arm();assert dialog.run.active and dialog.run.last is None
+            dialog.abort()
             app.hud_bridge=SimpleNamespace(race_observation=lambda:dict(sample),read_state=lambda:(live,0))
             dialog.arm();assert dialog.run.active and str(dialog.controls["save"].cget("state"))=="disabled"
             assert "waiting for a new observable fix" in dialog.quality.get()

@@ -75,28 +75,49 @@ def intersection(gate,a,b,planet_radius,vehicle):
 def sample_key(p):
     return (p["sourceTime"],p["latitude"],p["longitude"],p.get("altitude"),p.get("altitudeDatum"))
 
+def prepare_course(course):
+    """Validate practice readiness independently of live telemetry."""
+    model=deepcopy(course)
+    model.update(normalize({k:course[k] for k in FIELDS}))
+    radius=identity(model)["planetRadius"]
+    if not preview(model)["ready"]:
+        minimum=preview(model)["minimum"]
+        raise ValueError(f"Add at least {minimum} checkpoints before practice.")
+    if radius is None:
+        raise ValueError("Capture a checkpoint with the planet radius before practice.")
+    if model["vehicle"]=="Ship":
+        for p in model["checkpoints"]:
+            if "altitudeDatum" not in p:raise ValueError("Set an altitude reference and height for every ship gate.")
+            if p["altitudeDatum"]=="radius" and radius+p["altitude"]<=0:
+                raise ValueError("A fixed-height gate must be above the planet center.")
+    return model,radius,gates(model)
+
+
 class RaceRun:
     """One explicitly armed, frozen course revision. Approximate local timing."""
-    def __init__(self,course,fix):
+    def __init__(self,course,fix,*,approach=None):
         self.run_id=uuid4().hex
-        self.course=deepcopy(course)
-        normalized=normalize({k:course[k] for k in FIELDS})
-        self.course.update(normalized)
-        self.radius=identity(course)["planetRadius"]
-        if not preview(self.course)["ready"] or self.radius is None:
-            raise ValueError("A defined course with a verified planet radius is required.")
-        if self.course["vehicle"]=="Ship":
-            for p in self.course["checkpoints"]:
-                if "altitudeDatum" not in p:raise ValueError("Set an altitude reference and height for every ship gate.")
-                if p["altitudeDatum"]=="radius" and self.radius+p["altitude"]<=0:
-                    raise ValueError("A fixed-height gate must be above the planet center.")
-        self.gates=gates(self.course)
+        self.course,self.radius,self.gates=prepare_course(course)
         self.phase="armed";self.reason="Cross the start in the forward direction."
         self.next_index=0;self.lap=1;self.started=None;self.lap_start=None
         self.laps=[];self.elapsed=None;self.last_split=None
-        if not self.matches(fix):raise ValueError("Arm with a fresh matching body, radius and race vehicle.")
-        self.token=fix["scopeToken"];self.last=deepcopy(fix)
-        self.last_seen=fix["sampleTime"]
+        self.pending_scope=None
+        if self.matches(fix):
+            self.token=fix["scopeToken"];self.last=deepcopy(fix)
+            self.last_seen=fix["sampleTime"]
+        else:
+            # A same-body, eligible authoring report can queue arming while
+            # the stationary game is not producing five-second live samples.
+            # It is NEVER a crossing sample. No timing or HUD target can start
+            # before a new strictly qualified observation proves the scope.
+            if fix is not None or not self.matches(approach):
+                raise ValueError("Arm in the matching race vehicle on this course body, out of glide and not landed.")
+            token=approach.get("scopeToken")
+            if not isinstance(token,tuple) or len(token)!=2:
+                raise ValueError("Waiting for verified race position.")
+            self.pending_scope=token
+            self.token=self.last=self.last_seen=None
+            self.reason="Armed — waiting for a fresh approach position. Timing has not started."
         # Bounded, run-local diagnostics. No coordinates, raw samples, or
         # series are retained here, and these counters never qualify a gate.
         self._segments=0;self._gap_sum=0.;self._max_gap=0.
@@ -137,6 +158,17 @@ class RaceRun:
 
     def update(self,fix,now):
         if not self.active:return
+        if self.pending_scope is not None:
+            if fix is None:return
+            token=fix.get("scopeToken")
+            if (not self.matches(fix) or not isinstance(token,tuple) or len(token)!=3
+                    or (token[0],token[2])!=self.pending_scope):
+                self.abort("Body, vehicle or journal session changed — re-arm.");return
+            self.pending_scope=None
+            self.token=token;self.last=deepcopy(fix)
+            self.last_seen=fix["sampleTime"];self._last_motion_seen=self.last_seen
+            self.reason="Fresh approach acquired. Cross the start forward."
+            return
         if self.phase=="running":self.elapsed=max(0.,now-self.started)
         gap=now-self.last_seen>MAX_GAP
         if gap and self.phase=="running":
@@ -151,7 +183,10 @@ class RaceRun:
         if sample_key(fix)==sample_key(self.last):
             if gap:self.reason="Waiting for a fresh approach position before the start."
             return
-        if gap:
+        source_dt=fix["sourceTime"]-self.last["sourceTime"]
+        if source_dt<0:
+            self.abort("Position discontinuity — re-arm.");return
+        if gap or (self.phase=="armed" and source_dt>MAX_GAP):
             # An armed but not yet started pilot may wait indefinitely.
             # Never time a start over an unobserved approach.
             self.last=deepcopy(fix);self.last_seen=fix["sampleTime"]
@@ -159,7 +194,6 @@ class RaceRun:
             self.reason="Fresh approach acquired. Cross the start forward."
             return
         dt=fix["sampleTime"]-self.last["sampleTime"]
-        source_dt=fix["sourceTime"]-self.last["sourceTime"]
         if not 0<dt<=MAX_GAP or not 0<=source_dt<=MAX_GAP:
             self.abort("Position discontinuity — re-arm.");return
         a,b=self.last,fix

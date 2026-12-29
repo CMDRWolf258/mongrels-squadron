@@ -177,6 +177,30 @@ assert project(target_for(r),None,"scope",1002)["state"]=="finished"
 r=RaceRun(srv,fix(-30,vehicle="SRV",datum=None,heading=90))
 g=project(target_for(r),fix(-30,vehicle="SRV",datum=None,heading=90),"scope",1000)
 assert g["datum"]=="horizontal" and g["state"]=="live" and "heightError" not in g
+# Pending arm uses an authoring scope as a fence, not a timing sample.
+parked=fix(-300,scopeToken=(3,"body"))
+r=RaceRun(c,None,approach=parked)
+assert r.active and r.last is None and r.started is None and target_for(r) is None
+r.update(None,100);assert r.active and r.elapsed is None
+r.update(fix(10,t=101,scopeToken=(3,7,"body")),101)
+assert r.active and r.phase=="armed" and r.started is None and r.telemetry_quality()["crossings"]==0
+r.update(fix(-200,t=102,scopeToken=(3,7,"body")),102)
+r.update(fix(200,t=103,scopeToken=(3,7,"body")),103)
+assert r.phase=="running"
+r=RaceRun(c,None,approach=parked)
+r.update(fix(-300,t=1,scopeToken=(4,7,"body")),1);assert r.phase=="aborted"
+reject(lambda:RaceRun(c,None,approach={**parked,"eligible":False}))
+reject(lambda:RaceRun(c,None,approach={**parked,"vehicle":"SRV"}))
+# A long source gap before the start must reacquire, not interpolate or abort.
+r=RaceRun(c,fix(-300,t=0,sourceTime=1000))
+r.update(fix(200,t=1,sourceTime=1008),1)
+assert r.phase=="armed" and r.started is None and r.telemetry_quality()["reacquisitions"]==1
+r.update(fix(-200,t=2,sourceTime=1009),2)
+r.update(fix(200,t=3,sourceTime=1010),3)
+assert r.phase=="running"
+r.update(fix(600,t=4,sourceTime=1018),4)
+assert r.phase=="aborted"
+
 print("Race runtime: altitude, direction, swept segments, laps, discontinuities, poles, antimeridian, migration and private PB passed.")
 
 if "--bridge" in sys.argv:
@@ -258,3 +282,67 @@ if "--bridge" in sys.argv:
         # Neither stale publication nor direct mode transition permits progression.
         clock+=6;write();assert bridge.race_observation() is None
     print("Race bridge: real Status.json altitude datum, no held fields, vehicle/clock/body fences and private projection passed.")
+
+
+    # End-to-end exercise: separate simulated journal liveness from an old
+    # stationary Status timestamp. Create two gates, reopen the saved course,
+    # queue arm, acquire a fresh approach, cross both gates and preserve PB.
+    # Verify the actual HUD receiver accepts guidance and clears on abort.
+    from unittest.mock import patch
+    sys.path.insert(0,str(ROOT/"experiments/overlay-renderer"))
+    from race_guidance_frame import sanitize_race_guidance
+    with TemporaryDirectory() as temp:
+        directory=Path(temp)
+        wall=datetime.now(timezone.utc);clock=100.
+        bridge=HudBridge(port=0,clock=lambda:clock)
+        bridge.state={"commander":"Pilot","sessionId":bridge.session,"system":{"name":"Canyon","address":"42"},"status":None}
+        bridge.surface_scope=(directory,bridge.session,"Pilot","epoch","42","canyon 1",1,wall-timedelta(minutes=5))
+        bridge.published=clock
+        raw={"event":"Status","Flags":18939912,"Flags2":0,"BodyName":"Canyon 1","Latitude":0.,
+             "Altitude":36,"PlanetRadius":R,"Heading":90}
+        def write_at(x,age=0):
+            payload={**raw,"Longitude":deg(x),"timestamp":(wall-timedelta(seconds=age)).isoformat()}
+            (directory/"Status.json").write_text(json.dumps(payload),encoding="utf-8")
+        def advance(x,seconds,age=0):
+            global wall,clock
+            wall+=timedelta(seconds=seconds);clock+=seconds;bridge.published=clock;write_at(x,age)
+        with patch("hud_bridge.datetime") as dt:
+            dt.now.side_effect=lambda *_:wall
+            write_at(0,20)
+            start=bridge.race_capture_observation()
+            assert start["reportedAgeSeconds"]==20 and start["altitude"]==36
+            advance(1500,8,age=6)
+            end=bridge.race_capture_observation()
+            fields={"name":"Stationary acceptance course","vehicle":"Ship","layout":"Point-to-point","laps":1,"notes":"",
+                    "checkpoints":[capture_checkpoint(start,start,"Start",500),capture_checkpoint(start,end,"Finish",500)]}
+            store=RaceCourseStore(directory,"Pilot")
+            saved=store.save(fields,body_fix=start)
+            reopened=store.list()[0];assert reopened==saved
+            advance(-450,10,age=8)
+            assert bridge.race_observation() is None
+            run=RaceRun(reopened,None,approach=bridge.race_capture_observation())
+            assert run.active and target_for(run) is None
+            advance(-450,1)
+            fresh=bridge.race_observation();run.update(fresh,clock)
+            assert run.phase=="armed" and run.started is None
+            assert bridge.publish_race_guidance(target_for(run))
+            public,_=bridge.read_state()
+            frame={"connected":True,"currentSystem":"Canyon"}
+            hud=sanitize_race_guidance(public["raceGuidance"],frame,now=wall.timestamp())
+            assert hud["state"]=="live" and hud["index"]==1 and hud["heightError"]==0
+            advance(300,2);run.update(bridge.race_observation(),clock)
+            assert run.phase=="running" and run.next_index==1
+            assert bridge.publish_race_guidance(target_for(run))
+            public,_=bridge.read_state()
+            hud=sanitize_race_guidance(public["raceGuidance"],frame,now=wall.timestamp())
+            assert hud["index"]==2 and hud["state"]=="live"
+            advance(1800,3);run.update(bridge.race_observation(),clock)
+            assert run.phase=="finished" and run.elapsed>0
+            assert store.record_best(saved["id"],saved["revision"],run.elapsed)==run.elapsed
+            assert RaceCourseStore(directory,"Pilot").best(saved["id"],saved["revision"])==run.elapsed
+            assert bridge.publish_race_guidance(target_for(run))
+            public,_=bridge.read_state()
+            assert sanitize_race_guidance(public["raceGuidance"],frame,now=wall.timestamp())["state"]=="finished"
+            bridge.publish_race_guidance(None)
+            public,_=bridge.read_state();assert "raceGuidance" not in public
+    print("Race acceptance: stationary authoring to persisted PB, delayed arm, two crossings, HUD handoff and clear passed.")
