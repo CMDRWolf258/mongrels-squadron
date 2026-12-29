@@ -1490,7 +1490,7 @@ function drawFeed(){
   if(selectedFeed==="Mission Control"){
    const card=node("article","card order-brief"),header=node("div","feed-header"),priority=String(row.priority||"").toLowerCase();
    header.append(node("strong","",row.system||"Squad-wide"),node("span","order-priority "+(["critical","urgent"].includes(priority)?"critical":["high","priority"].includes(priority)?"high":""),squadronFeedValue(selectedFeed,"priority",row.priority)));
-   card.append(header,node("strong","order-task",row.task||"Operational task"));
+   card.append(header,node("strong","order-task",row.task||row.title||"Operational task"));
    if(row.faction)card.append(node("span","muted",row.faction));
    if(typeof row.target==="number"){
     const verified=typeof row.current==="number",progress=verified?squadronFeedValue(selectedFeed,"current",row.current)+" / "+squadronFeedValue(selectedFeed,"target",row.target):"Target "+squadronFeedValue(selectedFeed,"target",row.target);
