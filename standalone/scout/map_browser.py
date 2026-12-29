@@ -11,11 +11,13 @@ from time import monotonic
 from navigation_observation import address,coordinates,label
 from route_recovery import instant
 from mining_history import owner_key
+from personal_bookmark_map import PersonalBookmarkMap,project as project_personal,PAGE_SIZE
+from personal_bookmarks import MAX_BOOKMARKS,clean
 
 MAX_WIRE=2048
 MAX_RESULTS=20
 SCOPE=re.compile(r"[0-9a-f]{32}\Z")
-KINDS=("search","set_home","set_hq","clear_home","clear_hq")
+KINDS=("search","set_home","set_hq","clear_home","clear_hq","personal_search","personal_page","personal_save")
 
 def clean_text(v,limit=140):
     if not isinstance(v,str) or len(v)>limit or any(ord(c)<32 or ord(c)==127 for c in v):return None
@@ -32,7 +34,14 @@ def validate_request(value):
         query=clean_text(value.get("query"))
         if set(value)!=set(common)|{"query"} or query is None or 0<len(query)<2:raise ValueError("invalid map search")
         return {**common,"query":query}
-    if kind.startswith("set_"):
+    if kind=="personal_search":
+        if set(value)!=set(common)|{"query"}:raise ValueError("invalid personal search")
+        return {**common,"query":clean(value.get("query"),140)}
+    if kind=="personal_page":
+        page=value.get("page")
+        if set(value)!=set(common)|{"page"} or type(page) is not int or not 0<=page<=MAX_BOOKMARKS//PAGE_SIZE:raise ValueError("invalid personal page")
+        return {**common,"page":page}
+    if kind.startswith("set_") or kind=="personal_save":
         name=clean_text(value.get("name"));pos=coordinates(value.get("coordinates"))
         if set(value)!=set(common)|{"name","coordinates"} or not name or pos is None:raise ValueError("invalid map bookmark")
         return {**common,"name":name,"coordinates":pos}
@@ -59,7 +68,7 @@ class MapGate:
         return True
 
 def empty():
-    return {"status":"unavailable","scope":None,"sequence":0,"query":"","rows":[],"more":False,"bookmarks":{},"result":None}
+    return {"status":"unavailable","scope":None,"sequence":0,"query":"","rows":[],"more":False,"bookmarks":{},"result":None,"personal":None}
 
 def record(row,cutoff):
     from travel_history import safe_visit
@@ -75,9 +84,15 @@ class TravelBrowser:
         self.key=None
         self.state=empty()
         self.retry_at=0.
+        self.personal=PersonalBookmarkMap(self.history.path.parent,clock)
+        self.personal_query=""
+        self.personal_page=0
     def invalidate(self):
         self.identity=self.key=None
         self.state=empty()
+        self.personal.invalidate()
+        self.personal_query=""
+        self.personal_page=0
     def _bookmarks(self,db,scope,cutoff):
         rows=db.execute("""SELECT b.kind,b.address,
             COALESCE(v.name,b.name),COALESCE(v.x,b.x),COALESCE(v.y,b.y),COALESCE(v.z,b.z),
@@ -97,15 +112,19 @@ class TravelBrowser:
             (*scope,cutoff.timestamp(),q,q,q,MAX_RESULTS+1)).fetchall()
         return [p for r in rows[:MAX_RESULTS] if (p:=record(r,cutoff))],len(rows)>MAX_RESULTS
 
-    def _set(self,db,scope,request,cutoff):
+    def _resolve(self,db,scope,request,cutoff):
         # Names and coordinates are supplied by the read-only map. Resolve to
         # exactly one already-observed catalogue identity, never arbitrary IDs.
         pos=request["coordinates"];name=request["name"]
         rows=db.execute("""SELECT address,name,x,y,z,star_class,observed_at FROM visits
              WHERE owner=? AND folder=? AND x=? AND y=? AND z=? AND seen<=? AND name=? COLLATE NOCASE LIMIT 2""",
              (*scope,*pos,cutoff.timestamp(),name)).fetchall()
-        if len(rows)!=1 or record(rows[0],cutoff) is None or rows[0][1].casefold()!=name.casefold():return False
-        point=record(rows[0],cutoff)
+        if len(rows)!=1 or record(rows[0],cutoff) is None or rows[0][1].casefold()!=name.casefold():return None
+        return record(rows[0],cutoff)
+
+    def _set(self,db,scope,request,cutoff):
+        point=self._resolve(db,scope,request,cutoff)
+        if point is None:return False
         db.execute("""INSERT INTO map_bookmarks VALUES(?,?,?,?,?,?,?,?,?,?,?)
              ON CONFLICT(owner,folder,kind) DO UPDATE SET address=excluded.address,name=excluded.name,
              x=excluded.x,y=excluded.y,z=excluded.z,star_class=excluded.star_class,observed_at=excluded.observed_at,updated=excluded.updated""",
@@ -129,27 +148,42 @@ class TravelBrowser:
         if request is not None:
             try:request=validate_request(request)
             except (ValueError,TypeError):request=None
-            if request is not None and request["scope"]!=self.state["scope"]:request=None
+            if request is not None and (request["scope"]!=self.state["scope"] or request["sequence"]<=self.state["sequence"]):request=None
         key=self.history.cached_key
-        if key==self.key and request is None:return deepcopy(self.state)
+        if key==self.key and request is None:
+            self._personal_view(commander,system)
+            return deepcopy(self.state)
         try:
             with closing(self.history._open()) as db,db:
                 self.history._schema(db)
                 if request:
                     kind=request["kind"]
-                    ok=True
+                    result="ok"
                     if kind=="search":self.state["query"]=request["query"]
-                    elif kind.startswith("set_"):ok=self._set(db,scope,request,loc)
+                    elif kind=="personal_search":
+                        self.personal_query=request["query"]
+                        self.personal_page=0
+                    elif kind=="personal_page":self.personal_page=request["page"]
+                    elif kind=="personal_save":
+                        point=self._resolve(db,scope,request,loc)
+                        result=self.personal.save_visited(commander,point) if point else "not_visited"
+                    elif kind.startswith("set_"):
+                        if not self._set(db,scope,request,loc):result="not_visited"
                     else:db.execute("DELETE FROM map_bookmarks WHERE owner=? AND folder=? AND kind=?",(*scope,kind[6:]))
                     self.state["sequence"]=request["sequence"]
-                    self.state["result"]="ok" if ok else "not_visited"
+                    self.state["result"]=result
                 self.state["bookmarks"]=self._bookmarks(db,scope,loc)
                 self.state["rows"],self.state["more"]=self._search(db,scope,self.state["query"],loc)
             self.key=key
+            self._personal_view(commander,system)
             return deepcopy(self.state)
         except (sqlite3.Error,OSError,ValueError,TypeError,OverflowError):
             self.invalidate();self.retry_at=self.clock()+30.
             return deepcopy(self.state)
+
+    def _personal_view(self,commander,system):
+        self.state["personal"]=self.personal.view(commander,system,self.personal_query,self.personal_page)
+        if self.state["personal"].get("status")=="ready":self.personal_page=self.state["personal"]["page"]
 
 def project(value,observed_at):
     """Only compact marker geometry, visit dates and an opaque session token."""
@@ -167,4 +201,5 @@ def project(value,observed_at):
                 "lastVisited":row["observedAt"],"historical":True,"arrival":"Location"}
     return {"scope":scope,"sequence":seq,"query":query,"rows":[p for r in rows if (p:=point(r))],
         "more":value.get("more") is True,"bookmarks":{k:p for k,r in bookmarks.items() if (p:=point(r))},
-        "result":value.get("result") if value.get("result") in ("ok","not_visited") else None}
+        "result":value.get("result") if value.get("result") in ("ok","not_visited","saved_personal","already_saved","identity_conflict","personal_unavailable") else None,
+        "personal":project_personal(value.get("personal"))}

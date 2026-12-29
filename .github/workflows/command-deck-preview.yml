@@ -67,6 +67,8 @@ jobs:
         run: |
           python -m pip install playwright==1.56.0
           python -m playwright install chromium
+      - name: Verify personal bookmark map and owner isolation in Chromium
+        run: python scripts/test_personal_bookmark_map_browser.py
       - name: Compare Dashboard and verify instrument/readiness behavior
         shell: pwsh
         env:
