@@ -47,7 +47,7 @@ with TemporaryDirectory() as temp:
     initial=publish("Pilot","s1")
     native=BookmarkStore(root,"Pilot")
     original=native.save(fields(),capture={"system":"Diaba","address":"123","coordinates":[1,2,3],"bodies":{}})
-    for i in range(9):native.save(fields(system=f"System {i}",body="",name=f"Location {i}",notes="",favorite=False))
+    for i in range(9):native.save(fields(system=f"System {i}",body="",name=f"Location {i}",category="General",notes="",favorite=False))
     delay_entered=threading.Event()
     delay_release=threading.Event()
     delay_next=threading.Event()
