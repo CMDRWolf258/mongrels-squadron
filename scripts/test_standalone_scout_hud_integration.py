@@ -502,6 +502,7 @@ with TemporaryDirectory() as temp:
         bridge.publish(obs,surface_directory=directory)
         with urlopen(url+"/v1/state",timeout=3) as response:published=json.load(response)
         assert "personalBookmarksV1" in published["supportedCapabilities"]
+        assert "squadBookmarksV1" in published["supportedCapabilities"]
         assert "DO NOT INCLUDE" not in json.dumps(published)
         token=published["personalBookmarkScope"]
         body={"action":"list","scope":token,"query":"","page":0,"kind":"","favorites":False}
@@ -516,7 +517,30 @@ with TemporaryDirectory() as temp:
         headers={"X-Mongrel-HUD-Bookmarks":"1"}
         result=request_bookmarks(body,headers)
         assert result["ok"] and result["rows"][0]["id"]==row["id"]
-        now+=6
+        from squad_bookmark_controller import SquadBookmarkController
+        from test_standalone_scout_squad_bookmark_controller import WebFixture, Credentials
+        web=WebFixture()
+        bridge.squad_bookmarks=SquadBookmarkController(directory,transport=web,credential_factory=Credentials)
+        squad_body={"action":"list","scope":token,"query":"","category":"","kind":"","cursor":""}
+        def request_squad(headers):
+            with urlopen(Request(url+"/v1/squad-bookmarks",data=json.dumps(squad_body).encode(),
+                                 headers={"Content-Type":"application/json",**headers}),timeout=3) as reply:
+                return json.load(reply)
+        squad_headers={"X-Mongrel-HUD-Squad-Bookmarks":"1"}
+        for bad in ({},{**squad_headers,"Origin":"https://example.invalid"}):
+            try:request_squad(bad)
+            except HTTPError as exc:assert exc.code==403
+            else:raise AssertionError("Missing squad local-client guard")
+        assert not web.calls
+        result=request_squad(squad_headers);assert result["ok"] and "ownerId" not in result
+        # A slow website lookup must not delay the real state endpoint.
+        entered=threading.Event();release=threading.Event();out=[]
+        web.hook=lambda:(entered.set(),release.wait(2))
+        worker=threading.Thread(target=lambda:out.append(request_squad(squad_headers)))
+        worker.start();assert entered.wait(1)
+        with urlopen(url+"/v1/state",timeout=1) as reply:assert json.load(reply)["personalBookmarkScope"]==token
+        now+=6;release.set();worker.join(3)
+        assert out and not out[0]["ok"]
         assert not request_bookmarks(body,headers)["ok"]
         bridge.publish(obs,surface_directory=directory)
         assert not request_bookmarks(body,headers)["ok"]

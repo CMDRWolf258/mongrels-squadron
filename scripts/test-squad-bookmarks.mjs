@@ -66,6 +66,9 @@ test('explicit data only, duplicate rejection, contributor and officer CAS',asyn
   assert.equal((await send(env,share())).body.status,'already_shared');
   assert.equal((await send(env,share(row('DIABA'),'Peer',b),B)).body.error,'location_exists');
   assert.equal((await send(env,mutate('delete',x,'Peer',b),B)).status,403);
+  const resolved=await send(env,mutate('resolve',x,'Peer',b),B);assert.equal(resolved.body.status,'resolved');assert.equal(resolved.body.record.canEdit,false);
+  assert.equal(resolved.body.record.key,x.key);
+  assert.equal((await send(env,mutate('resolve',{...x,revision:'0'.repeat(32)},'Peer',b),B)).status,409);
   const upd=await send(env,mutate('edit',x,'Officer',c,{metadata:{name:'Edited',category:'Canyon',notes:'Shared'}}),C);
   assert.equal(upd.body.record.contributor,'Wolf');assert.equal(upd.body.record.row.address,row().address);
   assert.equal((await send(env,mutate('delete',x))).status,409);

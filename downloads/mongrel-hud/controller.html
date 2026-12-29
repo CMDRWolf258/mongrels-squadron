@@ -1194,7 +1194,7 @@ main.intel-wide>#intelTab{min-height:0;flex:1;overflow-y:auto;overflow-x:hidden;
       <div class="layout-actions"><button type="button" id="bookmarkPrev">PREVIOUS</button><button type="button" id="bookmarkNext">NEXT</button><button type="button" id="bookmarkRefresh">REFRESH</button></div>
       <div class="status" id="bookmarkDetails" style="white-space:pre-wrap"></div>
       <div class="layout-actions"><button type="button" id="bookmarkShip">USE SHIP ROUTE</button><button type="button" id="bookmarkCarrier">USE CARRIER ROUTE</button><button type="button" id="bookmarkSurface">SURFACE DESTINATIONS</button></div>
-      <div class="layout-actions"><button type="button" id="bookmarkNew">NEW</button><button type="button" id="bookmarkEdit">EDIT</button><button type="button" id="bookmarkDelete">DELETE</button></div>
+      <div class="layout-actions"><button type="button" id="bookmarkNew">NEW</button><button type="button" id="bookmarkEdit">EDIT</button><button type="button" id="bookmarkDelete">DELETE</button><button type="button" id="bookmarkShare">SHARE SELECTED</button></div>
       <div id="bookmarkEditor" hidden>
         <h3 id="bookmarkEditorTitle">New bookmark</h3>
         <label for="bookmarkSystem">System</label><input id="bookmarkSystem" maxlength="160" autocomplete="off" spellcheck="false">
@@ -1205,6 +1205,34 @@ main.intel-wide>#intelTab{min-height:0;flex:1;overflow-y:auto;overflow-x:hidden;
         <label for="bookmarkNotes">Notes</label><textarea id="bookmarkNotes" maxlength="1000" rows="3"></textarea>
         <label><input type="checkbox" id="bookmarkFavorite"> Favorite</label>
         <div class="layout-actions"><button type="button" id="bookmarkSave">SAVE BOOKMARK</button><button type="button" id="bookmarkCancel">CANCEL</button></div>
+      </div>
+    </div></div>
+  </details>
+
+  <details class="overlay-options" id="squadBookmarksOptions">
+    <summary class="overlay-options-button"><span><span class="overlay-options-title">SQUAD BOOKMARKS</span><span class="overlay-options-subtitle">Member library · Shared systems and bodies</span></span></summary>
+    <div class="overlay-options-content"><div class="card">
+      <div class="status" id="squadBookmarkStatus" role="status">Connect Scout and refresh to verify squad membership.</div>
+      <div class="route-plot"><div><label for="squadBookmarkQuery">Search squad bookmarks</label><input type="search" id="squadBookmarkQuery" maxlength="160" placeholder="Name, system, category or notes" autocomplete="off"></div><button type="button" id="squadBookmarkSearch">SEARCH / REFRESH</button></div>
+      <div class="ship-route-settings">
+        <div><label for="squadBookmarkKind">Location type</label><select id="squadBookmarkKind"><option value="">All locations</option><option value="system">System</option><option value="body">Body</option></select></div>
+        <div><label for="squadBookmarkCategory">Category filter</label><input id="squadBookmarkCategory" maxlength="40" placeholder="All categories" list="bookmarkCategories"></div>
+      </div>
+      <label for="squadBookmarkRows">Shared locations</label><select id="squadBookmarkRows"><option value="">Choose a shared bookmark</option></select>
+      <div class="layout-hint" id="squadBookmarkPage"></div>
+      <div class="layout-actions"><button type="button" id="squadBookmarkPrev">PREVIOUS</button><button type="button" id="squadBookmarkNext">NEXT</button></div>
+      <div class="status" id="squadBookmarkDetails" style="white-space:pre-wrap"></div>
+      <div class="layout-actions"><button type="button" id="squadBookmarkCopy">SAVE PERSONAL COPY</button><button type="button" id="squadBookmarkShip">USE SHIP ROUTE</button><button type="button" id="squadBookmarkCarrier">USE CARRIER ROUTE</button></div>
+      <div class="layout-actions"><button type="button" id="squadBookmarkEdit">EDIT SHARED</button><button type="button" id="squadBookmarkDelete">DELETE SHARED</button></div>
+      <div id="squadBookmarkEditor" hidden>
+        <h3 id="squadBookmarkEditorTitle">Review squad sharing</h3>
+        <div class="status" id="squadBookmarkLocation"></div>
+        <label for="squadBookmarkName">Shared name</label><input id="squadBookmarkName" maxlength="160">
+        <label for="squadBookmarkEditCategory">Shared category</label><input id="squadBookmarkEditCategory" maxlength="40" list="bookmarkCategories">
+        <label for="squadBookmarkNotes">Shared notes</label><textarea id="squadBookmarkNotes" maxlength="1000" rows="3"></textarea>
+        <label id="squadBookmarkIdentityLabel"><input type="checkbox" id="squadBookmarkIdentity"> Include saved system address, body ID and galaxy coordinates</label>
+        <div class="layout-hint">Everyone in the squad can read shared fields. Private notes and favorites are not included.</div>
+        <div class="layout-actions"><button type="button" id="squadBookmarkSave">SHARE WITH SQUAD</button><button type="button" id="squadBookmarkCancel">CANCEL</button></div>
       </div>
     </div></div>
   </details>
@@ -6230,6 +6258,7 @@ function syncBookmarkContext(){
     readBookmarks(0);
   }
   if(el("personalBookmarksOptions").open)renderBookmarkControls();
+  syncSquadBookmarkContext();
 }
 function renderBookmarkControls(){
   const row=selectedBookmark(),ready=!!bookmarkScope&&liveBookmarkScope()===bookmarkScope&&!bookmarkBusy,editing=!el("bookmarkEditor").hidden;
@@ -6243,6 +6272,7 @@ function renderBookmarkControls(){
   el("bookmarkShip").disabled=!scoped||editing||row.system.length>140||routeControlBusy;
   el("bookmarkCarrier").disabled=!scoped||editing||row.system.length>140||carrierRouteBusy;
   el("bookmarkSurface").disabled=!scoped||editing||!row.body||!row.address;
+  el("bookmarkShare").disabled=!scoped||editing||!liveSquadBookmarkScope()||squadBookmarkBusy||!!squadBookmarkDraft;
   el("bookmarkCurrent").disabled=!ready||!!bookmarkEditRow||!bookmarkCurrentSystem||
     bookmarkCurrentSystem!==String((state&&state.scout&&state.scout.system||{}).name||"");
   el("bookmarkSave").disabled=!ready||!editing;el("bookmarkCancel").disabled=bookmarkBusy;
@@ -6373,6 +6403,161 @@ el("bookmarkShip").onclick=()=>bookmarkHandoff("ship");
 el("bookmarkCarrier").onclick=()=>bookmarkHandoff("carrier");
 el("bookmarkSurface").onclick=()=>bookmarkHandoff("surface");
 el("coordinateBookmarkClear").onclick=function(){bookmarkSurfaceFilter=null;coordinateSavedKey=null;renderCoordinateNavigation()};
+
+var squadBookmarkScope=null,squadBookmarkLease=null,squadBookmarkVerified=0,squadBookmarkSeq=0,squadBookmarkBusy=false;
+var squadBookmarkRows=[],squadBookmarkCursor="",squadBookmarkHistory=[],squadBookmarkNextCursor="",squadBookmarkMore=false,squadBookmarkFilters={},squadBookmarkDraft=null;
+function liveSquadBookmarkScope(){
+  const sc=state&&state.scout;
+  return !document.hidden&&sc&&Array.isArray(sc.supportedCapabilities)&&sc.supportedCapabilities.includes("squadBookmarksV1")?liveBookmarkScope():null;
+}
+function squadBookmarkFresh(){return !!squadBookmarkLease&&liveSquadBookmarkScope()===squadBookmarkScope&&performance.now()-squadBookmarkVerified<115000}
+function selectedSquadBookmark(){return squadBookmarkRows.find(r=>r.key===el("squadBookmarkRows").value)||null}
+function closeSquadBookmarkEditor(){
+  squadBookmarkDraft=null;el("squadBookmarkEditor").hidden=true;
+  for(const id of ["squadBookmarkName","squadBookmarkEditCategory","squadBookmarkNotes"])el(id).value="";
+  el("squadBookmarkLocation").textContent="";el("squadBookmarkIdentity").checked=false;
+}
+function updateSquadBookmarkRows(){
+  const select=el("squadBookmarkRows");select.replaceChildren(new Option("Choose a shared bookmark",""));
+  for(const r of squadBookmarkRows)select.add(new Option(r.row.name+" · "+(r.row.body||r.row.system)+" · "+r.contributor,r.key));
+  renderSquadBookmarkControls();
+}
+function resetSquadBookmarkView(){
+  squadBookmarkSeq++;squadBookmarkBusy=false;squadBookmarkLease=null;squadBookmarkVerified=0;squadBookmarkRows=[];
+  squadBookmarkCursor="";squadBookmarkHistory=[];squadBookmarkMore=false;squadBookmarkNextCursor="";closeSquadBookmarkEditor();updateSquadBookmarkRows();
+}
+function syncSquadBookmarkContext(){
+  const scope=liveSquadBookmarkScope();
+  if(scope!==squadBookmarkScope){
+    squadBookmarkScope=scope;resetSquadBookmarkView();
+    for(const id of ["squadBookmarkQuery","squadBookmarkCategory","squadBookmarkKind"])el(id).value="";
+    el("squadBookmarkStatus").textContent=scope?"Refresh to verify current squad membership.":"Connect an up-to-date Scout with a verified commander.";
+  }else if(squadBookmarkLease&&!squadBookmarkFresh()&&!squadBookmarkBusy){
+    resetSquadBookmarkView();el("squadBookmarkStatus").textContent="Membership check expired. Refresh to continue.";
+  }
+  if(el("squadBookmarksOptions").open)renderSquadBookmarkControls();
+}
+function renderSquadBookmarkControls(){
+  const r=selectedSquadBookmark(),fresh=squadBookmarkFresh(),ready=fresh&&!squadBookmarkBusy,editing=!!squadBookmarkDraft;
+  const active=!!squadBookmarkScope&&!squadBookmarkBusy;
+  setText(el("squadBookmarkDetails"),r?[r.row.system+(r.row.body?" · "+r.row.body:""),r.row.category+" · Shared by "+r.contributor,"Location identity: "+(r.row.address?"contributor-reported":"not supplied"),r.row.notes].filter(Boolean).join("\n"):"");
+  setText(el("squadBookmarkPage"),fresh?"Page "+(squadBookmarkHistory.length+1)+" · "+squadBookmarkRows.length+" shared locations":"");
+  for(const id of ["squadBookmarkSearch","squadBookmarkQuery","squadBookmarkCategory","squadBookmarkKind"])el(id).disabled=!active||editing;
+  el("squadBookmarkRows").disabled=!ready||editing;
+  el("squadBookmarkPrev").disabled=!ready||editing||!squadBookmarkHistory.length;
+  el("squadBookmarkNext").disabled=!ready||editing||!squadBookmarkMore;
+  el("squadBookmarkCopy").disabled=!ready||editing||!r;
+  el("squadBookmarkShip").disabled=!ready||editing||!r||r.row.system.length>140||routeControlBusy;
+  el("squadBookmarkCarrier").disabled=!ready||editing||!r||r.row.system.length>140||carrierRouteBusy;
+  el("squadBookmarkEdit").disabled=el("squadBookmarkDelete").disabled=!ready||editing||!r||!r.canEdit;
+  el("squadBookmarkSave").disabled=!ready||!editing;
+  el("squadBookmarkCancel").disabled=squadBookmarkBusy;
+  for(const id of ["squadBookmarkName","squadBookmarkEditCategory","squadBookmarkNotes","squadBookmarkIdentity"])el(id).disabled=!ready;
+}
+function squadBookmarkError(code){return ({
+  squad_membership_required:"Current squad membership and a bound website token are required.",
+  squad_token_required:"Save a bound website token in Scout first.",
+  squad_bookmarks_refresh_required:"Membership or credentials changed. Refresh the squad library.",
+  squad_bookmarks_busy:"Scout is handling another squad bookmark request. Try refreshing.",
+  location_exists:"This location is already shared. Refresh to view it.",
+  capacity:"The squad library is full.",
+  stale_revision:"The shared bookmark changed. Refresh.",
+  bookmark_changed:"The personal bookmark changed. Refresh your private library before sharing.",
+  bookmark_duplicate:"You already have this location in your private library.",
+  invalid_request:"Check shared fields and category.",
+  squad_request_rejected:"The request was rejected."
+})[code]||"Squad request not confirmed. Refresh before retrying."}
+async function squadBookmarkRequest(action,fields){
+  if(!squadBookmarkScope||liveSquadBookmarkScope()!==squadBookmarkScope||squadBookmarkBusy||(action!=="list"&&!squadBookmarkFresh()))return null;
+  const scope=squadBookmarkScope,seq=++squadBookmarkSeq;
+  squadBookmarkBusy=true;renderSquadBookmarkControls();
+  el("squadBookmarkStatus").textContent="Contacting squad library…";
+  try{
+    const v=await api("/api/squad-bookmarks",{action,scope,...(action==="list"?{}:{lease:squadBookmarkLease}),...fields},27000);
+    if(seq!==squadBookmarkSeq||scope!==liveSquadBookmarkScope())return null;
+    if(!v||v.ok!==true||v.scope!==scope)throw new Error(squadBookmarkError(v&&v.error));
+    return v;
+  }catch(e){
+    if(seq===squadBookmarkSeq&&scope===liveSquadBookmarkScope()){
+      resetSquadBookmarkView();el("squadBookmarkStatus").textContent=e.code==="pair_required"?"Pair the Controller again.":e.name==="AbortError"?"Request timed out. Refresh before retrying.":e.message;
+    }
+    return null;
+  }finally{if(seq===squadBookmarkSeq){squadBookmarkBusy=false;renderSquadBookmarkControls()}}
+}
+async function readSquadBookmarks(cursor="",history=[],filters=null,notice=""){
+  if(!filters)filters={query:el("squadBookmarkQuery").value,category:el("squadBookmarkCategory").value,kind:el("squadBookmarkKind").value};
+  const expected=liveSquadBookmarkScope();
+  const v=await squadBookmarkRequest("list",{cursor,...filters});
+  if(!v||expected!==liveSquadBookmarkScope()||!Array.isArray(v.rows)||typeof v.lease!=="string")return false;
+  squadBookmarkFilters=filters;squadBookmarkCursor=cursor;squadBookmarkHistory=history;squadBookmarkRows=v.rows;squadBookmarkNextCursor=v.nextCursor;squadBookmarkMore=v.more;
+  squadBookmarkLease=v.lease;squadBookmarkVerified=performance.now();updateSquadBookmarkRows();
+  el("squadBookmarkStatus").textContent=(notice?notice+" · ":"")+"Squad library · "+String(v.role).replace("_"," ");
+  return true;
+}
+function openSquadBookmarkEditor(item,sharing){
+  if(!squadBookmarkFresh()||squadBookmarkBusy)return;
+  const r=sharing?item:item.row;
+  closeSquadBookmarkEditor();squadBookmarkDraft={item,sharing};
+  el("squadBookmarkEditorTitle").textContent=sharing?"Review squad sharing":"Edit shared bookmark";
+  el("squadBookmarkLocation").textContent=r.system+(r.body?" · "+r.body:"");
+  el("squadBookmarkName").value=r.name;el("squadBookmarkEditCategory").value=r.category;
+  el("squadBookmarkNotes").value=sharing?"":r.notes;
+  el("squadBookmarkIdentityLabel").hidden=!sharing;el("squadBookmarkIdentity").checked=sharing&&!!r.address;
+  el("squadBookmarkSave").textContent=sharing?"SHARE WITH SQUAD":"SAVE SHARED CHANGES";
+  el("squadBookmarkEditor").hidden=false;renderSquadBookmarkControls();
+}
+el("bookmarkShare").onclick=async function(){
+  const row=selectedBookmark(),scope=liveSquadBookmarkScope();
+  if(this.disabled||!row||!scope)return;
+  el("squadBookmarksOptions").open=true;el("squadBookmarksOptions").scrollIntoView?.({block:"start",behavior:"smooth"});
+  if(!squadBookmarkFresh()&&!await readSquadBookmarks())return;
+  if(scope===liveSquadBookmarkScope())openSquadBookmarkEditor(row,true);
+};
+el("squadBookmarksOptions").ontoggle=syncSquadBookmarkContext;
+el("squadBookmarkSearch").onclick=()=>readSquadBookmarks();
+el("squadBookmarkQuery").onkeydown=e=>{if(e.key==="Enter"&&!el("squadBookmarkSearch").disabled){e.preventDefault();readSquadBookmarks()}};
+el("squadBookmarkPrev").onclick=()=>{if(squadBookmarkHistory.length)readSquadBookmarks(squadBookmarkHistory.at(-1),squadBookmarkHistory.slice(0,-1),squadBookmarkFilters)};
+el("squadBookmarkNext").onclick=()=>{if(squadBookmarkMore)readSquadBookmarks(squadBookmarkNextCursor,[...squadBookmarkHistory,squadBookmarkCursor],squadBookmarkFilters)};
+el("squadBookmarkRows").onchange=renderSquadBookmarkControls;
+el("squadBookmarkEdit").onclick=()=>{const r=selectedSquadBookmark();if(r&&r.canEdit)openSquadBookmarkEditor(r,false)};
+el("squadBookmarkCancel").onclick=()=>{closeSquadBookmarkEditor();renderSquadBookmarkControls()};
+el("squadBookmarkSave").onclick=async function(){
+  const draft=squadBookmarkDraft;if(this.disabled||!draft)return;
+  const fields={name:el("squadBookmarkName").value,category:el("squadBookmarkEditCategory").value,notes:el("squadBookmarkNotes").value};
+  if(!fields.name.trim()||!fields.category.trim()){el("squadBookmarkStatus").textContent="Enter shared name and category.";return}
+  const row=draft.item;
+  const v=await squadBookmarkRequest(draft.sharing?"share":"edit",draft.sharing?
+    {id:row.id,revision:row.revision,...fields,includeIdentity:el("squadBookmarkIdentity").checked}:
+    {key:row.key,revision:row.revision,metadata:fields});
+  if(v){closeSquadBookmarkEditor();await readSquadBookmarks("",[],null,draft.sharing?"Shared bookmark confirmed":"Shared changes confirmed")}
+};
+el("squadBookmarkDelete").onclick=async function(){
+  const r=selectedSquadBookmark();
+  if(this.disabled||!r||!confirm("Delete this shared bookmark? Private copies are unaffected."))return;
+  if(await squadBookmarkRequest("delete",{key:r.key,revision:r.revision}))await readSquadBookmarks("",[],null,"Shared bookmark deleted");
+};
+el("squadBookmarkCopy").onclick=async function(){
+  const r=selectedSquadBookmark();
+  if(this.disabled||!r||!confirm("Save a private copy with shared notes? Reported identity will not be treated as verified."))return;
+  if(await squadBookmarkRequest("save_copy",{key:r.key,revision:r.revision})){
+    el("squadBookmarkStatus").textContent="Personal copy saved.";
+    if(el("personalBookmarksOptions").open&&!bookmarkBusy&&el("bookmarkEditor").hidden)readBookmarks(0);
+  }
+};
+async function squadBookmarkHandoff(mode){
+  const r=selectedSquadBookmark(),id=mode==="carrier"?"carrierRouteDestination":"routeDestination",previous=el(id).value;
+  if(!r)return;
+  const v=await squadBookmarkRequest("resolve",{key:r.key,revision:r.revision});
+  if(!v||!v.record||v.record.key!==r.key||v.record.revision!==r.revision)return;
+  if(el(id).value!==previous||(mode==="carrier"?carrierRouteBusy:routeControlBusy)||v.record.row.system.length>140){
+    el("squadBookmarkStatus").textContent="Route input changed or is busy. Select again.";return;
+  }
+  el(id).value=v.record.row.system;bookmarkHandoffs[id]=v.record.row.system;
+  if(mode==="carrier"){carrierInputRevision++;renderCarrierRoute();el("carrierPlotStatus").textContent="Squad destination filled · review before plotting.";el("squadBookmarkStatus").textContent="Carrier destination filled. Plot when ready.";showControllerTab("carrier");el(id).scrollIntoView?.({block:"center",behavior:"smooth"})}
+  else{el("routePlotStatus").textContent="Squad destination filled · review before plotting.";el("squadBookmarkStatus").textContent="Ship destination filled. Plot when ready."}
+}
+el("squadBookmarkShip").onclick=()=>squadBookmarkHandoff("ship");
+el("squadBookmarkCarrier").onclick=()=>squadBookmarkHandoff("carrier");
 
 var coordinateContext=null,coordinateDraft=false,coordinateBusy=false;
 var bookmarkSurfaceFilter=null;
@@ -6716,7 +6901,7 @@ el("miningImportApply").onclick=applyMiningImport;
 el("miningImportCancel").onclick=function(){if(!miningRecoveryBusy){clearMiningImport();setText(el("miningRecoveryNotice"),"Import cancelled. No locations changed.");renderMiningRecovery()}};
 showControllerTab("hud");controllerReady=true;pairNotice("");pollState();setInterval(pollState,1000);setInterval(expireRouteDisplay,200);
 document.addEventListener("visibilitychange",function(){
-  if(document.hidden){stateAcceptedSeq=++stateRequestSeq;invalidateRouteDisplay();bookmarkSuspended=true;resetBookmarkView();bookmarkSurfaceFilter=null;coordinateSavedKey=null;setText(el("bookmarkStatus"),"Refresh after returning to the Controller.");if(state){renderRouteControls();renderCoordinateNavigation()}}
+  if(document.hidden){stateAcceptedSeq=++stateRequestSeq;invalidateRouteDisplay();bookmarkSuspended=true;resetBookmarkView();syncSquadBookmarkContext();bookmarkSurfaceFilter=null;coordinateSavedKey=null;setText(el("bookmarkStatus"),"Refresh after returning to the Controller.");if(state){renderRouteControls();renderCoordinateNavigation()}}
   else{expireRouteDisplay();load(true)}
 });
 // The initial poll already covers a normal page load. A back/forward-cache

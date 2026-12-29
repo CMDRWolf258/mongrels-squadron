@@ -31,6 +31,8 @@ on:
       - 'scripts/test-surface-destinations.py'
       - 'scripts/test_personal_bookmark_controller_browser.py'
       - 'standalone/scout/bookmark_controller.py'
+      - 'standalone/scout/squad_bookmark_controller.py'
+      - 'scripts/test_standalone_scout_squad_bookmark_controller.py'
       - 'scripts/test-surface-coordinate-navigation.mjs'
       - 'scripts/smoke-mongrel-scout.mjs'
       - '.github/workflows/hud-refinement-regression.yml'

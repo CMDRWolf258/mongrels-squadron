@@ -79,13 +79,14 @@ export async function onRequestPost({request,env}){
       if(actual.owner_id!==auth.ownerId||actual.payload!==p)return fail('location_exists',409);
       return response({...actor,status:result[0].meta.changes?'shared':'already_shared',record:project(actual)});
     }
-    if(!['edit','delete'].includes(body.action)||!keyOK(body.key)||!revOK(body.revision))return fail('invalid_request');
+    if(!['edit','delete','resolve'].includes(body.action)||!keyOK(body.key)||!revOK(body.revision))return fail('invalid_request');
     const keys=['action','expectedCommander','expectedOwnerId','key','revision'];
     if(body.action==='edit'){
       if(!exact(body,[...keys,'metadata'])||!exact(body.metadata,['name','category','notes']))return fail('invalid_request');
     }else if(!exact(body,keys))return fail('invalid_request');
     const old=(await db.batch([find(body.key)]))[0].results[0];
     if(!old||old.revision!==body.revision)return fail('stale_revision',409);
+    if(body.action==='resolve')return response({...actor,status:'resolved',record:project(old)});
     if(!admin&&old.owner_id!==auth.ownerId)return fail('not_contributor',403);
     // A fresh random revision also fences an old delete after removal/recreation.
     if(body.action==='delete'){

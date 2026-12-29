@@ -80,9 +80,10 @@ def validate_result(value,command):
         action=command["action"]
         if action=="delete":
             if set(value)!=base|{"status"} or value["status"]!="deleted":raise ValueError(UNAVAILABLE)
-        elif (set(value)!=base|{"status","record"} or value["status"] not in (("shared","already_shared") if action=="share" else ("updated",))
+        elif (set(value)!=base|{"status","record"} or value["status"] not in (("shared","already_shared") if action=="share" else ("resolved",) if action=="resolve" else ("updated",))
               or not record_ok(value["record"]) or value["record"]["key"]!=(wire_key(command["row"]) if action=="share" else command["key"])):
             raise ValueError(UNAVAILABLE)
+        if action=="resolve" and value["record"]["revision"]!=command["revision"]:raise ValueError(UNAVAILABLE)
     return value
 
 def exchange(root,command,guard,*,store_factory=CredentialStore,connection_factory=http.client.HTTPSConnection):
