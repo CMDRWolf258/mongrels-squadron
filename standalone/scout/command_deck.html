@@ -176,6 +176,15 @@ body[data-rail=compact] .nav-toggle{justify-content:center}
 #journal-carto-audit[data-review=true] #journal-carto-audit-result{color:var(--warn)}
 #journal-carto-audit-date{overflow-wrap:anywhere}
 .journal-carto-checkpoint{padding:12px;border:1px solid var(--line);border-radius:8px;margin:12px 0;background:var(--panel)}
+.journal-carto-scopes{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:10px;margin:12px 0}
+.journal-carto-scopes .journal-carto-checkpoint{margin:0;min-width:0}
+.journal-carto-amount{display:block;font-size:24px;font-variant-numeric:tabular-nums;overflow-wrap:anywhere;margin:7px 0}
+#journal-carto-audit-values .journal-value-line:first-child strong{font-size:24px;color:var(--good)}
+#journal-carto-scope-status{display:block;color:var(--muted);font-weight:700;margin:0 0 7px}
+#journal-carto-audit[data-review=true] #journal-carto-scope-status{color:var(--warn)}
+#journal-carto-audit[data-comparison=matched][data-review=false] #journal-carto-scope-status{color:var(--good)}
+#journal-carto-diagnostics summary{color:var(--muted);cursor:pointer}
+#journal-carto-diagnostics .journal-values{margin-top:8px}
 .journal-carto-header{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px}
 .journal-carto-checkpoint h4,#journal-carto-audit h4{margin:0;font-size:15px}
 .journal-carto-checkpoint p{margin:6px 0;overflow-wrap:anywhere}
@@ -732,7 +741,33 @@ body[data-rail=compact] .nav-toggle{justify-content:center}
  <article id="journal-carto-audit" class="card hidden">
   <h3>Cartographics accuracy check</h3>
   <div class="journal-carto-checkpoint">
-   <div class="journal-carto-header"><div><h4>Empty-portfolio checkpoint</h4><p class="muted" id="journal-carto-checkpoint-status">Sell every page at Universal Cartographics, then confirm.</p></div><button id="journal-carto-confirm" type="button" class="action" disabled>Confirm all data sold</button></div>
+   <h4>Latest recorded payout</h4>
+   <p class="muted" id="journal-carto-audit-date"></p>
+   <div class="journal-values" id="journal-carto-audit-values"></div>
+  </div>
+  <div class="journal-carto-scopes" aria-label="Estimate scopes">
+   <section class="journal-carto-checkpoint">
+    <h4 id="journal-carto-expedition-title">Expedition estimate</h4>
+    <strong class="journal-carto-amount" id="journal-carto-expedition-amount">—</strong>
+    <p class="muted" id="journal-carto-expedition-note"></p>
+   </section>
+   <section class="journal-carto-checkpoint">
+    <h4 id="journal-carto-portfolio-title">Pre-sale tracked estimate</h4>
+    <strong class="journal-carto-amount" id="journal-carto-portfolio-amount">—</strong>
+    <p class="muted" id="journal-carto-portfolio-note"></p>
+   </section>
+  </div>
+  <div class="journal-carto-checkpoint">
+   <h4>Comparison status</h4>
+   <p id="journal-carto-scope-status" role="status"></p>
+   <p id="journal-carto-audit-result"></p>
+   <p class="muted" id="journal-carto-audit-coverage"></p>
+   <details id="journal-carto-diagnostics" class="hidden"><summary>Raw arithmetic (diagnostic only)</summary>
+    <div class="journal-values" id="journal-carto-diagnostic-values"></div>
+   </details>
+  </div>
+  <div class="journal-carto-checkpoint">
+   <div class="journal-carto-header"><div><h4>Clean calibration baseline</h4><p class="muted" id="journal-carto-checkpoint-status">Sell every page at Universal Cartographics, then confirm.</p></div><button id="journal-carto-confirm" type="button" class="action" disabled>Confirm all data sold</button></div>
    <p id="journal-carto-feedback" role="status"></p>
   </div>
   <div class="journal-carto-checkpoint">
@@ -742,11 +777,6 @@ body[data-rail=compact] .nav-toggle{justify-content:center}
    <p class="muted" id="journal-carto-learning-note"></p>
    <details id="journal-carto-history-panel"><summary>Recent confirmed checkpoints</summary><div id="journal-carto-history" class="journal-rows"></div></details>
   </div>
-  <h4>Latest sale receipts</h4>
-  <p class="muted" id="journal-carto-audit-date"></p>
-  <div class="journal-values" id="journal-carto-audit-values"></div>
-  <p id="journal-carto-audit-result" role="status"></p>
-  <p class="muted" id="journal-carto-audit-coverage"></p>
  </article>
 </section><section id="engineering-page" class="hidden">
  <article class="card eng-header"><p class="muted" id="eng-status" role="status">Waiting for Scout…</p><details class="eng-info"><summary>Catalogue details</summary><p class="muted">Versioned game recipes; ship rolls are planning assumptions, not observed engineer access. Special acquisition recipes are excluded. Confirm availability in game. Local wishlists are stored per commander.</p><p class="muted" id="eng-catalogue-version"></p><details><summary>Sources and licenses</summary><pre id="eng-notice"></pre></details></details></article>
@@ -1344,15 +1374,17 @@ function drawCartoLearning(data){
  const ready=data.status==="ready"||data.status==="no_expeditions",learning=ready?data.cartoLearning:null,
        controls=ready?data.cartoControls:null,history=learning?.history||[],latest=history[0];
  $("journal-carto-confirm").disabled=!(ready&&controls?.canConfirm===true&&!journalRequest&&window.pywebview?.api?.request);
- text($("journal-carto-checkpoint-status"),latest?"Last confirmed empty · "+(journalUtc(latest.at)||latest.at)+". Sell every remaining page before confirming again.":"Sell every page at Universal Cartographics, then confirm to establish a clean starting balance.");
+ text($("journal-carto-checkpoint-status"),latest?"Last confirmed empty · "+(journalUtc(latest.at)||latest.at)+". Confirm again only after selling every remaining page.":"Sell every page at Universal Cartographics, then confirm to establish a clean starting balance.");
  text($("journal-carto-feedback"),({pending:"Recording confirmed checkpoint…",confirmed:"Empty checkpoint recorded. Discovery and payout history retained.",cancelled:"Confirmation cancelled; no changes made.",unavailable:"Checkpoint not verified; refresh and check the current docking context."})[controls?.status]||"");
  const state=learning?.state,factor=learning?.factor,samples=learning?.samples||0;
  const raw=controls?.rawForecast;
  const adjusted=state==="adjusted_preview"&&typeof factor==="number"&&Number.isSafeInteger(raw)&&learning.model===controls?.forecastModel?Math.round(raw*factor):null;
  text($("journal-carto-learning-status"),!learning?"No empty checkpoint yet.":state==="adjusted_preview"?"Consistent valuation bias · "+samples+" qualified periods":state==="variable"?"Variable results · formula review recommended":state==="within_tolerance"?"No consistent material bias · "+samples+" qualified periods":"Collecting evidence · "+samples+" / 5 qualified periods");
- journalValues($("journal-carto-forecast"),adjusted!==null?[["Raw tracked estimate",raw],["Calibrated forecast (experimental)",adjusted]]:[],false);
- text($("journal-carto-learning-note"),learning?(typeof learning.medianRatio==="number"?"Median payout basis: "+(learning.medianRatio*100).toFixed(1)+"% of raw estimate. ":"")+
-   (typeof factor==="number"?"Conservative forecast multiplier: "+factor.toFixed(4)+"×. ":"")+"Only complete, continuously observed periods with at least 1 M Cr qualify. Preview does not change raw body estimates, actual credits, or expedition accounting."+(typeof factor==="number"&&adjusted===null?" Live adjusted forecast waits for an uninterrupted empty checkpoint without later unsettled sales.":""):"");
+ const rawReady=!!learning&&Number.isSafeInteger(raw)&&learning.model===controls?.forecastModel;
+ journalValues($("journal-carto-forecast"),rawReady?[["Current tracked estimate after checkpoint",raw],...(adjusted!==null?[["Calibrated forecast (experimental)",adjusted]]:[])]:[],false);
+ text($("journal-carto-learning-note"),learning?(latest?.qualification==="baseline"?"The first confirmation establishes a baseline only; your next fully observed turn-in can qualify. ":"")+
+   (typeof learning.medianRatio==="number"?"Median payout basis: "+(learning.medianRatio*100).toFixed(1)+"% of raw estimate. ":"")+
+   (typeof factor==="number"?"Conservative forecast multiplier: "+factor.toFixed(4)+"×. ":"")+"Only complete, continuously observed periods with at least 1 M Cr qualify. Preview does not change raw body estimates, actual credits, or expedition accounting."+(typeof factor==="number"&&adjusted===null?" Live adjusted forecast waits for an uninterrupted empty checkpoint without later unsettled sales.":""):"Confirm a genuinely empty portfolio to begin collecting comparable periods.");
  const list=$("journal-carto-history"),signature=JSON.stringify(history);
  $("journal-carto-history-panel").classList.toggle("hidden",!history.length);
  if(list.dataset.signature!==signature){
@@ -1372,11 +1404,28 @@ function drawCartoAudit(data){
  const host=$("journal-carto-audit"),audit=data.cartoAudit;
  const available=data.status==="ready"||data.status==="no_expeditions";
  host.classList.toggle("hidden",!available||data.status==="ready"&&journalPane!=="carto");
- const rows=$("journal-carto-audit-values");
+ const rows=$("journal-carto-audit-values"),diagnostics=$("journal-carto-diagnostics"),
+       diagnosticRows=$("journal-carto-diagnostic-values");
+ const selected=data.status==="ready",active=selected&&data.endedAt===null;
+ text($("journal-carto-expedition-title"),selected?(active?"Active expedition · scan & map gains":"Archived expedition · scan & map gains"):"Expedition estimate");
+ text($("journal-carto-expedition-amount"),fmt(selected?data.summary?.cartoEstimate:null," Cr"));
+ text($("journal-carto-expedition-note"),selected?("Estimated gains for the selected expedition ("+
+   (journalUtc(data.startedAt)||data.startedAt).slice(0,10)+(active?" to latest journal refresh":" to "+(journalUtc(data.endedAt)||data.endedAt).slice(0,10))+
+   "). Includes credited data even if sold; not a pre-sale balance. The latest payout may include earlier trips."):"No expedition selected. Payout history is tracked independently.");
+ const clearDiagnostics=()=>{
+  diagnostics.classList.add("hidden");diagnostics.open=false;delete diagnostics.dataset.sale;
+  if(diagnosticRows.childElementCount)diagnosticRows.replaceChildren();delete diagnosticRows.dataset.signature;
+ };
  if(!available||!audit){
+  host.dataset.comparison="unavailable";
+  clearDiagnostics();
   if(rows.childElementCount)rows.replaceChildren();delete rows.dataset.signature;
-  text($("journal-carto-audit-date"),"Latest live Cartographics sale · all tracked data");
-  text($("journal-carto-audit-result"),available?"No prospectively recorded sale yet. The next observed sale will capture its pre-sale estimate.":"");
+  text($("journal-carto-audit-date"),available?"No live cartographic payout recorded yet.":"");
+  text($("journal-carto-portfolio-title"),"Pre-sale tracked estimate");
+  text($("journal-carto-portfolio-amount"),"—");
+  text($("journal-carto-portfolio-note"),available?"The next live sale will capture the relevant tracked estimate before reconciliation.":"");
+  text($("journal-carto-scope-status"),available?"Awaiting a recorded sale":"");
+  text($("journal-carto-audit-result"),"");
   text($("journal-carto-audit-coverage"),"");
   host.dataset.review="false";
   return;
@@ -1386,22 +1435,35 @@ function drawCartoAudit(data){
  const basis=Number.isSafeInteger(base)&&Number.isSafeInteger(bonus)&&Number.isSafeInteger(base+bonus)?base+bonus:null;
  const comparable=Number.isSafeInteger(estimate)&&Number.isSafeInteger(basis);
  const gap=comparable?estimate-basis:null;
- const large=comparable&&Math.abs(gap)>Math.max(100000,basis*.10);
+ const matched=exact&&!prior&&comparable;
+ const large=matched&&Math.abs(gap)>Math.max(100000,basis*.10);
  const difference=(Number.isSafeInteger(estimate)&&Number.isSafeInteger(paid))?estimate-paid:null;
- text($("journal-carto-audit-date"),"Latest live sale · "+(journalUtc(audit.time)||audit.time)+" · "+audit.pages+(audit.pages===1?" receipt":" receipts")+(audit.grouped?" in recorded dock session":"")+" · all tracked data");
- journalValues(rows,[[named?"Pre-sale estimate · matched systems":"Pre-sale estimate · tracked portfolio",estimate],
-    ["Journal base value",base],["Journal discovery bonus",bonus],["Base + bonus",basis],["Actual total earnings",paid],
-    ["Estimate minus payout (unadjusted)",difference]],false);
- let message=exact&&!prior&&comparable?(large?"Review recommended: ":"Within review threshold: ")+
-    (gap===0?"estimate matches base + bonus.":"estimate "+(gap>0?"above":"below")+" base + bonus by "+fmt(Math.abs(gap)," Cr")+
+ text($("journal-carto-audit-date"),"Latest live sale · "+(journalUtc(audit.time)||audit.time)+" · "+audit.pages+(audit.pages===1?" receipt":" receipts")+(audit.grouped?" in recorded dock session":""));
+ journalValues(rows,[["Actual total earnings",paid],["Journal base value",base],["Journal discovery bonus",bonus],
+    ...(basis!==null&&basis!==paid?[["Base + bonus (comparison basis)",basis]]:[])],false);
+ text($("journal-carto-portfolio-title"),named?"Pre-sale estimate · reported systems":"Pre-sale estimate · tracked portfolio");
+ text($("journal-carto-portfolio-amount"),fmt(estimate," Cr"));
+ text($("journal-carto-portfolio-note"),named?(audit.knownSystems+" of "+audit.reportedSystems+" reported systems matched to a recorded estimate."):
+   "Estimate across tracked systems before this sale, not just the current expedition. Previously sold data may still be included.");
+ host.dataset.comparison=matched?"matched":"unverified";
+ text($("journal-carto-scope-status"),matched?(large?"Matching scope · review recommended":"Matching scope · within review threshold"):"Unverified scope · not directly comparable");
+ let message=matched?(large?"Review recommended: ":"Within review threshold: ")+
+    (gap===0?"estimate matches base + discovery bonus.":"estimate "+(gap>0?"above":"below")+" base + discovery bonus by "+fmt(Math.abs(gap)," Cr")+
     (basis>0?" ("+(Math.abs(gap)/basis*100).toFixed(1)+"%).":"."))
-    :difference!==null?"Unverified scope: estimate "+(difference===0?"matches actual payout.":(difference>0?"above":"below")+" actual payout by "+fmt(Math.abs(difference)," Cr")+".")
-    :"No reliable comparison yet; estimate or sale amounts are missing.";
- if(exact&&!prior&&!comparable)message="Matching systems recorded, but base or bonus is missing. No correction assessment.";
+    :exact&&!prior?"Matching system names were recorded, but the estimate or sale components are missing. No accuracy assessment."
+    :"The sale and tracked estimate do not have verified matching scope. The numerical difference is not a measurement of estimation error.";
  text($("journal-carto-audit-result"),message);
- host.dataset.review=exact&&!prior&&large?"true":"false";
- const coverage=named?audit.knownSystems+" of "+audit.reportedSystems+" named systems have a known estimate.":"Modern sale pages do not identify every system sold. Compare the portfolio and payout only if you sold all tracked data.";
- text($("journal-carto-audit-coverage"),coverage+(prior?" Earlier sales may still be included in the tracked estimate.":"")+" Raw sale estimates remain unchanged. Review threshold for matching named sales: more than 10% and 100,000 Cr. Actual payout may include other modifiers.");
+ host.dataset.review=large?"true":"false";
+ const coverage=named?(exact?"All reported systems matched.":"Some reported systems have no known estimate."):
+   "Modern sale receipts do not identify every system sold.";
+ text($("journal-carto-audit-coverage"),coverage+(prior?" Earlier sales may still be included in the tracked estimate.":"")+
+   (matched?" Review threshold: more than 10% and 100,000 Cr. Actual total earnings may include other modifiers.":" A complete turn-in after a confirmed empty checkpoint can establish a comparable calibration period."));
+ if(!matched&&difference!==null){
+  const saleKey=JSON.stringify([model?.commander,audit.time,audit.scope,audit.pages,estimate,paid]);
+  if(diagnostics.dataset.sale!==saleKey){diagnostics.open=false;diagnostics.dataset.sale=saleKey}
+  diagnostics.classList.remove("hidden");
+  journalValues(diagnosticRows,[["Estimate minus actual payout (not an accuracy error)",difference]],false);
+ }else clearDiagnostics();
 }
 function drawJournal(){
  const host=$("expedition-journal"),visible=current==="Expedition Journal";host.classList.toggle("hidden",!visible);
