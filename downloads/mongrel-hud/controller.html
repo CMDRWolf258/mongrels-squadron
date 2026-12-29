@@ -1128,7 +1128,7 @@ main.intel-wide>#intelTab{min-height:0;flex:1;overflow-y:auto;overflow-x:hidden;
     <div class="layout-actions"><select id="miningCompassMode"><option value="automatic">Activity-aware</option><option value="always">Always available</option></select><button type="button" id="miningCompassClear">CLEAR COMPASS TARGET</button></div>
     <div class="layout-hint">Activity-aware: standby for a mining-capable hangar, full guidance when a selected site has a fix. Always available keeps standby even without a hangar. Overlay visibility still takes priority.</div>
     <div class="notice" id="miningCompassNotice" aria-live="polite"></div>
-<details class="panel-extra"><summary>Mission Control display system</summary><div class="layout-hint">Tap a system to show its orders in the HUD.</div><div id="missionSystemChoices" class="mission-system-choices" role="group" aria-label="Mission Control display system"></div></details>
+<details class="panel-extra"><summary>Mission Control display system</summary><div class="layout-hint" id="missionCoverageStatus" role="status">Select a system to filter the bounded HUD snapshot.</div><a href="https://mongrels-squadron.pages.dev/operations/#daily-orders" target="_blank" rel="noopener noreferrer">Open full Mission Control ↗</a><div id="missionSystemChoices" class="mission-system-choices" role="group" aria-label="Mission Control display system"></div></details>
   </div>
   <details id="legacyOverlayOptions" class="legacy-overlay-options"><summary id="legacyOverlaySummary">LEGACY OVERLAY SETTINGS</summary>
   <div class="card"><h2>LEGACY LAYOUT</h2>
@@ -5227,10 +5227,19 @@ function render(){
   el("siteFeedStatus").textContent=feedStatus.ok===true?("Site feed updated "+(feed.generatedAt?age(feed.generatedAt)+" ago":"")):((feed.generatedAt?"Retained site feed · last good "+age(feed.generatedAt)+" ago · ":"Site feed · ")+diagnosticText(feedStatus));
   renderSavedSquadronReference(feedStatus.ok===true?null:scout.savedSquadron);
   var mission=feed.mission&&typeof feed.mission==="object"?feed.mission:{},missionOrders=Array.isArray(mission.orders)?mission.orders:[],missionSystems=Array.isArray(mission.systems)?mission.systems:Array.from(new Set(missionOrders.map(function(o){return o.system}).filter(Boolean)));
-  var wantedMission=state.missionSystem||"all";
-  if(!missionSystems.includes(wantedMission))wantedMission="all";
-  var missionChoices=[{name:"Top 5 across all Daily Order systems",value:"all"}].concat(
-    missionSystems.map(function(name){return {name:name,value:name}}));
+  var wantedMission=state.missionSystem||"all",totalOrders=Number.isSafeInteger(mission.orderCount)&&mission.orderCount>=missionOrders.length?mission.orderCount:null;
+  var missionCoverage=mission.orderCoverage||{},knownCounts=new Map();
+  if(totalOrders!==null&&missionCoverage.total===totalOrders&&missionCoverage.returned===missionOrders.length&&missionCoverage.omitted===totalOrders-missionOrders.length&&Array.isArray(missionCoverage.systemCounts)){
+    for(const row of missionCoverage.systemCounts)if(typeof row?.system==="string"&&Number.isSafeInteger(row.count)&&row.count>0)knownCounts.set(row.system.toLowerCase(),row.count);
+  }
+  if(wantedMission!=="all"&&!missionSystems.includes(wantedMission)){
+    if(totalOrders===missionOrders.length)wantedMission="all";
+    else missionSystems=[wantedMission,...missionSystems];
+  }
+  const missionOmitted=totalOrders===null?"Additional orders unknown":(totalOrders-missionOrders.length)+" orders outside this feed";
+  el("missionCoverageStatus").textContent=(totalOrders===null?"Active total unknown":totalOrders+" active orders")+" · "+missionOrders.length+" returned · "+missionOmitted+(missionCoverage.contextSystem?" · Refresh prioritized "+missionCoverage.contextSystem:"")+(missionCoverage.directoryComplete===false&&Number.isSafeInteger(missionCoverage.systemCount)&&missionCoverage.systemCount>missionSystems.length?" · "+(missionCoverage.systemCount-missionSystems.length)+" systems not listed":"")+". Select a system to filter the snapshot; open the website for the full board.";
+  var missionChoices=[{name:"Top 5 · critical / nearby / priority",value:"all"}].concat(
+    missionSystems.map(function(name){const n=knownCounts.get(String(name).toLowerCase());return {name:name+(n!==undefined?" ("+n+")":""),value:name}}));
   var missionHtml=missionChoices.map(function(choice){
     var active=wantedMission===choice.value;
     return '<button type="button" data-mission-system="'+escapeAttr(choice.value)+'" class="'+

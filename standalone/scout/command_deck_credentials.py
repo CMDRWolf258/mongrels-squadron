@@ -8,7 +8,7 @@ from hashlib import sha256
 from time import monotonic
 from website_credentials import CredentialStore,RavenCredentialStore
 from website_identity import check_identity,associate,valid_token
-from website_feed import fetch_feed,SECTIONS
+from website_feed import fetch_feed,SECTIONS,system_name
 from inventory import stamp
 from datetime import datetime,timezone
 import json
@@ -44,7 +44,7 @@ FEED_MESSAGES={"not_checked":"Refresh squadron data to retrieve a read-only snap
     "feed_identity_mismatch":"Squadron snapshot identity mismatch.",
     "feed_timestamp_unverified":"Squadron snapshot timestamp could not be verified.",
     **{k:v for k,v in MESSAGES.items() if k not in ("not_checked","checking","expired","scope_changed")}}
-FEED_FIELDS={"Mission Control":("system","faction","task","priority","status","current","target","unit"),
+FEED_FIELDS={"Mission Control":("system","faction","task","priority","current","target","unit","remaining","coverage","recordedSubtotal","observedAt","revision","workCycleEndsAt"),
     "Trade":("title","commodity","origin","destination","profitPerTon","loopProfit","priority","updatedAt"),
     "Scout jobs":("system","status","rewardMillions","claimMine","latestScoutAt"),
     "Fleet carriers":("name","callsign","role","relationship"),
@@ -76,15 +76,28 @@ def bounded_feed(data):
         total=count_data.get(name) if isinstance(count_data,dict) else None
         omitted=data.get("omitted")
         extra=omitted.get(name,0) if isinstance(omitted,dict) else 0
-        result["sections"].append({"name":name,"count":total if type(total) is int and 0<=total<=10**7 else None,
-            "omitted":len(rows)-min(6,len(rows))+(extra if type(extra) is int and 0<=extra<=10**7 else 0),
-            "rows":[{key:clean(row.get(key)) for key in FEED_FIELDS[name]} for row in rows[:6]]})
+        total=total if type(total) is int and 0<=total<=10**7 else None
+        omitted_count=len(rows)-min(6,len(rows))+(extra if type(extra) is int and 0<=extra<=10**7 else 0)
+        section={"name":name,"count":total,"omitted":omitted_count,
+                 "rows":[{key:clean(row.get(key)) for key in FEED_FIELDS[name]} for row in rows[:6]]}
+        if name=="Mission Control":
+            # Total is authoritative even on older servers that omit rows.
+            # Re-projection of the six-row frame is idempotent.
+            for row in section["rows"]:
+                end=stamp(row.get("workCycleEndsAt"))
+                if end is not None and datetime.now(timezone.utc)>=end:
+                    row.update(current=None,remaining=None,recordedSubtotal=None,coverage="Work cycle ended · refresh")
+            section["count"]=total if total is not None and total>=len(rows) else None
+            section["omitted"]=total-len(section["rows"]) if section["count"] is not None else None
+            coverage=data.get("missionCoverage")
+            if isinstance(coverage,dict):section["contextSystem"]=system_name(coverage.get("contextSystem")) or None
+        result["sections"].append(section)
     while len(json.dumps(result,ensure_ascii=True).encode("ascii"))>18000:
         section=max(result["sections"],key=lambda s:len(s["rows"]))
         if not section["rows"]:
             return None
         section["rows"].pop()
-        section["omitted"]+=1
+        if section["omitted"] is not None:section["omitted"]+=1
     return result
 
 
@@ -167,7 +180,7 @@ class SavedCredentialCheck:
         self.set_status("commander_matched")
         return True
 
-    def refresh_feed(self,scope):
+    def refresh_feed(self,scope,context_system=None):
         if self.closed or self.future is not None:
             return False
         self.poll(scope)
@@ -189,7 +202,7 @@ class SavedCredentialCheck:
         self.pending=(scope,fingerprint(token))
         self.kind="feed"
         try:
-            self.future=self.executor.submit(self.fetch,token,scope[1])
+            self.future=self.executor.submit(self.fetch,token,scope[1],**({"context_system":system_name(context_system)} if system_name(context_system) else {}))
         except RuntimeError:
             self.pending=None
             self.kind=None

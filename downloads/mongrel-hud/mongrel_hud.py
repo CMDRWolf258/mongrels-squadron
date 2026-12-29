@@ -2030,6 +2030,61 @@ def iso_age(value: str | None) -> str:
 
 
 
+def mission_order_view(mission, selected="all", context=""):
+    """Stable HUD's read-only display scope; never substitute capped row counts for totals."""
+    def norm(v):return " ".join(v.split()).casefold() if isinstance(v,str) else ""
+    def count(v):return v if type(v) is int and 0<=v<=10**7 else None
+    raw=mission.get("orders")
+    rows=[r for r in raw if isinstance(r,dict)] if isinstance(raw,list) else []
+    total=count(mission.get("orderCount"))
+    if total is not None and total<len(rows):total=None
+    if selected!="all":
+        wanted=norm(selected)
+        systems=mission.get("systems")
+        names={norm(v) for v in systems if isinstance(v,str)} if isinstance(systems,list) else set()
+        names.update(norm(r.get("system")) for r in rows)
+        if wanted not in names and total==len(rows):selected="all"
+    if selected!="all":
+        wanted=norm(selected)
+        filtered=[r for r in rows if norm(r.get("system"))==wanted]
+        coverage=mission.get("orderCoverage")
+        coverage=coverage if isinstance(coverage,dict) else {}
+        counts=coverage.get("systemCounts")
+        qualified=(total is not None and count(coverage.get("total"))==total and
+                    count(coverage.get("returned"))==len(rows) and count(coverage.get("omitted"))==total-len(rows))
+        matches=[count(r.get("count")) for r in counts if isinstance(r,dict) and norm(r.get("system"))==wanted] if qualified and isinstance(counts,list) else []
+        scoped=matches[0] if len(matches)==1 and matches[0] is not None and len(filtered)<=matches[0]<=total else None
+        total=len(filtered) if total==len(rows) else scoped
+        rows=filtered
+    priority={"critical":0,"urgent":0,"high":1,"priority":1,"normal":2,"standard":2,"medium":2,"low":3}
+    def key(r):
+        rank=priority.get(norm(r.get("priority")),4)
+        local=bool(norm(context) and norm(r.get("system"))==norm(context))
+        return (0 if rank==0 else 1 if local else 2,rank,not local,norm(r.get("system")),norm(r.get("id")),norm(r.get("task")))
+    return sorted(rows,key=key),total,selected
+
+def mission_hidden_label(total,returned,displayed):
+    if total is None:
+        return (f"AT LEAST {returned-displayed} MORE · " if returned>displayed else "")+"ADDITIONAL ORDERS UNKNOWN · WEBSITE MISSION CONTROL"
+    omitted=total-displayed
+    return f"{omitted} MORE ORDERS · WEBSITE MISSION CONTROL" if omitted>0 else ""
+
+def mission_read_current(feed,status,progress=None,now=None,cycle_end=None):
+    if not isinstance(status,dict) or status.get("ok") is not True:return False
+    now=now or datetime.now(timezone.utc)
+    def fresh(value,limit):
+        try:
+            age=(now-datetime.fromisoformat(str(value).replace("Z","+00:00"))).total_seconds()
+            return -5<=age<=limit
+        except (ValueError,TypeError,OverflowError):return False
+    if not fresh(feed.get("generatedAt"),300):return False
+    if cycle_end:
+        try:
+            if now>=datetime.fromisoformat(str(cycle_end).replace("Z","+00:00")):return False
+        except (ValueError,TypeError,OverflowError):return False
+    return progress is None or (progress.get("coverageState")=="complete" and fresh(progress.get("observedAt"),600))
+
+
 def normalized_module_text(value: Any) -> str:
     text = str(value or "").upper()
     for source, target in (("0", "O"), ("|", "I")):
@@ -10780,7 +10835,7 @@ class MongrelHudApp:
         text = " ".join(str(value or "").split())
         return text if len(text) <= length else text[: max(1, length - 1)] + "…"
 
-    def site_panel_texts(self) -> dict[str, str]:
+    def site_panel_texts(self,now=None) -> dict[str, str]:
         state = self.scout_state()
         feed = state.get("siteFeed") if isinstance(state.get("siteFeed"), dict) else {}
         feed_status = state.get("siteFeedStatus") if isinstance(state.get("siteFeedStatus"), dict) else {}
@@ -10795,11 +10850,13 @@ class MongrelHudApp:
             }
 
         mission = feed.get("mission") if isinstance(feed.get("mission"), dict) else {}
+        location=state.get("system") if isinstance(state.get("system"),dict) else {}
+        orders,total,_=mission_order_view(mission,context=location.get("name"))
         mission_lines = [
             "MISSION CONTROL",
-            f"ORDERS {int(mission.get('orderCount') or 0)}   ATTENTION {int(mission.get('attentionCount') or 0)}",
+            f"ORDERS {total if total is not None else '—'}   ATTENTION {int(mission.get('attentionCount') or 0)}",
         ]
-        orders = mission.get("orders") if isinstance(mission.get("orders"), list) else []
+        if not mission_read_current(feed,feed_status,now=now):mission_lines.append("STALE / UNVERIFIED")
         for row in orders[:5]:
             if not isinstance(row, dict):
                 continue
@@ -10809,8 +10866,11 @@ class MongrelHudApp:
             progress = row.get("progress") if isinstance(row.get("progress"), dict) else {}
             target_value = progress.get("target")
             current_value = progress.get("current")
-            if isinstance(target_value, (int, float)) and isinstance(current_value, (int, float)):
+            if mission_read_current(feed,feed_status,progress,now=now,cycle_end=row.get("workCycleEndsAt")) and isinstance(target_value, (int, float)) and isinstance(current_value, (int, float)):
                 mission_lines.append(f"  {current_value:g} / {target_value:g} {progress.get('unit') or ''} · {float(progress.get('percent') or 0):.0f}%")
+            elif target_value is not None:
+                mission_lines.append("  PROGRESS UNVERIFIED")
+        if hidden:=mission_hidden_label(total,len(orders),min(5,len(orders))):mission_lines.append(hidden)
         attention = mission.get("attention") if isinstance(mission.get("attention"), list) else []
         if attention:
             mission_lines.extend(["", "WATCH"])
@@ -11537,21 +11597,20 @@ class MongrelHudApp:
                     y += 19*scale
             return width, round(y + 8 * scale)
 
-        all_orders = [row for row in (mission.get("orders") if isinstance(mission.get("orders"), list) else []) if isinstance(row, dict)]
-        systems = [str(value or "").strip() for value in (mission.get("systems") if isinstance(mission.get("systems"), list) else []) if str(value or "").strip()]
-        selected = self.mission_system_filter()
-        if selected != "all" and selected not in systems:
-            selected = "all"
-        orders = all_orders if selected == "all" else [row for row in all_orders if str(row.get("system") or "").strip() == selected]
-
-        self._draw_text(canvas, 8 * scale, y, f"{int(mission.get('orderCount') or 0)} ORDERS", scale, 10, HUD_WHITE, True)
+        location=state.get("system") if isinstance(state.get("system"),dict) else {}
+        status=state.get("siteFeedStatus") if isinstance(state.get("siteFeedStatus"),dict) else {}
+        orders,total,selected=mission_order_view(mission,self.mission_system_filter(),location.get("name"))
+        self._draw_text(canvas, 8 * scale, y, f"{total if total is not None else '—'} ORDERS", scale, 10, HUD_WHITE, True)
         filter_label = "TOP 5 · ALL SYSTEMS" if selected == "all" else selected
         self._draw_text(canvas, width - 8 * scale, y, self.clip_line(filter_label, 34), scale, 9, HUD_CYAN, True, "ne"); y += 23 * scale
 
         visible = orders[:5]
         if not visible:
-            self._draw_text(canvas, 8 * scale, y, "NO ORDERS FOR SELECTED SYSTEM", scale, 10, HUD_MUTED, True)
-            return width, round(y + 30 * scale)
+            label="NO ACTIVE ORDERS IN THIS SCOPE" if total==0 else "NO ORDERS RETURNED FOR THIS SCOPE"
+            self._draw_text(canvas,8*scale,y,label,scale,10,HUD_MUTED,True);y+=22*scale
+            if hidden:=mission_hidden_label(total,len(orders),0):
+                self._draw_text(canvas,8*scale,y,hidden,scale,8,HUD_AMBER,True,"nw",width-16*scale);y+=23*scale
+            return width, round(y + 8 * scale)
 
         groups: list[tuple[str, list[dict[str, Any]]]] = []
         by_system: dict[str, list[dict[str, Any]]] = {}
@@ -11593,14 +11652,20 @@ class MongrelHudApp:
 
                 progress = row.get("progress") if isinstance(row.get("progress"), dict) else {}
                 target = progress.get("target"); current = progress.get("current")
-                if isinstance(target, (int, float)) and target > 0 and isinstance(current, (int, float)):
+                if mission_read_current(feed,status,progress,cycle_end=row.get("workCycleEndsAt")) and isinstance(target, (int, float)) and target > 0 and isinstance(current, (int, float)):
                     pct = float(progress.get("percent") or 0)
                     color = HUD_GREEN if progress.get("met") else HUD_CYAN
                     self._draw_progress(canvas, 18 * scale, y, width - 175 * scale, pct, scale, color)
                     value = f"{current:g}/{target:g} {progress.get('unit') or ''}  {pct:.0f}%"
                     self._draw_text(canvas, width - 8 * scale, y - 5 * scale, value, scale, 9, color, True, "ne")
                     y += 18 * scale
+                elif target is not None:
+                    self._draw_text(canvas,18*scale,y,"PROGRESS UNVERIFIED",scale,9,HUD_AMBER);y+=18*scale
                 y += 6 * scale
+        if hidden:=mission_hidden_label(total,len(orders),len(visible)):
+            item=self._draw_text(canvas,8*scale,y,hidden,scale,8,HUD_AMBER,True,"nw",width-16*scale)
+            bounds=canvas.bbox(item)
+            y=max(y+20*scale,float(bounds[3])+4*scale) if bounds else y+20*scale
         return width, round(y + 3 * scale)
 
     def _render_alert_group_canvas(self, canvas: tk.Canvas, scale: float, flash_on: bool, *, kind: str, title: str, color: str) -> tuple[int, int]:

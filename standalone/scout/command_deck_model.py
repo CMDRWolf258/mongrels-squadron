@@ -122,7 +122,7 @@ def frame(snapshot,bridge,*,age,bridge_open=False,reporting_capable=False,report
             rows={s["name"]:s for s in sections if isinstance(s,dict) and isinstance(s.get("name"),str)}
             # Apply the same explicit bounded field projection at the renderer boundary.
             feed=bounded_feed({"status":"feed_ready","scope":"website_snapshot_not_live_game",
-                "generatedAt":source.get("generatedAt"),"tabs":{k:v.get("rows") for k,v in rows.items()},
+                "generatedAt":source.get("generatedAt"),"missionCoverage":{"contextSystem":rows.get("Mission Control",{}).get("contextSystem")},"tabs":{k:v.get("rows") for k,v in rows.items()},
                 "counts":{k:v.get("count") for k,v in rows.items()},"omitted":{k:v.get("omitted") for k,v in rows.items()}})
             if feed is not None:
                 connection_state["feed"]=feed

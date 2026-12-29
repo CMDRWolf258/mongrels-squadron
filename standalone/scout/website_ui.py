@@ -316,7 +316,10 @@ class WebsiteDialog:
             button.configure(state="disabled")
         self.entry.configure(state="disabled")
         self.status.set("Checking identity and retrieving squadron snapshot…")
-        self.future=self.worker.submit(fetch_feed,self.pending_token,self.pending_scope[1])
+        from navigation_observation import project_navigation
+        navigation=project_navigation((self.app.last_snapshot or {}).get("navigationObservation"))
+        self.future=self.worker.submit(fetch_feed,self.pending_token,self.pending_scope[1],
+                                       context_system=(navigation.get("system") or {}).get("name"))
         self.after_id=self.window.after(100,self.poll)
 
     def render_feed(self):

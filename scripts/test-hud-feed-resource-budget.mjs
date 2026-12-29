@@ -10,6 +10,7 @@ import * as cycles from '../lib/daily-order-cycle.js';
 // rather than CPU milliseconds.
 const LEGACY_FEED_SHA256='425264140b846d612272bb78c362ccf1a659d81384064ba788896024d2679fda';
 const PRIOR_FEED_SHA256='4a26cc6a45fb260d9614c280c310c094a2e98b87c4b4a84f99410c969b6ee289';
+const CONTEXT_FEED_SHA256='cd649006b667a1ec0f05722319096e3598f431026a5654c352e9b41da078d1ec';
 const EXPECTED_FEED_SHA256='bc21dbfeab0ec2ac50e26fdbc7f6ce63ebf5df63634738b2e2a19d276d825523';
 const stamp='2026-10-04T18:00:00.000Z';
 const RealDate=Date;
@@ -55,7 +56,18 @@ assert.equal(feed.scout.jobs.length,245);
 assert.deepEqual(feed.carriers,[]);
 assert.deepEqual(feed.carrierDialogue,{});
 assert.equal(feed.carrierDialogueUpdatedAt,null);
-assert.equal(createHash('sha256').update(JSON.stringify(feed)).digest('hex'),EXPECTED_FEED_SHA256,'Feed must preserve the qualified response contract');
+assert.equal(createHash('sha256').update(JSON.stringify(feed)).digest('hex'),CONTEXT_FEED_SHA256,'Pin the new context/coverage response');
+assert.equal(feed.mission.orderCoverage.total,10);
+assert.equal(feed.mission.orderCoverage.returned,10);
+assert.equal(feed.mission.orderCoverage.omitted,0);
+assert.equal(feed.mission.cycleId,'fixture');
+// Verify the entire prior qualified response, stripping exactly the
+// intentional additive context/cycle fields. No unrelated contract drift.
+const beforeContext=structuredClone(feed);
+delete beforeContext.mission.cycleId;
+delete beforeContext.mission.orderCoverage;
+for(const row of beforeContext.mission.orders){delete row.workCycleId;delete row.workCycleEndsAt;}
+assert.equal(createHash('sha256').update(JSON.stringify(beforeContext)).digest('hex'),EXPECTED_FEED_SHA256,'Preserve entire prior feed after removing additive context fields');
 // The intentional contract change is null rather than a fabricated zero for
 // strategy-only rows with no influence observation. Verify the entire old
 // response is recovered by reverting precisely that projection.
@@ -64,7 +76,7 @@ assert.ok(unknownRows.length>0,'Fixture must exercise unknown influence');
 // The fixture route has no per-ton estimate. Its loop estimate remains valid.
 assert.equal(feed.trade.routes[0].profitPerTon,null);
 assert.equal(feed.trade.routes[0].loopProfit,1000000);
-const legacyFeed=structuredClone(feed);
+const legacyFeed=structuredClone(beforeContext);
 legacyFeed.trade.routes[0].profitPerTon=0;
 assert.equal(createHash('sha256').update(JSON.stringify(legacyFeed)).digest('hex'),PRIOR_FEED_SHA256,
   'Only the unknown per-ton estimate should differ from the previous qualified fixture');

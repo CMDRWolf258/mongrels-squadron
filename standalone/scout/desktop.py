@@ -490,7 +490,10 @@ class Desktop:
         service=getattr(self,"deck_credential_check",None)
         if not command_deck_available() or self.closed or service is None or getattr(self,"command_deck_preview",None) is None:
             return False
-        return service.refresh_feed(self.deck_identity_scope())
+        scope=self.deck_identity_scope()
+        from navigation_observation import project_navigation
+        navigation=project_navigation((self.last_snapshot or {}).get("navigationObservation")) if scope else {}
+        return service.refresh_feed(scope,(navigation.get("system") or {}).get("name"))
 
     def close_deck_identity(self):
         service=getattr(self,"deck_credential_check",None)

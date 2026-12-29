@@ -101,6 +101,8 @@ jobs:
           node --experimental-default-type=module scripts/smoke-hud-feed.mjs
           node --experimental-default-type=module scripts/test-order-progress-web.mjs
           python3 scripts/test-order-progress-coverage.py
+          node --experimental-default-type=module scripts/test-order-feed-context.mjs
+          python3 scripts/test_order_feed_context.py
           python3 scripts/test-overlay-operations-layout.py
           python3 scripts/test-overlay-operations-frame.py
           node --experimental-default-type=module scripts/smoke-hud-manifest.mjs

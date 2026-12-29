@@ -96,7 +96,7 @@ with TemporaryDirectory() as tmp:
     assert not service.refresh_feed(scope)
     raw={"status":"feed_ready","scope":"website_snapshot_not_live_game","commander":"Wolf258",
          "generatedAt":datetime.now(timezone.utc).isoformat(),
-         "tabs":{name:[] for name in SECTIONS},"counts":{"Mission Control":8},
+         "tabs":{name:[] for name in SECTIONS},"counts":{"Mission Control":10},
          "omitted":{"Mission Control":2},"private":token}
     raw["tabs"]["Mission Control"]=[{"system":"Diaba","task":"Trade","current":5,"target":10,"token":token}]*8
     worker.tasks[-1].set_result(raw)
@@ -108,7 +108,7 @@ with TemporaryDirectory() as tmp:
     assert section["rows"][0]["current"]==5
     assert token not in json.dumps(view)
     rendered=frame(None,None,age=None,connections=view)
-    assert rendered["connections"]["feed"]["sections"][0]["count"]==8
+    assert rendered["connections"]["feed"]["sections"][0]["count"]==10
     assert token.encode() not in encode(rendered)
     clock[0]=121
     service.poll(scope)
