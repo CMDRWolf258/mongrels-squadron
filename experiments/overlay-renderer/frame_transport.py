@@ -33,6 +33,26 @@ def checked_limit(limit):
 MAX_AGE=5.0
 OFFLINE={"schema":1,"connected":False,"currentSystem":None}
 
+def sanitize_coordinate_navigation(value, frame):
+    if not frame["connected"] or not isinstance(value,dict):
+        return None
+    name, system, body = (label(value.get(k)) for k in ("name","system","body"))
+    identity, state = value.get("id"), value.get("state")
+    if (not name or not system or not body or system != frame.get("currentSystem")
+            or not body.casefold().startswith((system+" ").casefold())
+            or not isinstance(identity,str) or not re.fullmatch(r"[0-9a-f]{32}",identity)
+            or state not in ("active","held","arrived")):
+        return None
+    distance=number(value.get("distance"),0,math.pi*1e10)
+    bearing=number(value.get("bearing"),0,360)
+    relative=number(value.get("relative"),-180,180) if bearing is not None else None
+    if state=="arrived":
+        if distance is None: return None
+        bearing=relative=None
+    return dict(id=identity,name=name,system=system,body=body,state=state,
+                distance=distance,bearing=bearing,relative=relative)
+
+
 def sanitize(frame):
     if not isinstance(frame,dict) or type(frame.get("schema")) is not int or frame["schema"]!=1:
         raise ValueError("invalid_frame_schema")
@@ -44,6 +64,9 @@ def sanitize(frame):
     state={"system":{"name":frame.get("currentSystem")},"navigation":nav,
            "savedNavigation":frame.get("savedNavigation")}
     result = navigation_frame(state,connected=frame["connected"],age=0)
+    if "presentationPanels" not in frame or (isinstance(frame["presentationPanels"],list) and "navigation" in frame["presentationPanels"]):
+        coordinates=sanitize_coordinate_navigation(frame.get("coordinateNavigation"),result)
+        if coordinates is not None: result["coordinateNavigation"]=coordinates
     mining = sanitize_mining(frame.get("mining"), result)
     if mining is not None:
         result["mining"] = mining

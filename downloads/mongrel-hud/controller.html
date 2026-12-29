@@ -1178,6 +1178,20 @@ main.intel-wide>#intelTab{min-height:0;flex:1;overflow-y:auto;overflow-x:hidden;
 
 
   <section id="navigationPanel" class="hidden">
+  <div class="card" id="coordinateNavigationCard">
+    <h2>SURFACE NAVIGATION</h2>
+    <div class="status" id="coordinateBody">Waiting for a verified surface position.</div>
+    <div class="layout-hint">Choose a coordinate on your current body. The Advanced Navigation overlay provides bearing, direction and surface distance. Targets are local to this HUD session.</div>
+    <label for="coordinateName">Destination name (optional)</label><input id="coordinateName" type="text" maxlength="80" placeholder="Landing site, canyon, point of interest">
+    <div class="ship-route-settings">
+      <div><label for="coordinateLat">Latitude (−90 to 90)</label><input id="coordinateLat" type="number" min="-90" max="90" step="any" inputmode="decimal" placeholder="0.0000"></div>
+      <div><label for="coordinateLon">Longitude (−180 to 180)</label><input id="coordinateLon" type="number" min="-180" max="180" step="any" inputmode="decimal" placeholder="0.0000"></div>
+      <div><label for="coordinateRadius">Arrival range (m)</label><input id="coordinateRadius" type="number" min="1" max="10000" step="1" value="25" inputmode="numeric"></div>
+    </div>
+    <div class="layout-actions"><button type="button" id="coordinateSet" disabled>SET SURFACE TARGET</button><button type="button" id="coordinateReset">RESET FORM</button><button type="button" id="coordinateClear" disabled>CLEAR TARGET</button></div>
+    <div class="status" id="coordinateTarget">No surface target selected.</div>
+    <div class="layout-hint" id="coordinateNotice" role="status"></div>
+  </div>
   <p class="layout-hint">Copy a system name on your PC (Ctrl+C), then tap PASTE FROM PC beside a route field. The paired HUD reads the Windows clipboard only when tapped.</p>
   <div class="card">
     <h2>PLOT A ROUTE</h2>
@@ -5178,6 +5192,7 @@ function render(){
   renderRavenCart();
   renderSourcingControls();
   renderRouteControls();
+  renderCoordinateNavigation();
   renderSurveyorControls();
   renderFlightLink(state);
   var trade=(state.scout&&state.scout.tradeActivity)||{};
@@ -6110,6 +6125,59 @@ el("carrierCheck").onclick=async function(){
     setText(el("carrierPlotStatus"),"Carrier result not loaded · "+reason);
   }
   finally{carrierRouteBusy=false;renderRouteControls()}
+};
+var coordinateContext=null,coordinateDraft=false,coordinateBusy=false;
+function renderCoordinateNavigation(){
+  const v=(state&&state.coordinateNavigation)||{},t=v.target,g=v.guidance;
+  if(!coordinateDraft&&!coordinateBusy)coordinateContext=v.context||null;
+  const shifted=coordinateDraft&&coordinateContext!==v.context;
+  const bodyText=v.context?"Current body · "+v.body:"Waiting for a verified surface position.";
+  const put=(id,text)=>{if(el(id).textContent!==text)el(id).textContent=text};
+  put("coordinateBody",shifted?"Position changed · reset the form before targeting another body.":bodyText);
+  el("coordinateSet").disabled=coordinateBusy||!coordinateContext||coordinateContext!==v.context;
+  el("coordinateClear").disabled=coordinateBusy||!t;
+  el("coordinateReset").disabled=coordinateBusy;
+  put("coordinateTarget",!t?"No surface target selected.":t.name+" · "+t.body+" · "+t.latitude.toFixed(5)+", "+t.longitude.toFixed(5)+" · "+(g?(g.state==="arrived"?"Arrived":g.state==="held"?"Position held":g.distance===null?"Bearing available":g.distance>=1000?(g.distance/1000).toFixed(2)+" km":Math.round(g.distance)+" m")+" · arrival "+t.arrivalRadius+" m":"Waiting for a verified fix on target body"));
+}
+for(const id of ["coordinateName","coordinateLat","coordinateLon","coordinateRadius"]){
+  el(id).oninput=function(){
+    if(!coordinateDraft)coordinateContext=((state&&state.coordinateNavigation)||{}).context||null;
+    coordinateDraft=true;renderCoordinateNavigation();
+  };
+}
+function resetCoordinateForm(){
+  for(const id of ["coordinateName","coordinateLat","coordinateLon"])el(id).value="";
+  el("coordinateRadius").value="25";coordinateDraft=false;
+  coordinateContext=((state&&state.coordinateNavigation)||{}).context||null;
+}
+el("coordinateReset").onclick=function(){resetCoordinateForm();el("coordinateNotice").textContent="";renderCoordinateNavigation()};
+el("coordinateSet").onclick=async function(){
+  if(coordinateBusy||el("coordinateSet").disabled)return;
+  const raw=["coordinateLat","coordinateLon","coordinateRadius"].map(id=>el(id).value.trim());
+  const [latitude,longitude,arrivalRadius]=raw.map(Number);
+  if(raw.some(v=>!v)||!Number.isFinite(latitude)||latitude < -90||latitude > 90||
+     !Number.isFinite(longitude)||longitude < -180||longitude > 180||!Number.isFinite(arrivalRadius)||arrivalRadius < 1||arrivalRadius > 10000){
+    el("coordinateNotice").textContent="Enter valid latitude, longitude and arrival range.";return;
+  }
+  coordinateBusy=true;renderCoordinateNavigation();
+  try{
+    const result=await api("/api/surface-coordinate-target",{action:"set",context:coordinateContext,name:el("coordinateName").value,latitude,longitude,arrivalRadius});
+    if(!result.ok)throw new Error("Target not confirmed");
+    resetCoordinateForm();el("coordinateNotice").textContent="Surface target set. Enable Route Director in Overlay Studio to see the compass.";
+    await load(true);
+  }catch(e){el("coordinateNotice").textContent="Target not set · "+e.message}
+  finally{coordinateBusy=false;renderCoordinateNavigation()}
+};
+el("coordinateClear").onclick=async function(){
+  if(coordinateBusy)return;
+  coordinateBusy=true;renderCoordinateNavigation();
+  try{
+    const result=await api("/api/surface-coordinate-target",{action:"clear"});
+    if(!result.ok)throw new Error("Clear not confirmed");
+    el("coordinateNotice").textContent="Surface target cleared. Galaxy and mining navigation unchanged.";
+    await load(true);
+  }catch(e){el("coordinateNotice").textContent="Clear not confirmed · "+e.message}
+  finally{coordinateBusy=false;renderCoordinateNavigation()}
 };
 el("routePlot").onclick=async function(){
   if(routeControlBusy)return;

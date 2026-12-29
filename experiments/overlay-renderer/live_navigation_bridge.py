@@ -27,7 +27,7 @@ from scout_intel_frame import scout_intel_frame
 from alerts_frame import alerts_frame
 from utility_frame import mining_intel,route_itinerary,sanitize_notes
 
-def capture_navigation(app,clock=None,*,itinerary=False):
+def capture_navigation(app,clock=None,*,itinerary=False,coordinates=True):
     # Capture connection, timestamp, and route projection under the SAME
     # HUD lock. Never copy or serialize the full private snapshot.
     with app.lock:
@@ -79,6 +79,10 @@ def capture_navigation(app,clock=None,*,itinerary=False):
                 nav={}
         frame=navigation_frame({"system":state.get("system"),"navigation":nav,"savedNavigation":saved},
                                 connected=connected,age=age)
+        reader=getattr(app,"coordinate_navigation_view_locked",None)
+        if coordinates and frame["connected"] and callable(reader):
+            guidance=reader().get("guidance")
+            if guidance is not None: frame["coordinateNavigation"]=guidance
         if itinerary and frame.get("navigation"):
             data=route_itinerary(frame,route,nav.get("waypointIndex"),getattr(app,"navigation_arrival",{}),time.monotonic())
             if data is not None:frame["routeItinerary"]=data
@@ -253,7 +257,7 @@ def capture_panels(app, surface, *, combat=False, carrier=False, logistics=False
         if mapping(app.target_scan_status).get("phase")=="capturing":
             if focus_latch is not None: focus_latch.reset()
             return dict(OFFLINE)
-        frame = capture_navigation(app,itinerary=show_itinerary)
+        frame = capture_navigation(app,itinerary=show_itinerary,coordinates=not unified or "navigation" in selected)
         stamp=getattr(app,"last_scout_success_monotonic",None)
         age=time.monotonic()-stamp if type(stamp) in (int,float) else None
         discovery_queue=getattr(app,"_advanced_discovery_queue",None)

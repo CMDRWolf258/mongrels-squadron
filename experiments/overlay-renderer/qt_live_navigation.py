@@ -134,7 +134,7 @@ def main():
     box=RendererFrameReader(mailbox)
     timer=QTimer(app);timer.setInterval(100)
     nav_opacity=widget.windowOpacity() if widget is not None else 1.0
-    state={"ghost":False,"pending":False,"last":None,"started":0,"loaded":not enabled("navigation"),"exit":0}
+    state={"ghost":False,"pending":False,"last":None,"visibleCoordinate":None,"started":0,"loaded":not enabled("navigation"),"exit":0}
     import time
     mining=None
     survey=None
@@ -282,8 +282,13 @@ def main():
         return state["loaded"] and not state["pending"] and state["last"] is not None
     def render_navigation(full):
         frame=nav_only(full)
-        nav_idle="navigation" in full.get("presentationPanels",()) and frame["connected"] and not (frame.get("navigation",{}).get("active") or frame.get("navigation",{}).get("completed") or frame.get("savedNavigation"))
+        nav_idle="navigation" in full.get("presentationPanels",()) and frame["connected"] and not (frame.get("navigation",{}).get("active") or frame.get("navigation",{}).get("completed") or frame.get("savedNavigation") or frame.get("coordinateNavigation"))
         signature=json.dumps(frame,sort_keys=True)
+        coordinate_id=(frame.get("coordinateNavigation") or {}).get("id")
+        if state["visibleCoordinate"] is not None and coordinate_id!=state["visibleCoordinate"]:
+            widget.hide()
+            page.setVisible(True)
+            state["visibleCoordinate"]=None
         if state["ghost"]!=nav_idle and widget.isVisible():
             widget.setWindowOpacity(nav_opacity*(.20 if nav_idle else 1))
             state["ghost"]=nav_idle
@@ -307,6 +312,13 @@ def main():
                 nav=frame.get("navigation",{})
                 saved=frame.get("savedNavigation")
                 expected=("REFUEL REQUIRED" if nav.get("refuelPending") else "ROUTE ACTIVE") if nav.get("active") else "ARRIVED" if nav.get("completed") else "SAVED · UNVERIFIED" if saved else "STANDBY" if frame["connected"] else "OFFLINE"
+                coord=frame.get("coordinateNavigation")
+                if coord:
+                    expected={"active":"SURFACE TARGET","held":"POSITION HELD","arrived":"ARRIVED"}[coord["state"]]
+                    if observed.get("surfaceName")!=coord["name"] or observed.get("surfaceBody")!=coord["body"] or observed.get("surfaceVisible") is not True:
+                        raise ValueError("surface_navigation_content_mismatch")
+                elif observed.get("surfaceVisible") is not False:
+                    raise ValueError("unexpected_surface_navigation")
                 if observed.get("state")!=expected or type(observed.get("fits")) is not bool:
                     raise ValueError("invalid_render")
                 if expected=="ROUTE ACTIVE":
@@ -335,7 +347,9 @@ def main():
                 state["ghost"]=nav_idle
                 widget.setWindowOpacity(nav_opacity*(.20 if nav_idle else 1))
                 widget.show()
+                state["visibleCoordinate"]=coordinate_id
             else:
+                state["visibleCoordinate"]=None
                 widget.hide()
                 page.setVisible(True)
             report(event="frame",state=observed["state"],visible=widget.isVisible())
@@ -346,6 +360,9 @@ def main():
             current:document.getElementById('current').textContent,
             remaining:document.getElementById('remaining').textContent,
             jumps:document.getElementById('jumps').textContent,
+            surfaceName:document.getElementById('surfaceName').textContent,
+            surfaceBody:document.getElementById('surfaceBody').textContent,
+            surfaceVisible:!document.getElementById('surfaceFace').hidden,
             fits:document.documentElement.scrollWidth<=innerWidth+1 &&
                 document.querySelector('.shell').getBoundingClientRect().bottom<=innerHeight+1
         })""",0,done)

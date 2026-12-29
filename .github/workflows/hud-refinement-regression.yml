@@ -27,6 +27,8 @@ on:
       - 'scripts/test-mining-browser-controller.mjs'
       - 'scripts/test-hud-pairing-browser.py'
       - 'scripts/test_hud_profile_tablet.py'
+      - 'scripts/test-surface-coordinate-navigation.py'
+      - 'scripts/test-surface-coordinate-navigation.mjs'
       - 'scripts/smoke-mongrel-scout.mjs'
       - '.github/workflows/hud-refinement-regression.yml'
   workflow_dispatch:
@@ -50,6 +52,8 @@ jobs:
         run: python -m py_compile downloads/mongrel-hud/mongrel_hud.py downloads/mongrel-scout/load.py downloads/mongrel-scout/surveyor.py
       - name: HUD and controller refinements
         run: |
+          python scripts/test-surface-coordinate-navigation.py
+          node --test scripts/test-surface-coordinate-navigation.mjs
           python scripts/test_hud_refinement.py
           python scripts/test-hud-controller-voice-projection.py
           python scripts/test_squad_bgs_display.py
@@ -115,6 +119,8 @@ jobs:
         run: |
           python -m pip install playwright==1.56.0
           python -m playwright install --with-deps chromium
+      - name: Qualify surface navigation compass and Controller
+        run: python scripts/test-surface-coordinate-navigation.py --browser
       - name: Qualify Intelligence tablet sizes and touch controls
         run: python scripts/test_intelligence_tablet.py
       - name: Verify Controller polling and DOM resource budget

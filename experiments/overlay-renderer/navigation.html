@@ -143,13 +143,35 @@ body{font-family:var(--chrome-font);font-variant-numeric:tabular-nums}
   .metrics{gap:6px}.metric strong{font-size:18px}
   .destination{grid-template-columns:minmax(0,74px) minmax(0,1fr);gap:4px 6px}
 }
+[hidden]{display:none!important}
+.surface-layout{display:grid;grid-template-columns:102px minmax(0,1fr);align-items:center;gap:12px;padding:12px 0 10px}
+.surface-dial{position:relative;aspect-ratio:1;display:grid;place-items:center;border:1px solid var(--line);border-radius:50%;background:radial-gradient(circle,rgba(123,220,255,.1),transparent 69%)}
+.surface-dial svg{position:absolute;width:100%;height:100%;overflow:visible}
+#surfacePointer{transform-origin:50% 50%;transition:transform var(--chrome-duration) ease-out;fill:var(--cyan)}
+#surfaceDistance{font-size:23px;font-weight:700;font-variant-numeric:tabular-nums}
+#surfaceBearing{font-size:17px;font-weight:650}
+#surfaceName{font-size:clamp(15px,4vw,21px);color:var(--cyan);overflow-wrap:anywhere;margin-top:8px}
+#surfaceBody{font-size:11px;color:var(--muted);overflow-wrap:anywhere}
+#surfaceNotice{border-top:1px solid var(--chrome-divider);padding-top:7px;font-size:11px;color:var(--muted)}
+[data-state=surface-held] #surfaceNotice{color:var(--amber)}
+[data-state=surface-arrived] #surfaceDistance{color:var(--green)}
+@media(max-width:280px){.surface-layout{grid-template-columns:76px minmax(0,1fr);gap:8px}#surfaceDistance{font-size:19px}}
 </style></head><body>
 <!-- MONGREL_SHARED_ICON_SPRITE -->
 <main class="shell"><section class="instrument" id="panel" data-state="standby" aria-label="Navigation overlay preview">
-<header class="head"><svg class="emblem" viewBox="0 0 32 32" aria-hidden="true" fill="none" stroke="currentColor"><g id="icon-fallback"><path d="M16 3L29 16 16 29 3 16Z" opacity=".5"/><path d="M16 7L24 24 16 20 8 24Z" stroke-width="1.8"/><path d="M16 7V20" opacity=".6"/></g><use id="icon-shared" href="#mongrel-route-director" style="display:none"/></svg><div><div class="kicker">FLIGHT</div><strong>ROUTE DIRECTOR</strong></div><span id="state">STANDBY</span></header>
-<div class="primary"><div class="label" id="nextLabel">NEXT WAYPOINT</div><div id="next">—</div><div class="destination"><span class="label">DESTINATION</span><strong id="destination">—</strong><span class="label">CURRENT</span><strong id="current">—</strong></div></div>
+<header class="head"><svg class="emblem" viewBox="0 0 32 32" aria-hidden="true" fill="none" stroke="currentColor"><g id="icon-fallback"><path d="M16 3L29 16 16 29 3 16Z" opacity=".5"/><path d="M16 7L24 24 16 20 8 24Z" stroke-width="1.8"/><path d="M16 7V20" opacity=".6"/></g><use id="icon-shared" href="#mongrel-route-director" style="display:none"/></svg><div><div class="kicker">FLIGHT</div><strong id="navigationTitle">ROUTE DIRECTOR</strong></div><span id="state">STANDBY</span></header>
+<div id="routeFace"><div class="primary"><div class="label" id="nextLabel">NEXT WAYPOINT</div><div id="next">—</div><div class="destination"><span class="label">DESTINATION</span><strong id="destination">—</strong><span class="label">CURRENT</span><strong id="current">—</strong></div></div>
 <div class="progress"><div class="dial"><svg viewBox="0 0 72 72" aria-hidden="true"><circle cx="36" cy="36" r="30" stroke="#345163" stroke-width="5" fill="none"/><circle id="arc" cx="36" cy="36" r="30" pathLength="100" stroke-width="5" stroke-linecap="round" stroke-dasharray="0 100" fill="none"/></svg><strong id="percent">—</strong></div><div class="metrics"><div class="metric"><strong id="remaining">—</strong><span class="label">TARGETS LEFT</span></div><div class="metric"><strong id="jumps">—</strong><span class="label" id="jumpLabel">EST. JUMPS</span></div></div></div>
-<div id="notice">Waiting for route observations.</div></section><div class="preview">OVERLAY LAB · SYNTHETIC PREVIEW · NO LIVE CONTROLS</div></main>
+<div id="notice">Waiting for route observations.</div></div>
+<div id="surfaceFace" hidden><div id="surfaceName">—</div><div id="surfaceBody">—</div>
+<div class="surface-layout"><div class="surface-dial"><svg viewBox="0 0 100 100" aria-hidden="true">
+<circle cx="50" cy="50" r="39" fill="none" stroke="var(--line)" stroke-dasharray="1 5.13"/>
+<path d="M50 2v9M98 50h-9M50 98v-9M2 50h9" stroke="var(--muted)" stroke-width="1.5"/>
+<path d="M45 15l5-7 5 7" fill="none" stroke="var(--muted)" stroke-width="1.5"/>
+<path id="surfacePointer" d="M50 13L65 66 50 57 35 66Z" stroke="var(--cyan)" stroke-linejoin="round"/>
+</svg><span id="surfaceCheck" hidden style="color:var(--green);font-size:28px">✓</span></div>
+<div><div class="label">SURFACE DISTANCE</div><div id="surfaceDistance">—</div><div class="label" style="margin-top:5px">TRUE BEARING</div><div id="surfaceBearing">—</div></div></div>
+<div id="surfaceNotice">—</div></div></section><div class="preview">OVERLAY LAB · SYNTHETIC PREVIEW · NO LIVE CONTROLS</div></main>
 <script>
 /* MONGREL_SHARED_STATUS_START */
 // Presentation-only chrome for existing, bounded status labels.
@@ -220,6 +242,32 @@ function updateRouteMotion(mode,nav,system,total,done,coherent){
       {duration:reached?1200:700,easing:"ease-out"});
   }
 }
+let surfaceIdentity=null,surfaceAngle=null;
+function renderSurface(f){
+  const c=f.coordinateNavigation;
+  const visible=f.connected===true&&c&&c.system===f.currentSystem&&["active","held","arrived"].includes(c.state);
+  $("surfaceFace").hidden=!visible;$("routeFace").hidden=!!visible;
+  put("navigationTitle",visible?"SURFACE NAVIGATION":"ROUTE DIRECTOR");
+  if(!visible){surfaceIdentity=null;surfaceAngle=null;return}
+  $("panel").dataset.state="surface-"+c.state;
+  put("state",c.state==="arrived"?"ARRIVED":c.state==="held"?"POSITION HELD":"SURFACE TARGET");
+  $("state").dataset.tone=c.state==="arrived"?"positive":c.state==="held"?"attention":"live";
+  put("surfaceName",label(c.name));put("surfaceBody",label(c.body));
+  const d=c.distance,b=c.bearing,r=c.relative;
+  put("surfaceDistance",Number.isFinite(d)?(d>=1000?(d/1000).toFixed(2)+" km":Math.round(d)+" m"):"—");
+  put("surfaceBearing",Number.isFinite(b)?String(Math.round(b)%360).padStart(3,"0")+"°":"—");
+  $("surfaceCheck").hidden=c.state!=="arrived";
+  const pointer=$("surfacePointer"),hasPointer=c.state!=="arrived"&&Number.isFinite(r);
+  pointer.style.visibility=hasPointer?"visible":"hidden";
+  const continuous=hasPointer&&surfaceIdentity===c.id&&surfaceAngle!==null;
+  if(hasPointer){
+    surfaceAngle=continuous?surfaceAngle+((r-surfaceAngle)%360+540)%360-180:r;
+    pointer.style.transition=continuous?"":"none";
+    pointer.style.transform="rotate("+surfaceAngle+"deg)";
+  }else{surfaceAngle=null}
+  surfaceIdentity=c.id;
+  put("surfaceNotice",c.state==="arrived"?"Within target arrival range.":c.state==="held"?"Held telemetry · verify live position.":!Number.isFinite(d)?"Body radius unavailable · distance unknown.":!hasPointer?"Relative heading unavailable · use true bearing.":"Steer toward the pointer · surface arc distance.");
+}
 function renderOverlay(frame){
   const f=frame&&frame.schema===1&&typeof frame==="object"?frame:{};
   const nav=f.navigation&&typeof f.navigation==="object"?f.navigation:{};
@@ -249,6 +297,7 @@ function renderOverlay(frame){
   put("jumps",jumps===null?"—":(nav.routeType==="galaxy_exact_jumps"?"":"~")+jumps);
   put("jumpLabel",nav.routeType==="galaxy_exact_jumps"&&active?"PLANNED JUMPS":"EST. JUMPS");
   put("notice",{active:"",refuel:"Hold route · verify refueling before the next jump.",arrived:"",saved:"Progress frozen · verify active route when online.",standby:"No active route reported.",offline:"Live route unavailable · no guidance."}[mode]);
+  renderSurface(f);
 }
 if(document.getElementById("mongrel-route-director")){
   $("icon-fallback").style.display="none";
