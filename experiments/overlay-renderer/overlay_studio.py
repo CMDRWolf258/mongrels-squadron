@@ -12,7 +12,7 @@ from PySide6.QtWidgets import (QApplication,QWidget,QVBoxLayout,QHBoxLayout,QFor
 from PySide6.QtWebEngineCore import QWebEngineProfile,QWebEnginePage
 from PySide6.QtWebEngineWidgets import QWebEngineView
 from studio_layout import (PANELS,PROFILES,PROFILE_TITLES,APPEARANCES,MOTION,defaults,default_panel,panel_defaults,
-    load,save,replace_panel,rectangle,validate_runtime_profiles,UNIFIED_LIMIT,TITLES)
+    load,save,replace_panel,rectangle,validate_runtime_profiles,UNIFIED_LIMIT,TITLES,MOTION_OVERRIDE_KEYS)
 from studio_preview import preview_html
 from studio_opacity import load as load_opacity,save as save_opacity
 from studio_activity import load as load_activity,save as save_activity
@@ -294,7 +294,9 @@ class Studio(QWidget):
         for p in PROFILES: self.profile.addItem(PROFILE_TITLES[p],p)
         self.profile.setCurrentIndex(self.profile.findData(profile or "navigation"))
         self.instrument=QComboBox()
-        for key in PANELS: self.instrument.addItem(TITLES[key],key)
+        for key in sorted(PANELS,key=lambda key:TITLES[key].casefold()):
+            self.instrument.addItem(TITLES[key],key)
+        self.instrument.setCurrentIndex(self.instrument.findData("navigation"))
         if profile:
             visible_keys=[key for key,panel in self.draft["profiles"][profile].items() if panel["visible"]]
             if visible_keys: self.instrument.setCurrentIndex(self.instrument.findData(visible_keys[0]))
@@ -363,6 +365,15 @@ class Studio(QWidget):
         self.preview_retry.clicked.connect(self.retry_preview)
         self.preview_retry.hide()
         preview.addWidget(self.preview_retry)
+        self.animation_test=QPushButton("Test animation")
+        self.animation_test.setToolTip("Simulate this milestone in the synthetic preview only.")
+        self.animation_test.clicked.connect(self.test_animation)
+        self.animation_test.hide()
+        preview.addWidget(self.animation_test)
+        self.animation_result=QLabel()
+        self.animation_result.setWordWrap(True)
+        self.animation_result.hide()
+        preview.addWidget(self.animation_result)
         split.addWidget(right)
         split.setSizes([430,620])
         buttons=QHBoxLayout();outer.addLayout(buttons)
@@ -411,13 +422,12 @@ class Studio(QWidget):
             profile,key=self.selection()
             self.opacity.setValue(round(self.draft_opacity[profile][key]*100))
             self.appearance.setCurrentIndex(self.appearance.findData(p["appearance"]))
-            # Only the tactical alert can explicitly override OS motion.
             self.motion.clear()
             self.motion.addItem("Follow system","system")
             self.motion.addItem("Reduced motion","off")
-            if key=="target":
-                self.motion.addItem("Animate alerts (override Windows)","on")
-                self.motion.setToolTip("Follow system respects Windows Animation effects. Animate alerts overrides Windows for this target panel only.")
+            if key in MOTION_OVERRIDE_KEYS:
+                self.motion.addItem("Animate alerts (override Windows)" if key=="target" else "Animate (override Windows)","on")
+                self.motion.setToolTip("Follow system respects Windows Animation effects. Override is explicit and affects only this instrument in this profile.")
             else:
                 self.motion.setToolTip("Follow system respects the Windows Animation effects setting.")
             self.motion.setCurrentIndex(self.motion.findData(p["motion"]))
@@ -506,6 +516,10 @@ class Studio(QWidget):
             self.status.setText(f"{enabled}/{UNIFIED_LIMIT} enabled • "+self.status.text())
         self.status.setToolTip(error or "")
         self.revert_button.setEnabled(dirty);self.save_button.setEnabled(dirty and error is None)
+        testable=key=="explorationSummary" or key=="own" and profile!="onfoot"
+        self.animation_test.setVisible(testable)
+        self.animation_test.setEnabled(False)
+        self.animation_result.hide()
         self.preview_timer.start()
 
     def ensure_preview_view(self):
@@ -528,12 +542,31 @@ class Studio(QWidget):
             self.preview_loading.hide()
             self.preview_retry.hide()
             self.update_preview_opacity()
+            self.animation_test.setEnabled(self.animation_test.isVisible())
         else:
+            self.animation_test.setEnabled(False)
             self._preview_signature=None
             self._preview_opacity=None
             self.preview_loading.setText("Instrument preview could not load. Layout controls remain available.")
             self.preview_loading.show()
             self.preview_retry.show()
+
+    def test_animation(self):
+        if not self._preview_ready or not self.animation_test.isVisible():return
+        signature=self._preview_signature
+        profile,key=self.selection()
+        if signature is None or signature[0]!=key or signature[2]!=self.panel()["motion"]:return
+        self.animation_result.setText("Testing synthetic milestone…")
+        self.animation_result.show()
+        def done(result):
+            if signature!=self._preview_signature or self.selection()!=(profile,key):return
+            messages={"animated":"Animation played in the preview.",
+              "reduced-motion":"Motion is disabled by this setting or Windows. Choose Animate (override Windows) to test again.",
+              "waiting":"Preview is not fully visible. Try again once it has loaded.",
+              "none":"No new milestone was presented. Try again.",
+              "not-presented":"Motion is enabled, but the preview did not present the milestone."}
+            self.animation_result.setText(messages.get(result,"Animation preview unavailable."))
+        self.page.runJavaScript("typeof window.previewMilestone==='function'?window.previewMilestone():'not-presented'",0,done)
 
     def retry_preview(self):
         self._preview_signature=None
@@ -560,11 +593,13 @@ class Studio(QWidget):
         signature=(key,p["appearance"],p["motion"],profile=="onfoot" if key=="own" else False)
         if signature==self._preview_signature:
             self.update_preview_opacity()
+            self.animation_test.setEnabled(self._preview_ready and self.animation_test.isVisible())
             return
         html=preview_html(self.root,key,p,profile=profile)
         html=html.replace("</style>",f"\n:root {{--studio-opacity:{opacity:.2f}}} main,.shell {{opacity:var(--studio-opacity)}}\n</style>")
         self._preview_signature=signature
         self._preview_ready=False
+        self.animation_test.setEnabled(False)
         self._preview_opacity=opacity
         self.preview_loading.setText("Loading instrument preview…")
         self.preview_loading.show()

@@ -125,6 +125,45 @@ body{font-family:var(--chrome-font);font-variant-numeric:tabular-nums}
 .mining-value #revenue{color:var(--cyan);font-weight:650}
 .mining-value #price{font-size:10px;line-height:1.25}
 @media(max-width:320px){.mining-context{gap:4px}.mining-value{padding:5px}.mining-context #miningSystem{font-size:10px}}
+
+#flightBrief[hidden]{display:none!important}
+#flightBrief{margin:9px 0;padding:9px 10px;background:rgba(30,70,96,.23);border:1px solid var(--line);border-left:3px solid var(--cyan);border-radius:4px}
+.flight-kicker{display:flex;flex-wrap:wrap;justify-content:space-between;gap:4px;color:var(--cyan);font-size:11px;font-weight:750;letter-spacing:.06em}
+#flightTitle{font-size:15px;font-weight:700;margin:4px 0}
+.flight-label{font-size:11px;color:var(--muted);font-weight:650;text-transform:uppercase}
+.flight-value{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;overflow-wrap:anywhere;font-size:12px;color:var(--ink)}
+.flight-locations{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;margin:6px 0}
+#flightCarrierWrap[hidden]{display:none!important}
+#flightCarrierWrap{grid-column:1/-1}
+.flight-summary{display:flex;flex-wrap:wrap;gap:4px 12px;font-weight:700;font-size:13px;padding:5px 0;border-top:1px solid var(--chrome-divider)}
+#flightHold{font-size:12px;margin:3px 0;overflow-wrap:anywhere}
+#flightHold[data-warning="true"]{color:var(--red);font-weight:700}
+#flightRows .row{padding:4px 0;font-size:12px;grid-template-columns:minmax(0,1fr) minmax(0,52%)}
+#flightRows .row strong{overflow-wrap:anywhere}
+#flightOmitted:empty{display:none}
+#flightFoot{color:var(--muted);font-size:11px;margin-top:4px;overflow-wrap:anywhere}
+/* A narrow flight brief must retain a readable first cargo row. Compact only
+   the active combined panel; an ordinary Cargo Hold keeps its existing face. */
+@media(max-width:340px){
+ [aria-label="Cargo hold preview"]:has(#flightBrief:not([hidden])) header{padding-bottom:5px}
+ [aria-label="Cargo hold preview"]:has(#flightBrief:not([hidden])) .headline{margin-top:4px;line-height:1.2}
+ [aria-label="Cargo hold preview"]:has(#flightBrief:not([hidden])) .track{margin:5px 0;height:7px}
+ [aria-label="Cargo hold preview"]:has(#flightBrief:not([hidden])) .metrics{margin:5px 0}
+ [aria-label="Cargo hold preview"]:has(#flightBrief:not([hidden])) .metrics strong{font-size:18px;line-height:1.2}
+ [aria-label="Cargo hold preview"]:has(#flightBrief:not([hidden])) .group{padding:5px 0 3px}
+ #flightBrief{margin:5px 0;padding:6px 7px}
+ .flight-kicker{gap:2px;font-size:10px;letter-spacing:.035em;line-height:1.2}
+ #flightTitle{font-size:14px;line-height:1.25;margin:3px 0}
+ .flight-locations{gap:4px;margin:4px 0}
+ .flight-label{font-size:10px;line-height:1.2}
+ .flight-value{line-height:1.25}
+ .flight-summary{font-size:12px;gap:3px 8px;padding:3px 0}
+ #flightHold{font-size:12px;line-height:1.25;margin:2px 0}
+ #flightRows .row{padding:3px 0;line-height:1.25}
+ #flightRows .detail,#flightOmitted,#flightFoot{font-size:11px;line-height:1.25}
+ #flightFoot{margin-top:3px}
+}
+
 </style></head><body>
 <!-- MONGREL_ICON_SUBSET_START -->
 <svg xmlns="http://www.w3.org/2000/svg" width="0" height="0" aria-hidden="true" style="position:absolute;overflow:hidden">
@@ -134,7 +173,14 @@ body{font-family:var(--chrome-font);font-variant-numeric:tabular-nums}
 <!-- MONGREL_ICON_SUBSET_END -->
 <main>
 <section class="panel" aria-label="Cargo hold preview"><header><svg class="mark" viewBox="0 0 32 32" aria-hidden="true"><use href="#mongrel-construction-logistics"/></svg><div><div class="label">MONGREL // INVENTORY</div><h1>CARGO HOLD</h1></div><span id="cargoState" class="state">OFFLINE</span></header>
-<div id="hold" class="headline">—</div><div class="track"><i id="fill"></i></div><div class="metrics"><div><div class="label">FREE SPACE</div><strong id="free">—</strong></div><div><div class="label">LIMPETS</div><strong id="limpets">—</strong></div></div><div id="cargoRows"></div><div id="cargoNote" class="detail"></div></section>
+<div id="hold" class="headline">—</div><div class="track"><i id="fill"></i></div><div class="metrics"><div><div class="label">FREE SPACE</div><strong id="free">—</strong></div><div><div class="label">LIMPETS</div><strong id="limpets">—</strong></div></div><div id="flightBrief" hidden>
+<div class="flight-kicker"><span>LOGISTICS FLIGHT BRIEF</span><span id="flightStage"></span></div>
+<div id="flightTitle" class="flight-value"></div>
+<div class="flight-locations"><div><div class="flight-label">Planned pickup</div><div id="flightOrigin" class="flight-value"></div></div><div><div class="flight-label">Planned delivery</div><div id="flightDestination" class="flight-value"></div></div><div id="flightCarrierWrap" hidden><div class="flight-label">Fleet carrier</div><div id="flightCarrier" class="flight-value"></div></div></div>
+<div class="flight-summary"><span id="flightFirst"></span><span id="flightTotal"></span></div>
+<div id="flightHold" class="detail"></div>
+<div id="flightRows"></div><div class="detail" id="flightOmitted"></div>
+<div id="flightFoot">First proposal only · aboard is physical stock, not allocated.</div></div><div id="cargoRows"></div><div id="cargoNote" class="detail"></div></section>
 <section class="panel" aria-label="Mining session preview"><header><svg class="mark" viewBox="0 0 32 32" aria-hidden="true"><use href="#mongrel-mining-intel"/></svg><div><div class="label">MONGREL // EXTRACTION</div><h1>MINING SESSION</h1></div><span id="miningState" class="state">OFFLINE</span></header>
 <div class="mining-context"><div id="elapsed" class="headline">—</div><div id="miningSystem" class="detail">—</div></div><div class="metrics"><div><div class="label">REFINED OUTPUT</div><strong id="refined">—</strong></div><div><div class="label">PRODUCTIVITY</div><strong id="rate">—</strong></div></div>
 <div id="refinedBreakdown" aria-hidden="true" hidden><i id="refinedShipBar"></i><i id="refinedSurfaceBar"></i></div><div id="refinedSource" class="detail" hidden></div><div id="miningRows"></div><div class="mining-value"><div class="group">QUOTED SESSION OUTPUT · ESTIMATE</div><div id="output" class="headline">—</div><div id="revenue" class="detail">—</div><div id="price" class="detail"></div></div></section>
@@ -291,11 +337,30 @@ const duration=v=>Number.isSafeInteger(v)&&v>=0?[Math.floor(v/3600),Math.floor(v
 function cell(parent,cls,text){const e=document.createElement("div");e.className=cls;e.textContent=text;parent.append(e);return e}
 function row(parent,name,value,detail="",tone=""){const e=cell(parent,"row "+tone,"");const left=document.createElement("span");left.textContent=name;if(detail)cell(left,"detail",detail);const right=document.createElement("strong");right.textContent=value;e.append(left,right)}
 function group(parent,heading,list,omitted,format){if(!Array.isArray(list))return;if(list.length||omitted){cell(parent,"group",heading);for(const item of list)format(item);if(omitted)cell(parent,"detail",omitted+" additional rows not shown")}}
-function renderCargoMining(f){
+const flightStageLabels={acquisition:"ACQUIRE MISSING CARGO",loading:"LOAD CARRIER",unloading:"UNLOAD CARRIER",direct:"DIRECT DELIVERY",delivery:"DELIVER STAGED STOCK"};
+function renderFlightBrief(d,shown){
+ const panel=$("flightBrief");panel.hidden=!d;
+ if(!d){for(const id of ["flightStage","flightTitle","flightOrigin","flightDestination","flightCarrier","flightFirst","flightTotal","flightHold","flightOmitted"])put(id,"");
+   $("flightRows").replaceChildren();$("flightCarrierWrap").hidden=true;$("flightHold").dataset.warning="false";return;}
+ put("flightStage",flightStageLabels[d.stage]||"PLANNED STAGE");put("flightTitle",d.title);
+ put("flightOrigin",d.origin||(d.stage==="acquisition"?"Multiple sources possible":"Not specified"));
+ put("flightDestination",d.destination||"Not specified");put("flightCarrier",d.carrier||"");$("flightCarrierWrap").hidden=!d.carrier;
+ put("flightFirst","FIRST LOAD "+qty(d.firstLoadTotal," t"));put("flightTotal","STAGE "+qty(d.stageTotal," t"));
+ const o=d.observation,over=o?Math.max(0,d.firstLoadTotal-o.free):null;
+ put("flightHold",o?"Verified free "+qty(o.free," t")+(over?" · "+qty(over," t")+" over free space if all added":" · Proposed load fits additional space"):"Cargo comparison unavailable · verify in Scout.");
+ $("flightHold").dataset.warning=String(over!==null&&over>0);
+ const list=$("flightRows");list.replaceChildren();
+ const count=Math.min(d.rows.length,shown===undefined?d.rows.length:shown);
+ for(const r of d.rows.slice(0,count))row(list,label(r.commodity),qty(r.tons," t")+" proposed",o?qty(r.aboard," t")+" physically aboard":"Aboard unknown");
+ put("flightOmitted",count<d.rows.length?(d.rows.length-count)+" more planned commodities · see Scout":"");
+ put("flightFoot",(d.stage==="acquisition"?"Packing plan, not a route. ":"")+"Aboard is physical stock, not allocated.");
+}
+function renderCargoMining(f,flightShown){
  const live=f?.schema===1&&f.connected===true,c=live&&f.cargo?.verifiedShipHold===true?f.cargo:null,s=live&&["active","ended"].includes(f.miningSession?.status)?f.miningSession:null;
  put("cargoState",!live?"OFFLINE":c?(c.lastObserved?"LAST KNOWN HOLD":c.partial?"KNOWN SHIP CARGO":c.transferTracked?"TRANSFER TRACKED":"OBSERVED HOLD"):"STANDBY");
  put("hold",c&&num(c.used)?(c.partial?"≥ ":"")+qty(c.used)+(num(c.capacity)?" / "+qty(c.capacity," t"):" t"):"—");$("fill").style.width=c&&num(c.used)&&num(c.capacity)&&c.capacity>0&&c.used<=c.capacity?100*c.used/c.capacity+"%":"0%";
  put("free",qty(c?.free," t"));put("limpets",qty(c?.limpets," t"));
+ renderFlightBrief(live&&f.logisticsFlight?.version===1?f.logisticsFlight:null,flightShown);
  const cr=$("cargoRows");cr.replaceChildren();
  group(cr,"MISSION REQUIREMENTS",c?.missionNeeds,c?.missionNeedsOmitted,n=>row(cr,label(mongrelDisplayLabel("commodity",n.name)),qty(n.inHold)+" / "+qty(n.remaining," t"),label(n.faction)+(n.nextRun?" · NEXT RUN":"")+(num(n.stillNeeded)?" · "+(n.stillNeeded===0?"READY":"NEED "+qty(n.stillNeeded)):" · NEED UNKNOWN")));
  group(cr,"CARGO MANIFEST",c?.items,c?.itemsOmitted,n=>row(cr,label(mongrelDisplayLabel("commodity",n.name)),qty(n.count," t"),c?.lastObserved===true?"":n.missionCount===null||n.missionCount===undefined?"Mission reservation unknown":n.missionCount>0?qty(n.missionCount," t")+" mission-reserved":""));

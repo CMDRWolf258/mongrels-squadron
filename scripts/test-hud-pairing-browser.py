@@ -649,7 +649,10 @@ with tempfile.TemporaryDirectory() as tmp:
         assert execute("return document.getElementById('fuel').textContent")=="—"
         assert execute("return document.getElementById('fuelReserve').textContent")=="—"
         assert execute("return document.getElementById('fuelTank').textContent")=="10.0/16.0 t"
-        assert execute("return document.getElementById('ownNotice').textContent")=="LOW FUEL"
+        # Routine notice is now separate from the shared active warning bar.
+        assert execute("return document.getElementById('ownNotice').textContent")==""
+        assert execute("return !document.getElementById('ownWarningBar').hidden")
+        assert execute("return [...document.querySelectorAll('#ownWarningBar .ship-warning:not([hidden])')].map(x=>x.textContent)")==["LOW FUEL"]
         assert execute("return document.querySelector('#pip0 strong').textContent")=="0.0"
         execute("""window.renderShipCombat({...shipCombatFixture,own:{...shipCombatFixture.own,
           ship:{fuelCapacity:0,shieldsUp:1,currentJumpRange:-1},

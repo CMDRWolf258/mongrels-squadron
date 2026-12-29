@@ -16,6 +16,7 @@ from survey_frame import sanitize_survey
 from combat_frame import sanitize_own, sanitize_target, sanitize_bounties,sanitize_loadout
 from carrier_frame import sanitize_carrier
 from logistics_frame import sanitize_logistics
+from logistics_flight_frame import sanitize_flight
 from cargo_mining_frame import sanitize_cargo, sanitize_session
 from operations_frame import sanitize_mission, sanitize_trade
 from scout_intel_frame import sanitize_board, sanitize_local
@@ -67,6 +68,8 @@ def sanitize(frame):
     logistics = sanitize_logistics(frame.get("logistics"),result["connected"])
     if logistics is not None:
         result["logistics"] = logistics
+    flight = sanitize_flight(frame.get("logisticsFlight"),result["connected"])
+    if flight is not None: result["logisticsFlight"]=flight
     cargo = sanitize_cargo(frame.get("cargo"),result["connected"])
     session = sanitize_session(frame.get("miningSession"),result["connected"])
     if cargo is not None:
@@ -177,7 +180,12 @@ def sanitize_mining(value, frame):
 
 def encode(frame,limit=MAX_BYTES):
     limit=checked_limit(limit)
-    raw=json.dumps(sanitize(frame),ensure_ascii=True,allow_nan=False,separators=(",",":")).encode("ascii")
+    projected=sanitize(frame)
+    raw=json.dumps(projected,ensure_ascii=True,allow_nan=False,separators=(",",":")).encode("ascii")
+    if len(raw)>limit and "logisticsFlight" in projected:
+        # Optional new advisory must never displace existing independent instruments.
+        projected.pop("logisticsFlight")
+        raw=json.dumps(projected,ensure_ascii=True,allow_nan=False,separators=(",",":")).encode("ascii")
     if len(raw)>limit:
         raise ValueError("frame_too_large")
     return raw+b"\n"

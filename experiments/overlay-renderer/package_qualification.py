@@ -210,7 +210,7 @@ def main():
                         status.lowFuel=false;status.fuelMain=15.99;renderShipCombat(f);
                         const near=$('fuelPercent').textContent==='99%'&&$('fuelTank').textContent==='≈16.0/16.0 t'&&!sweep.getAnimations().length;
                         status.fuelMain=16;renderShipCombat(f);const filled=sweep.getAnimations()[0];
-                        const full=!!filled&&filled.effect.getTiming().duration===1400&&$('fuelPercent').textContent==='100%'&&$('fuel').textContent==='16.5 t';
+                        const full=!!filled&&filled.effect.getTiming().duration===2200&&$('fuelPercent').textContent==='100%'&&$('fuel').textContent==='16.5 t';
                         renderShipCombat(f);const fullRepeat=sweep.getAnimations()[0]===filled;
                         status.fuelMain=15.99;renderShipCombat(f);status.fuelMain=16;renderShipCombat(f);
                         const noJitter=!sweep.getAnimations().length;

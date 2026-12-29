@@ -8,7 +8,7 @@ ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT/"experiments/overlay-renderer"))
 from PySide6.QtWidgets import QApplication
 from overlay_studio import Studio
-from studio_layout import default_panel,load,PANELS,UNIFIED_LIMIT
+from studio_layout import default_panel,load,PANELS,UNIFIED_LIMIT,TITLES
 from studio_preview import preview_html,TEMPLATES
 
 for key in PANELS:
@@ -60,6 +60,10 @@ with tempfile.TemporaryDirectory() as directory:
     path=Path(directory)/"studio.json"
     screens={"wide":(0,0,5120,1400),"vertical":(-1080,-400,1080,1880)}
     studio=Studio(path,screens=lambda:(dict(screens),"wide"))
+    choices=[(studio.instrument.itemText(i),studio.instrument.itemData(i)) for i in range(studio.instrument.count())]
+    assert choices==[(TITLES[k],k) for k in sorted(PANELS,key=lambda k:TITLES[k].casefold())]
+    assert studio.instrument.currentData()=="navigation"
+
     assert studio.view is None, "Heavy browser initialized before Studio shell could show"
     studio.show()
     studio.screen_timer.stop()
@@ -128,6 +132,28 @@ with tempfile.TemporaryDirectory() as directory:
     studio.visibility.setCurrentIndex(studio.visibility.findData("intelligent"))
     assert studio.panel()["visible"]
     verify_preview({"appearance":"standard","motion":"system","sections":["Own ship preview"],"synthetic":True})
+    assert studio.motion.findData("on")>=0
+    studio.motion.setCurrentIndex(studio.motion.findData("on"))
+    verify_preview({"appearance":"standard","motion":"on","sections":["Own ship preview"],"synthetic":True})
+    assert studio.animation_test.isEnabled()
+    studio.animation_test.click()
+    until(lambda:studio.animation_result.text()=="Animation played in the preview.")
+    studio.motion.setCurrentIndex(studio.motion.findData("off"))
+    verify_preview({"appearance":"standard","motion":"off","sections":["Own ship preview"],"synthetic":True})
+    studio.animation_test.click()
+    until(lambda:"Motion is disabled" in studio.animation_result.text())
+    studio.motion.setCurrentIndex(studio.motion.findData("system"))
+    studio.instrument.setCurrentIndex(studio.instrument.findData("explorationSummary"))
+    studio.motion.setCurrentIndex(studio.motion.findData("on"))
+    verify_preview({"appearance":"standard","motion":"on","sections":["Exploration summary preview"],"synthetic":True})
+    studio.animation_test.click()
+    until(lambda:studio.animation_result.text()=="Animation played in the preview.")
+    # An explicit repeated preview is deliberately allowed, not a new live cue.
+    studio.animation_test.click()
+    until(lambda:studio.animation_result.text()=="Animation played in the preview.")
+    studio.motion.setCurrentIndex(studio.motion.findData("system"))
+    studio.instrument.setCurrentIndex(studio.instrument.findData("own"))
+    studio.preview_timer.stop()
     assert studio.commit() and path.exists()
     saved=load(path)
     assert saved["profiles"]["combat"]["own"]["visible"]

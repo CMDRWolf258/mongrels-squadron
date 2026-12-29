@@ -3,6 +3,12 @@ on:
   pull_request:
     paths:
       - 'standalone/scout/command_deck*'
+      - 'standalone/scout/logistics_brief.py'
+      - 'standalone/scout/desktop.py'
+      - 'js/multi-commodity-operation.js'
+      - 'member/index.html'
+      - 'scripts/test_logistics_flight_brief.py'
+      - 'scripts/test-overlay-flight-brief.py'
       - 'standalone/scout/hud_application.py'
       - 'standalone/scout/requirements-command-deck-preview.txt'
       - 'scripts/test_standalone_scout_command_deck.py'
@@ -34,6 +40,7 @@ jobs:
       - run: python scripts/test_standalone_scout_mining_history.py
       - run: python scripts/test_standalone_scout_flight_briefing.py
       - run: python scripts/test_command_deck_credentials.py
+      - run: python scripts/test_logistics_flight_brief.py
       - run: python -m pip install -r standalone/scout/requirements-command-deck-preview.txt
       - name: Verify actual WebView2 renderer with synthetic local frame
         shell: pwsh
@@ -75,6 +82,14 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Qualify Squadron workspace and its order handoff
         run: python scripts/test_order_feed_context.py --browser
+      - name: Qualify website clipboard handoff and Scout Logistics workspace
+        env:
+          MONGREL_LOGISTICS_SCREENSHOTS: scout-dashboard-screenshots
+        run: python scripts/test_logistics_flight_brief.py --browser
+      - name: Qualify accepted logistics brief and ship status HUD in Chromium
+        env:
+          MONGREL_FLIGHT_SCREENSHOTS: scout-dashboard-screenshots
+        run: python scripts/test-overlay-flight-brief.py --browser
       - uses: actions/upload-artifact@v4
         if: always()
         with:

@@ -701,13 +701,14 @@ def _bio_predict(body: Mapping[str, Any]) -> dict[str, Any]:
     }
 
 
-def _bio_species_by_genus(body: Mapping[str, Any]) -> list[dict[str, Any]]:
+def _bio_species_by_genus(body: Mapping[str, Any], prediction: Mapping[str, Any] | None = None) -> list[dict[str, Any]]:
     """DSS genus roster with per-genus *partial model* payout ranges.
 
     Species become exact only from a matching CodexEntry/ScanOrganic event.
     Unmodeled genera are still shown, with unknown values.
     """
-    prediction = _bio_predict(body)
+    if prediction is None:
+        prediction = _bio_predict(body)
     candidates = prediction.get("candidates") or []
     observed = body.get("biologicalGenuses") if isinstance(body.get("biologicalGenuses"), list) else []
     roster = {_text(g.get("name")): _text(g.get("id")) for g in observed
@@ -834,6 +835,7 @@ def _biological_opportunity(body: Mapping[str, Any]) -> dict[str, Any] | None:
         sample["firstLoggedBonusEstimate"] = base * 4 if isinstance(base, int) and footfall_likely else None
         sample["firstLoggedTotalEstimate"] = base * 5 if isinstance(base, int) and footfall_likely else None
         sample["bonusStatus"] = "possible_first_logged_not_guaranteed" if footfall_likely else "unverified"
+    prediction = _bio_predict(body)
     return {
         "footfallStatus": (
             "first_footfall_indicated" if body.get("ourFirstFootfall") is True else
@@ -846,7 +848,7 @@ def _biological_opportunity(body: Mapping[str, Any]) -> dict[str, Any] | None:
         "confirmedGenuses": confirmed,
         "sampledSpecies": current,
         "activeSpeciesId": _bio_active_species_id(body),
-        "genusOverview": _bio_species_by_genus(body),
+        "genusOverview": _bio_species_by_genus(body, prediction),
         "identification": "dss_genuses_confirmed" if confirmed else "species_observed" if current else "signals_only",
         "hmcBiologicalOpportunity": hmc and count > 0,
         "possibleStratum": hmc and count > 0 and not confirmed,
@@ -854,7 +856,7 @@ def _biological_opportunity(body: Mapping[str, Any]) -> dict[str, Any] | None:
         "predictionCertainty": "species_confirmed" if current else "genus_confirmed_species_unknown" if confirmed else "unresolved",
         "estimatedCompleteBase": sum(int(x.get("estimatedBaseValue") or 0) for x in current if x.get("completed")),
         "knownValueCoverage": sum(bool(x.get("completed") and x.get("estimatedBaseValue") is not None) for x in current),
-        "prediction": _bio_predict(body),
+        "prediction": prediction,
     }
 
 
@@ -1649,9 +1651,25 @@ class Surveyor:
              _text(body_id)[:80], _text(body_name)[:180], _text(detail)[:180]),
         )
 
+    def _apply_readback(self, conn: sqlite3.Connection, commander: str, active: str,
+                        defer_snapshot: bool) -> dict[str, Any]:
+        if not defer_snapshot:
+            return self._snapshot(conn, commander, active)
+        # Snapshot normally freezes pre-expedition candidates at the first
+        # observation of each system. Preserve that write at the same event
+        # boundary, even if several live arrivals/maps share a journal drain.
+        session = self._active_expedition(conn, commander)
+        if session is not None:
+            self._capture_prestart_candidates(conn, commander, session, active)
+        return {"applied": True}
+
     def apply(self, commander: str, event: Mapping[str, Any], fallback_system: str = "",
               fallback_address: Any = None, *, historic: bool = False,
-              position: Any = None) -> dict[str, Any] | None:
+              position: Any = None, defer_snapshot: bool = False) -> dict[str, Any] | None:
+        """Apply journal truth; batch callers may request one snapshot after the drain.
+
+        Deferral affects only readback, not live alerts, accounting or commits.
+        """
         kind = _text(event.get("event"))
         commander = _text(commander)
         if not commander or kind not in SURVEY_EVENTS:
@@ -1696,9 +1714,9 @@ class Surveyor:
                         )
                 # A station sale has NO originating body/system address.
                 # Record confirmed cash but do not guess which body to clear.
-                return self._snapshot(conn, commander, active)
+                return self._apply_readback(conn, commander, active, defer_snapshot)
             if not address:
-                return self._snapshot(conn, commander, active)
+                return self._apply_readback(conn, commander, active, defer_snapshot)
             system = self._load(conn, "systems", commander, address)
             # A new live arrival begins a fresh alert visit. Historical journal
             # replay must not clear or synthesize a live cockpit notification.
@@ -1971,7 +1989,7 @@ class Surveyor:
             # sufficient and avoids work scaling quadratically with history.
             if historic:
                 return {"imported": True}
-            return self._snapshot(conn, commander, active or address)
+            return self._apply_readback(conn, commander, active or address, defer_snapshot)
 
     def expire_intelligence(self, commander: str, address: str) -> None:
         """Permit a deliberate user refresh without deleting prior catalog facts."""
@@ -2112,17 +2130,11 @@ class Surveyor:
             discovery = "new_body_candidates"
         else:
             discovery = "unknown"
-        estimates = conn.execute(
-            "SELECT info FROM systems WHERE commander=?", (commander,)
-        ).fetchall()
-        unsold = sum(
-            max(0, _int(json.loads(row["info"]).get("estimatedOutstanding")) or 0)
-            for row in estimates
-        )
-        covered = sum(
-            max(0, _int(json.loads(row["info"]).get("valueCoverage")) or 0)
-            for row in estimates
-        )
+        unsold = covered = 0
+        for row in conn.execute("SELECT info FROM systems WHERE commander=?", (commander,)):
+            estimate = json.loads(row["info"])
+            unsold += max(0, _int(estimate.get("estimatedOutstanding")) or 0)
+            covered += max(0, _int(estimate.get("valueCoverage")) or 0)
         sale_total = conn.execute(
             "SELECT COALESCE(SUM(total),0) AS total FROM sales WHERE commander=?", (commander,)
         ).fetchone()["total"]

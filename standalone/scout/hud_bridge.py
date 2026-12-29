@@ -530,7 +530,7 @@ class HudBridge:
             self.intelligence=service
         return True
 
-    def publish(self,snapshot,*,route_authority=None,mining_authority=None,surface_directory=None):
+    def publish(self,snapshot,*,route_authority=None,mining_authority=None,surface_directory=None,logistics_flight=None):
         try:
             state=project_state(snapshot,self.session)
         except (ValueError,TypeError,KeyError,AttributeError,RecursionError):
@@ -583,6 +583,11 @@ class HudBridge:
                     self.reader_cursor=latest
             if state is not None:
                 state["sessionId"]=self.session
+                state["supportedCapabilities"].append("logisticsFlightV1")
+                # The explicitly accepted, already scoped local projection is
+                # passed separately, never in a reporting or journal payload.
+                if isinstance(logistics_flight,dict) and logistics_flight.get("version")==1:
+                    state["logisticsFlight"]=logistics_flight
                 if self.intelligence is not None:
                     state["supportedCapabilities"].append("localIntelligence")
                 state["seq"]=self.latest_seq

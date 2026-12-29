@@ -47,6 +47,16 @@ def preview_html(root,key,panel,*,profile=None):
         marker="renderShipCombat(window.shipCombatFixture);"
         if html.count(marker)!=1:raise ValueError("missing own-status fixture")
         html=html.replace(marker,"renderShipCombat(window.onFootFixture);")
+    if key=="cargo" and profile!="onfoot":
+        # Show an explicitly synthetic active brief for positioning; the
+        # actual live instrument remains hidden until Scout accepts a brief.
+        marker="renderCargoMining(window.cargoMiningFixture);"
+        if html.count(marker)!=1:raise ValueError("missing cargo preview fixture")
+        html=html.replace(marker, """window.cargoMiningFixture.logisticsFlight={version:1,stage:"acquisition",
+          title:"Example supply run",origin:"Diaba / market",destination:"Example depot",carrier:"",
+          firstLoadTotal:150,stageTotal:350,rows:[{commodity:"Platinum",tons:150,aboard:220}],
+          observation:{used:284,capacity:395,free:111}};
+        renderCargoMining(window.cargoMiningFixture);""")
     if key=="target" and profile=="ax":
         marker="renderShipCombat(window.shipCombatFixture);"
         if html.count(marker)!=1:raise ValueError("missing target fixture")
@@ -81,4 +91,26 @@ renderShowcase(studioDirectorFrame);""")
         html=html.replace(marker,sprite.replace(start,start[:-1]+' width="0" height="0" aria-hidden="true" style="position:absolute;overflow:hidden">',1))
     if html.count("</style>")!=1: raise ValueError("invalid preview template")
     html=html.replace("</style>","\n[hidden]{display:none!important}main{grid-template-columns:minmax(0,1fr)!important;max-width:100%!important}.shell{width:100%!important}\n</style>")
+    # Explicitly user-triggered, synthetic-only diagnostic. The same live
+    # render functions and motion gates are exercised, with no Scout access.
+    if key=="own" and profile!="onfoot":
+        preview_script="""window.previewMilestone=function(){
+          const f=JSON.parse(JSON.stringify(window.shipCombatFixture));
+          f.own.status.fuelMain=f.own.ship.fuelCapacity-.5;f.own.status.lowFuel=false;
+          renderShipCombat({schema:1,connected:false});renderShipCombat(f);
+          f.own.status.fuelMain=f.own.ship.fuelCapacity;renderShipCombat(f);
+          return !alertMotionAllowed()?"reduced-motion":document.getElementById("fuelFullSweep").getAnimations().length?"animated":"not-presented";
+        };"""
+        html=html.replace("</script>",preview_script+"\n</script>",1)
+    elif key=="explorationSummary":
+        preview_script="""window.previewMilestone=function(){
+          const f=JSON.parse(JSON.stringify(window.surveyInstrumentFixture));
+          completedScanScopes.delete(f.survey.system);
+          f.survey.overview.fssComplete=false;
+          renderSurveyInstruments({schema:1,connected:false});renderSurveyInstruments(f,true);
+          f.survey.overview.known=f.survey.overview.reported;
+          f.survey.overview.fssComplete=true;renderSurveyInstruments(f,true);
+          return presentScanCompletion();
+        };"""
+        html=html.replace("</script>",preview_script+"\n</script>",1)
     return appearance_html(html,panel["appearance"],panel["motion"])

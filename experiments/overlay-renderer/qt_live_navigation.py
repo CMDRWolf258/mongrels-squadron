@@ -260,7 +260,7 @@ def main():
         health_timer.timeout.connect(pulse)
         health_timer.start()
     def nav_only(frame):
-        return {k:v for k,v in frame.items() if k not in ("mining","miningNavigation","survey","own","target","targetLoadout","miningIntel","notes","routeItinerary","bounties","carrier","logistics","cargo","miningSession","mission","trade","scoutBoard","scoutNearby","localIntel","factionAlerts","orderAlerts","presentationPanels","activityFocus","miningPresentation")}
+        return {k:v for k,v in frame.items() if k not in ("mining","miningNavigation","survey","own","target","targetLoadout","miningIntel","notes","routeItinerary","bounties","carrier","logistics","logisticsFlight","cargo","miningSession","mission","trade","scoutBoard","scoutNearby","localIntel","factionAlerts","orderAlerts","presentationPanels","activityFocus","miningPresentation")}
     def tick():
         if initial_screens is not None:
             try: same_screens=screen_snapshot(app)==initial_screens
