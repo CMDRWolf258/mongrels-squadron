@@ -1,0 +1,179 @@
+"""Local practice race runtime; no movement, navigation, HTTP or sharing.
+
+Gate direction is determined by course legs, not ship heading. Intersections
+are estimates from consecutive observations, never extrapolation.
+"""
+from copy import deepcopy
+import math
+
+from race_courses import identity,normalize,FIELDS,same_body,preview,number
+
+MAX_GAP=5.0
+MAX_SPEED={"Ship":2500.,"SRV":150.}
+MAX_RUN=86400.
+
+def dot(a,b):return sum(x*y for x,y in zip(a,b))
+def scale(v,s):return tuple(x*s for x in v)
+def add(a,b):return tuple(x+y for x,y in zip(a,b))
+def length(v):return math.sqrt(dot(v,v))
+def unit(v):
+    n=length(v)
+    if n<1e-10:raise ValueError("Checkpoint leg direction is ambiguous.")
+    return scale(v,1/n)
+
+def vector(p):
+    lat,lon=math.radians(p["latitude"]),math.radians(p["longitude"])
+    return (math.cos(lat)*math.cos(lon),math.cos(lat)*math.sin(lon),math.sin(lat))
+
+def tangent(center,other):
+    return unit(add(other,scale(center,-dot(center,other))))
+
+def angle(a,b):
+    return 2*math.asin(min(1.,length(add(a,scale(b,-1)))/2))
+
+def gates(course):
+    points=course["checkpoints"];centers=list(map(vector,points));result=[]
+    for index,(point,center) in enumerate(zip(points,centers)):
+        normal=(scale(tangent(center,centers[index-1]),-1)
+                if index or course["layout"]=="Circuit" else tangent(center,centers[1]))
+        result.append((point,center,normal))
+    return result
+
+def intersection(gate,a,b,planet_radius,vehicle):
+    """Return forward intersection fraction, or None for an unqualified gate.
+
+    Horizontal interpolation is shortest-arc, altitude linear in its own
+    datum. Radius datum uses the local rigid ring plane; terrain datum is
+    only an approximate clearance band, not a fixed world-space ring.
+    """
+    p,c,n=gate
+    u,v=vector(a),vector(b)
+    x,y=dot(u,n),dot(v,n)
+    theta=angle(u,v)
+    if not (x<0<=y and 1e-12<theta<math.pi-1e-8):return None
+    fraction=math.atan2(-x*math.sin(theta),y-x*math.cos(theta))/theta
+    if not 0<=fraction<=1:return None
+    h=unit(add(scale(u,math.sin((1-fraction)*theta)/math.sin(theta)),scale(v,math.sin(fraction*theta)/math.sin(theta))))
+    if dot(h,c)<=0:return None
+    lateral=angle(h,c)*planet_radius
+    if vehicle=="SRV":return fraction if lateral<=p["radius"] else None
+    datum=p["altitudeDatum"]
+    if a.get("altitudeDatum")!=datum or b.get("altitudeDatum")!=datum:return None
+    z=a["altitude"]+(b["altitude"]-a["altitude"])*fraction
+    if datum=="radius":
+        if planet_radius+z<=0:return None
+        # Exact distance from a point on the interpolated plane to the ring
+        # center. Vertical is radial at the gate; lateral is perpendicular.
+        center=scale(c,planet_radius+p["altitude"])
+        offset=add(scale(h,planet_radius+z),scale(center,-1))
+        miss=length(offset)
+    else:
+        miss=math.hypot(lateral,z-p["altitude"])
+    return fraction if miss<=p["radius"] else None
+
+def sample_key(p):
+    return (p["sourceTime"],p["latitude"],p["longitude"],p.get("altitude"),p.get("altitudeDatum"))
+
+class RaceRun:
+    """One explicitly armed, frozen course revision. Approximate local timing."""
+    def __init__(self,course,fix):
+        self.course=deepcopy(course)
+        normalized=normalize({k:course[k] for k in FIELDS})
+        self.course.update(normalized)
+        self.radius=identity(course)["planetRadius"]
+        if not preview(self.course)["ready"] or self.radius is None:
+            raise ValueError("A defined course with a verified planet radius is required.")
+        if self.course["vehicle"]=="Ship":
+            for p in self.course["checkpoints"]:
+                if "altitudeDatum" not in p:raise ValueError("Set an altitude reference and height for every ship gate.")
+                if p["altitudeDatum"]=="radius" and self.radius+p["altitude"]<=0:
+                    raise ValueError("A fixed-height gate must be above the planet center.")
+        self.gates=gates(self.course)
+        self.phase="armed";self.reason="Cross the start in the forward direction."
+        self.next_index=0;self.lap=1;self.started=None;self.lap_start=None
+        self.laps=[];self.elapsed=None;self.last_split=None
+        if not self.matches(fix):raise ValueError("Arm with a fresh matching body, radius and race vehicle.")
+        self.token=fix["scopeToken"];self.last=deepcopy(fix)
+        self.last_seen=fix["sampleTime"]
+
+    @property
+    def active(self):return self.phase in ("armed","running")
+
+    def matches(self,fix):
+        try:
+            return (fix is not None and fix["eligible"] is True
+                    and fix["vehicle"]==self.course["vehicle"]
+                    and same_body(self.course,identity(fix)) and fix["planetRadius"] is not None
+                    and abs(self.radius-fix["planetRadius"])<=max(1.,self.radius*1e-6))
+        except (ValueError,KeyError,TypeError,AttributeError):return False
+
+    def abort(self,reason="Practice cancelled."):
+        if self.active:self.phase="aborted";self.reason=reason
+
+    def update(self,fix,now):
+        if not self.active:return
+        if self.phase=="running":self.elapsed=max(0.,now-self.started)
+        gap=now-self.last_seen>MAX_GAP
+        if gap and self.phase=="running":
+            self.abort("Position update gap — re-arm to practice again.");return
+        if self.started is not None and now-self.started>MAX_RUN:
+            self.abort("Practice exceeded the maximum session duration.");return
+        if fix is None:
+            if gap:self.reason="Waiting for a fresh approach position before the start."
+            return
+        if not self.matches(fix) or fix["scopeToken"]!=self.token:
+            self.abort("Body, vehicle or journal session changed — re-arm.");return
+        if sample_key(fix)==sample_key(self.last):
+            if gap:self.reason="Waiting for a fresh approach position before the start."
+            return
+        if gap:
+            # An armed but not yet started pilot may wait indefinitely.
+            # Never time a start over an unobserved approach.
+            self.last=deepcopy(fix);self.last_seen=fix["sampleTime"]
+            self.reason="Fresh approach acquired. Cross the start forward."
+            return
+        dt=fix["sampleTime"]-self.last["sampleTime"]
+        source_dt=fix["sourceTime"]-self.last["sourceTime"]
+        if not 0<dt<=MAX_GAP or not 0<=source_dt<=MAX_GAP:
+            self.abort("Position discontinuity — re-arm.");return
+        a,b=self.last,fix
+        distance=angle(vector(a),vector(b))*self.radius
+        if a.get("altitudeDatum")==b.get("altitudeDatum")=="radius":
+            if min(self.radius+a["altitude"],self.radius+b["altitude"])<=0:
+                self.abort("Invalid radius-relative altitude — re-arm.");return
+            distance=length(add(scale(vector(a),self.radius+a["altitude"]),scale(vector(b),-self.radius-b["altitude"])))
+        # Timestamp resolution and coordinate quantization warrant a small
+        # allowance. Do not bridge implausible jumps or teleportation.
+        if distance>MAX_SPEED[self.course["vehicle"]]*(max(dt,source_dt)+1)+50:
+            self.abort("Implausible position jump — re-arm.");return
+        self.last=deepcopy(fix);self.last_seen=fix["sampleTime"]
+        after=-1.
+        for _ in range(len(self.gates)+1):
+            gate=self.gates[self.next_index]
+            if self.course["vehicle"]=="Ship":
+                datum=gate[0]["altitudeDatum"]
+                if a.get("altitudeDatum")!=datum or b.get("altitudeDatum")!=datum:
+                    self.reason="Waiting for matching altitude reference ("+datum+"). Gate not credited."
+                    break
+            f=intersection(gate,a,b,self.radius,self.course["vehicle"])
+            if f is None or f<=after+1e-9:break
+            after=f
+            at=a["sampleTime"]+dt*f
+            if self.phase=="armed":
+                self.phase="running";self.started=self.lap_start=at;self.next_index=1
+            else:
+                self.last_split=at-self.started
+                if self.course["layout"]=="Point-to-point" and self.next_index==len(self.gates)-1:
+                    self.finish(at);break
+                if self.course["layout"]=="Circuit" and self.next_index==0:
+                    self.laps.append(at-self.lap_start)
+                    if self.lap==self.course["laps"]:
+                        self.finish(at);break
+                    self.lap+=1;self.lap_start=at
+                self.next_index=(self.next_index+1)%len(self.gates)
+            self.reason="Forward checkpoint crossing recorded."
+        if self.phase=="running":self.elapsed=max(0.,now-self.started)
+
+    def finish(self,at):
+        self.elapsed=at-self.started
+        self.phase="finished";self.reason="Practice complete · estimated time."

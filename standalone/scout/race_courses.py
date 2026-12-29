@@ -1,7 +1,7 @@
-"""Commander-local course authoring for surface ship/SRV races.
+"""Commander-local courses and revision-scoped practice records.
 
 Course records are snapshots, never links to mutable navigation targets. This
-module cannot start a race, move a ship, plot a route, or access the network.
+module cannot move a ship, plot a route, or access the network.
 """
 from contextlib import closing
 from datetime import datetime,timezone
@@ -22,6 +22,8 @@ DEFAULT_RADIUS=50
 FIELDS={"name","vehicle","layout","laps","notes","checkpoints"}
 IDENTITY={"system","systemAddress","body","planetRadius"}
 CHECKPOINT={"id","name","latitude","longitude","radius"}
+HEIGHT_FIELDS={"altitude","altitudeDatum"}
+ALTITUDE_DATUMS=("terrain","radius")
 
 
 def number(value,minimum,maximum):
@@ -49,17 +51,24 @@ def same_body(left,right):
 
 
 def checkpoint(value):
-    if not isinstance(value,dict) or set(value)!=CHECKPOINT or not isinstance(value["id"],str) or not ID.fullmatch(value["id"]):
+    if not isinstance(value,dict) or set(value) not in (CHECKPOINT,CHECKPOINT|HEIGHT_FIELDS) or not isinstance(value["id"],str) or not ID.fullmatch(value["id"]):
         raise ValueError("Invalid course checkpoint.")
     lat=number(value["latitude"],-90,90)
     lon=number(value["longitude"],-180,180)
-    return {"id":value["id"],"name":clean(value["name"],60),"latitude":lat or 0.,
+    result={"id":value["id"],"name":clean(value["name"],60),"latitude":lat or 0.,
             "longitude":(-180. if lon==180 else lon or 0.),"radius":number(value["radius"],1,10000)}
+    if HEIGHT_FIELDS<=set(value):
+        datum=value["altitudeDatum"]
+        if datum not in ALTITUDE_DATUMS:raise ValueError("Choose an altitude reference.")
+        result.update(altitude=number(value["altitude"],-1e9,1e9),altitudeDatum=datum)
+    return result
 
 
-def new_checkpoint(name,latitude,longitude,radius=DEFAULT_RADIUS,ident=None):
-    return checkpoint({"id":ident if ident is not None else uuid4().hex,"name":name,
-                       "latitude":latitude,"longitude":longitude,"radius":radius})
+def new_checkpoint(name,latitude,longitude,radius=DEFAULT_RADIUS,ident=None,*,altitude=None,datum=None):
+    row={"id":ident if ident is not None else uuid4().hex,"name":name,
+         "latitude":latitude,"longitude":longitude,"radius":radius}
+    if altitude is not None or datum is not None:row.update(altitude=altitude,altitudeDatum=datum)
+    return checkpoint(row)
 
 
 def angular_distance(a,b):
@@ -142,7 +151,8 @@ def capture_checkpoint(course,fix,name,radius):
     prior,actual=course["planetRadius"],fix["planetRadius"]
     if prior is not None and actual is not None and abs(prior-actual)>max(1.,prior*1e-6):
         raise ValueError("Planet radius differs from the saved course.")
-    return new_checkpoint(name,fix["latitude"],fix["longitude"],radius)
+    return new_checkpoint(name,fix["latitude"],fix["longitude"],radius,
+                          altitude=fix.get("altitude"),datum=fix.get("altitudeDatum"))
 
 
 def serialize(record):
@@ -159,11 +169,12 @@ class RaceCourseStore:
         db=sqlite3.connect(self.path,timeout=.25)
         try:
             version=db.execute("PRAGMA user_version").fetchone()[0]
-            if version not in (0,1):raise ValueError("Unsupported race course library version.")
-            if version==0:
+            if version not in (0,1,2):raise ValueError("Unsupported race course library version.")
+            if version<2:
                 with db:
                     db.execute("CREATE TABLE IF NOT EXISTS courses (id TEXT PRIMARY KEY, revision TEXT NOT NULL, payload TEXT NOT NULL)")
-                    db.execute("PRAGMA user_version=1")
+                    db.execute("CREATE TABLE IF NOT EXISTS bests (id TEXT PRIMARY KEY, revision TEXT NOT NULL, seconds REAL NOT NULL)")
+                    db.execute("PRAGMA user_version=2")
             return db
         except BaseException:
             db.close();raise
@@ -188,6 +199,7 @@ class RaceCourseStore:
 
     def save(self,fields,*,body_fix=None,ident=None,revision=None,radius_evidence=None):
         values=normalize(fields)
+        if ident is None and revision is not None:raise ValueError("Invalid course selection.")
         if ident is not None and (not isinstance(ident,str) or not ID.fullmatch(ident) or not isinstance(revision,str) or not ID.fullmatch(revision)):
             raise ValueError("Invalid course selection.")
         with closing(self.connect()) as db,db:
@@ -211,10 +223,12 @@ class RaceCourseStore:
                     if prior is not None and abs(r-prior)>max(1.,prior*1e-6):
                         raise ValueError("Planet radius differs from the saved course.")
                     if prior is None:scope["planetRadius"]=r
+            if revision is not None and {**scope,**values}=={k:old[k] for k in IDENTITY|FIELDS}:return old
             token=uuid4().hex
             payload=serialize({**scope,**values})
             db.execute("INSERT INTO courses VALUES(?,?,?) ON CONFLICT(id) DO UPDATE SET revision=excluded.revision,payload=excluded.payload",
                        (ident,token,payload))
+            db.execute("DELETE FROM bests WHERE id=?",(ident,))
         return self._row((ident,token,payload))
 
     def delete(self,ident,revision):
@@ -223,3 +237,20 @@ class RaceCourseStore:
         with closing(self.connect()) as db,db:
             if db.execute("DELETE FROM courses WHERE id=? AND revision=?",(ident,revision)).rowcount!=1:
                 raise ValueError("Course changed. Reopen before deleting.")
+            db.execute("DELETE FROM bests WHERE id=?",(ident,))
+
+    def best(self,ident,revision):
+        if not self.path.exists():return None
+        with closing(self.connect()) as db:
+            row=db.execute("SELECT seconds FROM bests WHERE id=? AND revision=?",(ident,revision)).fetchone()
+        return number(row[0],.000001,86400) if row else None
+
+    def record_best(self,ident,revision,seconds):
+        seconds=number(seconds,.000001,86400)
+        with closing(self.connect()) as db,db:
+            db.execute("BEGIN IMMEDIATE")
+            if db.execute("SELECT 1 FROM courses WHERE id=? AND revision=?",(ident,revision)).fetchone() is None:
+                raise ValueError("Course changed; practice time not saved.")
+            db.execute("INSERT INTO bests VALUES(?,?,?) ON CONFLICT(id) DO UPDATE SET revision=excluded.revision,seconds=MIN(seconds,excluded.seconds)",
+                       (ident,revision,seconds))
+            return db.execute("SELECT seconds FROM bests WHERE id=?",(ident,)).fetchone()[0]

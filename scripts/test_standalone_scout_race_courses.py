@@ -131,6 +131,27 @@ if "--ui" in sys.argv:
             # Wrong body does not capture a new checkpoint.
             live["surfaceMining"]["bodyName"]="Test 2"
             dialog.capture();assert len(dialog.points)==2
+            # Native practice arm, crossing and persisted revision-scoped best.
+            from time import monotonic
+            radius=1e6
+            degrees=lambda metres:math.degrees(metres/radius)
+            sprint=dialog.store.save(fields(name="Sprint",checkpoints=[
+                new_checkpoint("Start",0,0,30,altitude=100,datum="radius"),
+                new_checkpoint("Finish",0,degrees(100),30,altitude=100,datum="radius")]),body_fix=fix)
+            dialog.load_course(sprint)
+            at=monotonic()
+            sample={**fix,"commander":"Pilot","latitude":0.,"longitude":degrees(-100),"vehicle":"Ship","eligible":True,
+                    "altitude":100,"altitudeDatum":"radius","scopeToken":"race","sourceTime":1000.,"sampleTime":at}
+            app.hud_bridge=SimpleNamespace(race_observation=lambda:dict(sample),read_state=lambda:(live,0))
+            dialog.arm();assert dialog.run.active and str(dialog.controls["save"].cget("state"))=="disabled"
+            sample.update(longitude=degrees(200),sourceTime=1001.,sampleTime=at+1)
+            with patch("race_course_ui.time.monotonic",return_value=at+1):dialog.poll()
+            assert dialog.run.phase=="finished" and dialog.best is not None and abs(dialog.best-1/3)<.001
+            assert dialog.store.best(sprint["id"],sprint["revision"])==dialog.best
+            # Explicit capture includes the first-class signed datum, not a display lease.
+            sample.update(altitude=-20)
+            dialog.capture();assert dialog.points[-1]["altitude"]==-20 and dialog.points[-1]["altitudeDatum"]=="radius"
+            dialog.load_course(dialog.courses[0])
             # Edit draft cleared on commander transition; old course retained.
             dialog.vars["name"].set("Unsaved")
             app.generation+=1;app.last_snapshot={"status":"observed","unread":False,"observation":{"commander":"Other"}}
@@ -139,5 +160,8 @@ if "--ui" in sys.argv:
             assert RaceCourseStore(root,"Pilot").list()[0]["name"]=="Race course"
             app.last_snapshot=None;dialog.poll();assert dialog.store is None
         finally:
-            dialog.close();app.root.destroy()
+            # A failed test must not block CI on a native confirmation modal.
+            with patch("race_course_ui.messagebox.askyesno",return_value=True):
+                dialog.close()
+            app.root.destroy()
     print("Native Windows race course builder and commander transition smoke passed.")
