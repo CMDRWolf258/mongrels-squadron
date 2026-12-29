@@ -8,6 +8,12 @@ on:
       - 'lib/trade-sale-integrity.js'
       - 'functions/api/frontier/**'
       - 'functions/api/operations/scout-activity.js'
+      - 'lib/mission-sync-storage.js'
+      - 'lib/scout-mission-sync.js'
+      - 'functions/api/operations/scout-mission-sync.js'
+      - 'functions/api/operations/mission-sync-migration.js'
+      - 'functions/api/member/wing-mining-missions.js'
+      - 'scripts/test-mission-sync-atomic.mjs'
       - 'scripts/test-transactional-activity.mjs'
       - '.github/workflows/transactional-activity.yml'
   workflow_dispatch:
@@ -26,3 +32,5 @@ jobs:
         run: npm install --no-save --no-package-lock miniflare@4.20260430.0 esbuild@0.25.12
       - name: Run real local Durable Object integration
         run: node --experimental-default-type=module scripts/test-transactional-activity.mjs
+      - name: Verify atomic mission synchronization on SQLite
+        run: node --experimental-default-type=module scripts/test-mission-sync-atomic.mjs --runtime

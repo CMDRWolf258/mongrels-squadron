@@ -2,6 +2,8 @@ import { json, readSession } from '../../../lib/auth.js';
 import { getAccount } from '../../../lib/frontier.js';
 import { missionSyncKey, visibleMissionSyncRecords, normalizeMissionSyncOp } from '../../../lib/scout-mission-sync.js';
 
+import { readMissionSyncState, validMissionSyncKey } from '../../../lib/mission-sync-storage.js';
+
 const MEMBERS=new Set(['member','officer','site_admin']);
 const reply=(body,status=200)=>json(body,{status,headers:{'Cache-Control':'private, no-store','Vary':'Cookie','X-Content-Type-Options':'nosniff'}});
 
@@ -43,8 +45,8 @@ export async function onRequestGet({request,env}){
     const account=await getAccount(env,session.sub);
     const commander=typeof account?.commander==='string'?account.commander.trim():'';
     const key=commander&&commander.toLowerCase()!=='unknown cmdr'?missionSyncKey(session.sub,commander):null;
-    if(!key)return reply({ok:true,state:'unlinked',snapshotUpdatedAt:null,missions:[]});
-    const data=await env.DAILY_ORDERS.get(key,{type:'json'});
+    if(!validMissionSyncKey(key))return reply({ok:true,state:'unlinked',snapshotUpdatedAt:null,missions:[]});
+    const data=await readMissionSyncState(env,key);
     return reply({ok:true,...projectWingMiningSnapshot(data)});
   }catch(error){
     console.error('Own wing mining mission snapshot unavailable',error);
