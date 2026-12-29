@@ -1,7 +1,8 @@
 """On-demand access to the same private SQLite library from the paired HUD.
 
 The bridge owns the lock and the publication lease. No bookmark rows are
-included in telemetry, event streams, website traffic, or persistent HUD data.
+included in telemetry, event streams or persistent HUD data. Optional Scout
+website synchronization is independently consented and not exposed here.
 """
 import secrets
 import sqlite3

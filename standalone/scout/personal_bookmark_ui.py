@@ -32,11 +32,14 @@ class BookmarkDialog:
         self.rows=[]
         self.editing=None
         self.capture=None
+        self.sync_service=getattr(app,"bookmark_sync",None)
+        self.sync_serial=None
+        self.conflict_window=None
         self.window=tk.Toplevel(app.root)
         if getattr(app,"deck_hidden",False):self.window.withdraw()
         self.window.title("Mongrel Scout — Personal bookmarks")
-        self.window.geometry(f"{min(900,int(self.window.winfo_screenwidth()*.92))}x{min(690,int(self.window.winfo_screenheight()*.85))}")
-        self.window.minsize(620,520)
+        self.window.geometry(f"{min(900,int(self.window.winfo_screenwidth()*.92))}x{min(740,int(self.window.winfo_screenheight()*.85))}")
+        self.window.minsize(620,560)
         style_dialog(self.window)
         frame=ttk.Frame(self.window,style="Scout.Dialog.TFrame",padding=10)
         frame.pack(fill="both",expand=True)
@@ -76,6 +79,12 @@ class BookmarkDialog:
         button(group,"edit","Edit",self.edit)
         button(group,"delete","Delete",self.delete)
         button(group,"refresh","Refresh",self.refresh)
+        sync_bar=ttk.Frame(frame,style="Scout.Dialog.TFrame");sync_bar.pack(fill="x",pady=(1,3))
+        button(sync_bar,"sync_toggle","Enable private sync",self.toggle_sync)
+        button(sync_bar,"sync_now","Sync now",self.sync_now)
+        button(sync_bar,"sync_review","Review conflicts",self.review_conflicts)
+        self.sync_status=tk.StringVar(value="Cross-PC sync disabled")
+        ttk.Label(frame,textvariable=self.sync_status,style="Scout.Dialog.TLabel",wraplength=760).pack(anchor="w")
         ttk.Label(frame,textvariable=self.detail,style="Scout.Dialog.TLabel",wraplength=760).pack(anchor="w",pady=(2,4))
         ttk.Label(frame,textvariable=self.mode,style="Scout.Dialog.TLabel").pack(anchor="w")
         form=ttk.Frame(frame,style="Scout.Dialog.TFrame");form.pack(fill="x",pady=4)
@@ -119,6 +128,8 @@ class BookmarkDialog:
     def sync(self):
         scope=scope_for(self.app)
         if scope!=self.scope:
+            self.close_conflicts()
+            self.sync_serial=None
             self.scope=scope
             self.store=None
             self.rows=[]
@@ -133,6 +144,14 @@ class BookmarkDialog:
             self.display()
         elif scope is None:
             self.status.set("Read a complete commander journal to unlock personal bookmarks.")
+        service=self.sync_service
+        if service is not None and scope is not None and service.scope==scope:
+            if self.sync_serial!=service.serial:
+                self.sync_serial=service.serial
+                if self.store is not None:self.refresh()
+            self.sync_status.set(service.message)
+        else:
+            self.sync_status.set("Cross-PC sync waiting for commander" if scope is None else "Cross-PC sync disabled")
         self.buttons()
 
     def allowed(self):
@@ -148,7 +167,7 @@ class BookmarkDialog:
             store=BookmarkStore(self.app.preferences_root,self.scope[1])
             rows=store.list()
             self.store,self.rows=store,rows
-            self.status.set(f"{self.scope[1]} · {len(rows)} bookmarks · Local to this PC")
+            self.status.set(f"{self.scope[1]} · {len(rows)} bookmarks · Personal library")
         except ERRORS:
             self.store=None;self.rows=[]
             self.status.set("Bookmark library could not be read. Saved data was not replaced.")
@@ -187,8 +206,20 @@ class BookmarkDialog:
     def buttons(self):
         row=self.row()
         active=self.scope is not None and self.store is not None
+        service=self.sync_service
+        sync_active=bool(active and service is not None and service.scope==self.scope)
+        sync_enabled=bool(sync_active and service.enabled)
         for k,v in self.controls.items():
-            enabled=(self.scope is not None if k=="refresh" else active and (row is not None if k in ("edit","delete","copy_system") else bool(row and row["body"]) if k=="copy_body" else True))
+            if k=="sync_toggle":
+                enabled=sync_active and (service.enabled or service.pending is None)
+                v.configure(text="Disable private sync" if sync_enabled else "Enable private sync")
+            elif k=="sync_now":
+                enabled=sync_enabled and service.pending is None
+            elif k=="sync_review":
+                enabled=sync_enabled and service.conflict_count>0
+                v.configure(text=f"Review conflicts ({service.conflict_count})" if sync_enabled and service.conflict_count else "Review conflicts")
+            else:
+                enabled=(self.scope is not None if k=="refresh" else active and (row is not None if k in ("edit","delete","copy_system") else bool(row and row["body"]) if k=="copy_body" else True))
             v.configure(state="normal" if enabled else "disabled")
         for widget,state in self.inputs:
             widget.configure(state=state if active else "disabled")
@@ -254,14 +285,111 @@ class BookmarkDialog:
     def copy(self,key):
         if not self.allowed():return
         row=self.row()
-        if row and row[key]:
+        if row and row[key] and self.store is not None:
             try:
+                if not any(r["id"]==row["id"] and r["revision"]==row["revision"] for r in self.store.list()):
+                    self.refresh();self.status.set("Bookmark changed. Select it again.");return
                 self.app.copy_route_system(row[key])
                 self.status.set(("System" if key=="system" else "Body")+" name copied to clipboard")
-            except tk.TclError:self.status.set("Clipboard unavailable")
+            except ERRORS:self.status.set("Bookmark or clipboard unavailable")
+
+    def toggle_sync(self):
+        service=self.sync_service
+        if not self.allowed() or service is None or service.scope!=self.scope:return
+        scope=self.scope
+        if service.enabled:
+            if messagebox.askyesno("Disable cross-PC sync",
+                "Stop future bookmark exchanges on this PC? Local and website copies are retained. A request already sent may finish.",
+                parent=self.window) and self.allowed() and self.scope==scope:
+                service.disable(scope);self.close_conflicts()
+        elif service.pending is None:
+            if messagebox.askyesno("Enable private bookmark sync",
+                "Synchronize this commander's current and future system/body bookmarks, notes, favorites, edits and deletions with the same verified website account on your other PCs?\n\n"
+                "Website database operators can access the stored copies. This does not share bookmarks with the squadron, enable activity reporting or sync surface coordinates. Disable at any time to stop future exchanges on this PC.",
+                parent=self.window) and self.allowed() and self.scope==scope:
+                service.enable(scope)
+        self.sync()
+
+    def sync_now(self):
+        if self.allowed() and self.sync_service is not None:
+            self.sync_service.wake(self.scope)
+            self.sync()
+
+    def close_conflicts(self):
+        if self.conflict_window is not None:
+            try:self.conflict_window.destroy()
+            except tk.TclError:pass
+            self.conflict_window=None
+
+    def review_conflicts(self):
+        service=self.sync_service
+        if not self.allowed() or service is None or not service.enabled:return
+        self.close_conflicts()
+        try:rows=service.review(self.scope)
+        except ERRORS:
+            self.sync_status.set("Bookmark conflicts could not be read.");return
+        if not rows:return
+        scope=self.scope
+        win=self.conflict_window=tk.Toplevel(self.window)
+        win.title("Mongrel Scout — Review private bookmark conflicts")
+        win.geometry(f"{min(850,int(win.winfo_screenwidth()*.92))}x{min(540,int(win.winfo_screenheight()*.85))}")
+        win.minsize(580,430);style_dialog(win)
+        win.protocol("WM_DELETE_WINDOW",self.close_conflicts)
+        frame=ttk.Frame(win,style="Scout.Dialog.TFrame",padding=10);frame.pack(fill="both",expand=True)
+        ttk.Label(frame,text="Choose which version to retain. Neither version is overwritten until you decide.",
+                  style="Scout.Dialog.TLabel",wraplength=750).pack(anchor="w",pady=(0,6))
+        choices=tk.Listbox(frame,height=5,bg=PANEL,fg=TEXT,exportselection=False,font=(FONT,10))
+        choices.pack(fill="x")
+        for c in rows:
+            r=c["local"] or c["remote"]
+            choices.insert("end",r["system"]+(" · "+r["body"] if r["body"] else "") if r else "Deleted bookmark")
+        pair=ttk.Frame(frame,style="Scout.Dialog.TFrame");pair.pack(fill="both",expand=True,pady=6)
+        widgets=[]
+        for title in ("This PC","Website / other PC"):
+            col=ttk.Frame(pair,style="Scout.Dialog.TFrame");col.pack(side="left",fill="both",expand=True,padx=3)
+            ttk.Label(col,text=title,style="Scout.Dialog.TLabel").pack(anchor="w")
+            text=tk.Text(col,width=32,height=10,wrap="word",bg=PANEL,fg=TEXT,font=(FONT,10),relief="flat")
+            scrollbar=ttk.Scrollbar(col,orient="vertical",command=text.yview)
+            scrollbar.pack(side="right",fill="y");text.configure(yscrollcommand=scrollbar.set)
+            text.pack(fill="both",expand=True);widgets.append(text)
+        status=tk.StringVar(value="")
+        ttk.Label(frame,textvariable=status,style="Scout.Dialog.TLabel",wraplength=740).pack(anchor="w")
+        def selected():
+            i=choices.curselection()
+            return rows[i[0]] if i else None
+        def describe(r):
+            if r is None:return "Deleted / not present"
+            return ("Name: "+r["name"]+"\nSystem: "+r["system"]+"\nBody: "+(r["body"] or "—")+
+                    "\nCategory: "+r["category"]+"\nFavorite: "+("Yes" if r["favorite"] else "No")+
+                    "\nSystem address: "+str(r["address"] or "Unverified")+"\nBody ID: "+str(r["bodyId"] if r["bodyId"] is not None else "Unverified")+
+                    "\nCoordinates: "+str(r["coordinates"] or "Unverified")+"\n\nNotes:\n"+(r["notes"] or "—"))
+        def display(_=None):
+            c=selected()
+            if c is None:return
+            for widget,r in zip(widgets,(c["local"],c["remote"])):
+                widget.configure(state="normal");widget.delete("1.0","end");widget.insert("1.0",describe(r));widget.configure(state="disabled")
+        def resolve(keep):
+            c=selected()
+            if c is None or not self.allowed() or self.scope!=scope or self.conflict_window is not win:return
+            msg=("Keep this PC's version and submit it against the reviewed website revision?" if keep else
+                 "Replace this PC's version with the reviewed website version?")
+            if (c["local"] if keep else c["remote"]) is None:
+                msg+=" This keeps the deletion/absence."
+            if not messagebox.askyesno("Resolve bookmark conflict",msg,parent=win):return
+            if not self.allowed() or self.scope!=scope or self.conflict_window is not win:return
+            try:
+                service.resolve(scope,c,keep);self.refresh();self.close_conflicts();self.review_conflicts()
+            except ERRORS:
+                status.set("Conflict changed or sync is active. Close and reopen to refresh; nothing was overwritten.")
+        controls=ttk.Frame(frame,style="Scout.Dialog.TFrame");controls.pack(fill="x")
+        ttk.Button(controls,text="Keep this PC",style="Scout.TButton",command=lambda:resolve(True)).pack(side="left",padx=3)
+        ttk.Button(controls,text="Use website version",style="Scout.TButton",command=lambda:resolve(False)).pack(side="left",padx=3)
+        ttk.Button(controls,text="Close",style="Scout.TButton",command=self.close_conflicts).pack(side="right")
+        choices.bind("<<ListboxSelect>>",display);choices.selection_set(0);display()
 
     def close(self):
         self.closed=True
+        self.close_conflicts()
         self.window.destroy()
 
 

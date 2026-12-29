@@ -139,6 +139,8 @@ class Desktop:
         self.startup = Startup()
         self.launch_deadline = time.monotonic() + 5
         self.executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="ScoutJournal")
+        from bookmark_sync_service import BookmarkSyncService
+        self.bookmark_sync=BookmarkSyncService(self)
         root.title("Mongrel Scout — " + APP_VERSION)
         root.protocol("WM_DELETE_WINDOW", self.window_close)
         from command_ui import CommandShell
@@ -1031,6 +1033,8 @@ class Desktop:
                         self.reporting_message="Reporting stopped unexpectedly. Review outstanding reports."
                 if getattr(self,"dev_bridge",None) is not None:
                     self.dev_bridge.commands.process(self)
+        bookmark_sync=getattr(self,"bookmark_sync",None)
+        if bookmark_sync is not None:bookmark_sync.tick()
         survey_action=getattr(self,"surveyor_action",None)
         if survey_action is not None:
             if not survey_action.done():
@@ -1808,6 +1812,8 @@ class Desktop:
         if remember:
             self.clean_restart_scope=self.integration_scope()
         self.closed = True
+        bookmark_sync=getattr(self,"bookmark_sync",None)
+        if bookmark_sync is not None:bookmark_sync.close()
         workspace=getattr(self,"engineering_workspace",None)
         if workspace is not None:workspace.invalidate()
         self.update_controller.close()
