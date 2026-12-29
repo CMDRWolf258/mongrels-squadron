@@ -3,7 +3,7 @@
 Scout Navigation opens the native Personal bookmarks manager. It is separate
 from the dashboard Map's Home/HQ markers and the HUD's surface-coordinate
 destinations. It supports named system and body locations (one record per
-normalized full location), a category, notes, favorite, search and type filters.
+normalized full location), a custom or preset category, notes, favorite, search and type filters.
 Use Current System fills from the complete matching journal arrival; if
 persistent Surveyor has bodies for that exact address, the editable body field
 offers their full names. Manual locations are welcome, but do not get fabricated

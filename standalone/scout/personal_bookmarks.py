@@ -1,6 +1,5 @@
 """Local, commander-scoped bookmarks. No reporting, routes or network writes."""
 from contextlib import closing
-from datetime import datetime, timezone
 from hashlib import sha256
 from pathlib import Path
 import json
@@ -89,9 +88,10 @@ def normalize(fields):
     system=clean(fields["system"],160,required=True)
     body=clean(fields["body"],160)
     name=clean(fields["name"],160) or body or system
-    category=fields["category"]
-    if category not in CATEGORIES or type(fields["favorite"]) is not bool:
+    category=clean(fields["category"],40,required=True)
+    if category.casefold()=="all categories" or type(fields["favorite"]) is not bool:
         raise ValueError("Choose a valid category and favorite state.")
+    category=next((c for c in CATEGORIES if c.casefold()==category.casefold()),category)
     return {"system":system,"body":body,"name":name,"category":category,
             "notes":clean(fields["notes"],1000,multiline=True),"favorite":fields["favorite"]}
 
@@ -99,9 +99,17 @@ def normalize(fields):
 def matches(row,query="",category="",kind="",favorites=False):
     query=query.strip().casefold()
     return ((not query or any(query in row[k].casefold() for k in ("system","body","name","notes","category")))
-            and (not category or row["category"]==category)
+            and (not category or row["category"].casefold()==category.casefold())
             and (not kind or kind==("Body" if row["body"] else "System"))
             and (not favorites or row["favorite"]))
+
+
+def category_choices(rows):
+    by_key={c.casefold():c for c in CATEGORIES}
+    for row in rows:
+        c=row["category"]
+        by_key.setdefault(c.casefold(),c)
+    return (*CATEGORIES,*sorted((v for v in by_key.values() if v not in CATEGORIES),key=str.casefold))
 
 
 class BookmarkStore:

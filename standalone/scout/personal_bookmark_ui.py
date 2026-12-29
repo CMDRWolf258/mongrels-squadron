@@ -4,7 +4,7 @@ import tkinter as tk
 from tkinter import ttk,messagebox
 
 from command_ui import style_dialog,BG,PANEL,TEXT,FONT
-from personal_bookmarks import BookmarkStore,CATEGORIES,matches,observed_location,owner_key
+from personal_bookmarks import BookmarkStore,CATEGORIES,matches,observed_location,owner_key,category_choices
 
 ERRORS=(OSError,sqlite3.Error,ValueError,TypeError,tk.TclError)
 
@@ -51,7 +51,8 @@ class BookmarkDialog:
         self.kind=tk.StringVar(value="All locations");self.favorites=tk.BooleanVar(value=False)
         label(bar,"Search").pack(side="left")
         ttk.Entry(bar,textvariable=self.query,width=18).pack(side="left",fill="x",expand=True,padx=5)
-        ttk.Combobox(bar,textvariable=self.category,values=("All categories",*CATEGORIES),state="readonly",width=15,style="Scout.Dialog.TCombobox").pack(side="left",padx=3)
+        self.category_filter=ttk.Combobox(bar,textvariable=self.category,values=("All categories",*CATEGORIES),state="readonly",width=15,style="Scout.Dialog.TCombobox")
+        self.category_filter.pack(side="left",padx=3)
         ttk.Combobox(bar,textvariable=self.kind,values=("All locations","System","Body"),state="readonly",width=13,style="Scout.Dialog.TCombobox").pack(side="left",padx=3)
         ttk.Checkbutton(bar,text="Favorites",variable=self.favorites).pack(side="left",padx=3)
         table=ttk.Frame(frame,style="Scout.Dialog.TFrame");table.pack(fill="both",expand=True,pady=6)
@@ -86,11 +87,12 @@ class BookmarkDialog:
             row,col=divmod(i,2);col*=2
             label(form,title).grid(row=row,column=col,sticky="w",padx=(0,4),pady=3)
             if key in ("body","category"):
-                widget=ttk.Combobox(form,textvariable=self.vars[key],values=CATEGORIES if key=="category" else (),state="readonly" if key=="category" else "normal",style="Scout.Dialog.TCombobox")
+                widget=ttk.Combobox(form,textvariable=self.vars[key],values=CATEGORIES if key=="category" else (),state="normal",style="Scout.Dialog.TCombobox")
                 if key=="body":self.body_entry=widget
+                else:self.category_entry=widget
             else:widget=ttk.Entry(form,textvariable=self.vars[key])
             widget.grid(row=row,column=col+1,sticky="ew",padx=(0,6),pady=3)
-            self.inputs.append((widget,"readonly" if key=="category" else "normal"))
+            self.inputs.append((widget,"normal"))
         label(form,"Notes").grid(row=2,column=0,sticky="nw",pady=3)
         self.notes=tk.Text(form,height=3,wrap="word",bg=PANEL,fg=TEXT,insertbackground=TEXT,font=(FONT,10),relief="flat")
         self.notes.grid(row=2,column=1,columnspan=3,sticky="ew",pady=3)
@@ -120,6 +122,7 @@ class BookmarkDialog:
             self.scope=scope
             self.store=None
             self.rows=[]
+            self.update_categories()
             self.reset()
             self.query.set("");self.category.set("All categories");self.kind.set("All locations");self.favorites.set(False)
             self.detail.set("")
@@ -149,7 +152,14 @@ class BookmarkDialog:
         except ERRORS:
             self.store=None;self.rows=[]
             self.status.set("Bookmark library could not be read. Saved data was not replaced.")
+        self.update_categories()
         self.display()
+
+    def update_categories(self):
+        options=category_choices(self.rows)
+        self.category_filter.configure(values=("All categories",*options))
+        self.category_entry.configure(values=options)
+        if self.category.get() not in ("All categories",*options):self.category.set("All categories")
 
     def display(self):
         selected=self.tree.selection()

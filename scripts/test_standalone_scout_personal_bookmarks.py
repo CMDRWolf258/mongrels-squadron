@@ -6,7 +6,7 @@ from tempfile import TemporaryDirectory
 
 ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT/"standalone"/"scout"))
-from personal_bookmarks import BookmarkStore,observed_location,matches
+from personal_bookmarks import BookmarkStore,observed_location,matches,category_choices
 
 def rejects(call):
     try:call()
@@ -56,7 +56,7 @@ with TemporaryDirectory() as root:
     assert not matches(body,kind="System") and not matches(manual,favorites=True)
     rejects(lambda:alice.save(fields(system=" diaba ",name="Duplicate")))
     rejects(lambda:alice.save(fields(system="DIAba",body="diaba a 1")))
-    for invalid in (fields(system=""),fields(system="bad\x00name"),fields(category="Unknown"),fields(favorite=1),fields(notes="x"*1001),fields(body="a"*161)):
+    for invalid in (fields(system=""),fields(system="bad\x00name"),fields(category="All categories"),fields(category="x"*41),fields(favorite=1),fields(notes="x"*1001),fields(body="a"*161)):
         rejects(lambda:alice.save(invalid))
     edited=alice.save(fields(body="Diaba A 1",name="Mining site",category="Mining",favorite=True),
                       ident=body["id"],revision=body["revision"])
@@ -73,6 +73,11 @@ with TemporaryDirectory() as root:
     bob=BookmarkStore(root,"Other pilot")
     bob.save(fields())
     assert len(bob.list())==1 and len(alice.list())==3
+    custom=bob.save(fields(system="Sol",category="Return for photos"))
+    assert custom["category"]=="Return for photos"
+    assert matches(custom,category="RETURN FOR PHOTOS")
+    assert "Return for photos" in category_choices(bob.list())
+    assert "Return for photos" not in category_choices(alice.list())
     # Corrupt storage must not be silently rewritten.
     bad=BookmarkStore(root,"Corrupt")
     bad.path.write_bytes(b"not a database")
@@ -114,8 +119,9 @@ if "--ui" in sys.argv:
             assert dialog.vars["system"].get()=="Diaba"
             dialog.vars["body"].set("Diaba A 1")
             dialog.vars["name"].set("Test site")
+            dialog.vars["category"].set("Custom mining spots")
             dialog.favorite.set(True);dialog.save()
-            assert len(dialog.rows)==1
+            assert len(dialog.rows)==1 and "Custom mining spots" in dialog.category_filter["values"]
             dialog.tree.selection_set(dialog.rows[0]["id"]);dialog.selected()
             dialog.copy("system");dialog.copy("body")
             assert app.copied==["Diaba","Diaba A 1"]
@@ -126,6 +132,7 @@ if "--ui" in sys.argv:
             app.last_snapshot["observation"]["commander"]="Other pilot"
             dialog.copy("system")
             assert app.copied==["Diaba","Diaba A 1"] and not dialog.rows and not dialog.vars["name"].get()
+            assert "Custom mining spots" not in dialog.category_filter["values"]
             assert len(BookmarkStore(root,"Pilot").list())==1
             app.generation+=1;app.last_snapshot=deepcopy(snapshot);dialog.sync()
             assert len(dialog.rows)==1
