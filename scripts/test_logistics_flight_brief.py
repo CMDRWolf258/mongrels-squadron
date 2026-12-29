@@ -212,6 +212,8 @@ def browser_test():
                 workspace.request(name,s,1,1,lambda:copied)
                 send()
             send();deck.get_by_role("button",name="Logistics",exact=True).click()
+            expect(deck.locator("#deck-protected-note")).to_be_hidden()
+            expect(deck.locator("#logistics-state")).to_have_text("Ready to preview")
             action("preview","logistics_preview")
             expect(deck.locator("#logistics-plan-status")).to_have_text("Preview only")
             expect(deck.locator("#logistics-hold-status")).to_have_text("Apply to compare")
