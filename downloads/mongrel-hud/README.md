@@ -1,3 +1,7 @@
+## Mongrel HUD 0.18.83 — All-system deposit review
+
+Surface Mining has a dedicated review panel for local duplicate warnings across all personally saved systems, with measured distance and side-by-side saved records. Confirm Separate clears only the local warning; it never approves a shared report, deletes a location or sends a new share. The panel opens one Discord-authenticated shared archive review page for all systems, where Site Admin can approve distinct deposits without replacing the original. New local warnings use 300 m (unrounded surface distance). Existing flags and saved IDs are retained. Shared archive threshold and review actions require the separately qualified archive update.
+
 ## Mongrel HUD 0.18.82 — Squadron order coverage and operational context
 
 Mission Control displays prioritized orders, the full known active count and explicit omissions within the existing overlay limit. The selected system's count is shown only when qualified. Expired or incomplete progress is unverified instead of being presented as current. The controller links to the full website Mission Control board. New system-context coverage requires compatible website and Scout versions; older feeds remain readable with unknown coverage labeled. No assignments, rewards or reporting authority change.

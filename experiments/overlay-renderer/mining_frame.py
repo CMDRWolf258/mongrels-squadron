@@ -5,11 +5,14 @@ No settings writes, remote reads, or dependency on legacy canvas rendering.
 """
 import math
 import re
+import hashlib
+import secrets
 from frame_contract import mapping, label, fresh
 from commodity_labels import commodity_display
 
 CENTRAL_ADDRESS = "560820275507"
 CENTRAL_SYSTEM = "NGC 2546 Sector UZ-G d10-16"
+_MOTION_KEY = secrets.token_bytes(16)
 
 def number(v, low, high):
     return v if type(v) in (int, float) and low <= v <= high and math.isfinite(v) else None
@@ -206,4 +209,16 @@ def target_projection(snapshot,selection,*,connected,age,browser=False):
         navs[kind]=nav
     frame.update(mining_frame(snapshot,connected=connected,age=age,signal=signal,
                              location_nav=navs.get("center"),deposit_nav=navs.get("deposit")))
+    # A distinct deposit can have the same signal and commodity. An opaque
+    # per-process tag lets the renderer snap on selection/session changes,
+    # without passing target coordinates or a private record to another process.
+    for kind,nav in navs.items():
+        item=frame.get("mining",{}).get(kind)
+        if item is not None:
+            target=nav["target"]
+            identity=(snapshot.get("sessionId"),addr,current_body,signal,kind,
+                      float(target["latitude"]),float(target["longitude"]),
+                      target.get("commodity"))
+            item["motionScope"]=hashlib.blake2s(repr(identity).encode("utf-8"),
+                                   key=_MOTION_KEY,digest_size=8).hexdigest()
     return frame

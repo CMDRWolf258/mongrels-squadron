@@ -34,7 +34,7 @@ method_names = {
     "select_site", "active_site", "_nav_to_point", "location_nav",
     "deposit_nav", "surface_nav", "_mining_selection", "_select_mining",
     "_next_local_mining_id_locked", "mining_capture_state", "mining_capture_signal", "set_site_center", "report_deposit",
-    "_nearest_local_mining_deposit", "review_local_mining_deposit",
+    "_nearest_local_mining_deposit", "review_local_mining_deposit", "local_mining_review_queue",
     "publish_local_mining_record",
     "_recover_mining_publish_queue", "_mining_publish_step", "mining_publish_status",
     "mining_commodity_choices", "mining_browser_catalog", "_remember_mining_reference",
@@ -46,8 +46,10 @@ method_names = {
 methods = [x for x in classes[0].body if isinstance(x, ast.FunctionDef) and x.name in method_names]
 assert {x.name for x in methods} == method_names
 container = ast.ClassDef(name="Harness", bases=[], keywords=[], body=methods, decorator_list=[])
+threshold=next(ast.literal_eval(n.value) for n in tree.body if isinstance(n,ast.Assign) and any(isinstance(x,ast.Name) and x.id=="DEPOSIT_DUPLICATE_METERS" for x in n.targets))
+assert threshold==300
 scope = {
-    "MINING_REFERENCE_AGE": 30*86400, "MINING_REFERENCE_SYSTEMS": 8,
+    "DEPOSIT_DUPLICATE_METERS":threshold,    "MINING_REFERENCE_AGE": 30*86400, "MINING_REFERENCE_SYSTEMS": 8,
     "MINING_REFERENCE_ROWS": 500, "MINING_REFERENCE_BYTES": 512*1024,
     "Any": Any, "math": math, "re": re, "time": time, "json": json, "urllib": urllib,
     "MULTI_MINING_REMOTE_READS_ENABLED": False,  # Isolate offline regression from new optional network reads
@@ -160,7 +162,7 @@ with tempfile.TemporaryDirectory() as temp:
                    if row["id"] == d2["site"]["id"])
     assert flagged["needsReview"] is True
     assert flagged["nearestMatch"]["id"] == d["site"]["id"]
-    assert flagged["nearestMatch"]["distanceM"] < 500
+    assert flagged["nearestMatch"]["distanceM"] < 300
     # Commander confirmation changes only the local saved report.
     result = app.review_local_mining_deposit(str(d2["site"]["id"]), "confirm_distinct")
     assert result["status"] == "confirmed_distinct"
@@ -512,7 +514,7 @@ with tempfile.TemporaryDirectory() as temp:
     assert recovered.mining_publish_status()["uncertain"]==2
     assert not recovered._mining_publish_step(now=500)
 
-# 500m warning: two valid independent deposits 700m apart are saved
+# 300m warning: two valid independent deposits 700m apart are saved
 # without a duplicate flag. Preexisting 1km flagged reports remain reviewable
 # until the commander confirms they are separate.
 with tempfile.TemporaryDirectory() as tmp:
@@ -531,6 +533,10 @@ with tempfile.TemporaryDirectory() as tmp:
                     if row["id"] == second["site"]["id"])
     assert 650 < old_flag["nearestMatch"]["distanceM"] < 750
     assert old_flag["needsReview"] is True
+    queue=test_app.local_mining_review_queue()
+    assert queue["localCount"]==1 and queue["localReviews"][0]["existing"]["id"]==first["site"]["id"]
+    assert queue["thresholdMeters"]==300 and queue["localReviews"][0]["id"]==second["site"]["id"]
+    assert test_app.mining_publish_status()["localDuplicateReview"]==1
     test_app.review_local_mining_deposit(str(second["site"]["id"]), "confirm_distinct")
     assert not test_store.data["localMiningDeposits"][1]["needsReview"]
     assert Store(Path(tmp) / "review.json").data["localMiningDeposits"][1]["reviewStatus"] == "confirmed_distinct"
@@ -540,6 +546,38 @@ with tempfile.TemporaryDirectory() as tmp:
     second["site"]["sharedStatus"] = "approved"
     raises("shared_deposit_review_requires_archive", test_app.review_local_mining_deposit,
            str(second["site"]["id"]), "confirm_distinct")
+
+# Boundary tests prove unrounded comparison (old 0.1m rounding could flag
+# a genuinely separate deposit between 300.0 and 300.05 metres).
+with tempfile.TemporaryDirectory() as tmp:
+    st=Store(Path(tmp)/"boundary.json")
+    app=make(st,scene(lat=0))
+    original=app.report_deposit("Gold",3,"first",1)
+    for meters,expected in ((299.99,True),(300.01,False)):
+        app.current=scene(lat=meters/1000000*180/math.pi)
+        # Distinct fixtures per commodity keep the two thresholds independent.
+        commodity=f"Fixture {meters}"
+        app.current=scene(lat=0)
+        app.report_deposit(commodity,3,"anchor",1)
+        app.current=scene(lat=meters/1000000*180/math.pi)
+        new=app.report_deposit(commodity,4,"new",1)
+        assert new["duplicate"] is expected,(meters,new)
+    queued=next(r for r in st.data["localMiningDeposits"] if r.get("needsReview"))
+    queued["archiveSyncState"]="queued"
+    assert app.local_mining_review_queue()["localCount"]==0
+    raises("deposit_archive_submission_unresolved",app.review_local_mining_deposit,str(queued["id"]),"confirm_distinct")
+    # A warning from another system is included in the same local view.
+    queued.pop("archiveSyncState")
+    app.current=scene(system_id="888",name="Other Test",body="Other Test A 2 a",lat=0)
+    app.report_deposit("Gold",3,"anchor",1)
+    app.current=scene(system_id="888",name="Other Test",body="Other Test A 2 a",lat=0.00001)
+    second=app.report_deposit("Gold",4,"new",1)
+    q=app.local_mining_review_queue()
+    assert q["localCount"]==2
+    assert {r["systemAddress"] for r in q["localReviews"]}=={"888","12345678901234567"}
+    assert all(r["existing"]["systemAddress"]==r["systemAddress"] for r in q["localReviews"])
+    app.review_local_mining_deposit(str(second["site"]["id"]),"confirm_distinct")
+    assert app.local_mining_review_queue()["localCount"]==1
 
 assert 'self._load_mining_bridge_payload(MINING_DATA_URL, "invalid_mining_payload")' in hud_source
 assert 'self._load_mining_bridge_payload(MINING_CENTERS_URL, "invalid_mining_centers_payload")' in hud_source

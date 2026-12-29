@@ -35,6 +35,9 @@ def projection(frame):
         return result
     return {"schema":1,"connected":False}
 
+def motion_identity(mining):
+    return tuple(mining.get(key,{}).get("motionScope") for key in ("center","deposit"))
+
 class MiningPanel:
     title = "Mongrel HUD | Advanced Mining Preview"
     template = staticmethod(mining_html)
@@ -216,6 +219,8 @@ class MiningPanel:
         body=mining.get("body")
         waiting=bool(intent and not any(mining.get(k,{}).get("nav") for k in ("center","deposit")))
         scope=(intent.get("body"),intent.get("signal"),intent.get("commodity")) if intent else (body,mining.get("signal"),mining.get("deposit",{}).get("commodity")) if body else None
+        if scope is not None:
+            scope=(scope,motion_identity(mining))
         mode=projected.get("miningPresentation")
         if mode:
             scope=(mode,scope)
@@ -274,7 +279,8 @@ class MiningPanel:
             comparison_scope=scope[1] if mode else scope
             same_site=bool(comparison_scope is not None and latest.get("miningPresentation")==mode and waiting==newest_waiting and
                            ((intent and intent==latest_intent and (waiting or body==newest.get("body")))
-                            or (not intent and not latest_intent and comparison_scope==(newest.get("body"),newest.get("signal"),newest.get("deposit",{}).get("commodity"))))
+                            or (not intent and not latest_intent and comparison_scope[0]==(newest.get("body"),newest.get("signal"),newest.get("deposit",{}).get("commodity"))))
+                           and motion_identity(mining)==motion_identity(newest)
                            and all(bool(mining.get(k,{}).get("nav"))==bool(newest.get(k,{}).get("nav")) for k in ("center","deposit")))
             before=self.view.zoomFactor()
             if not self.fit_frame(observed):

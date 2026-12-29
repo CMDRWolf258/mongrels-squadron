@@ -6,6 +6,7 @@ One latest frame, no unbounded queue, no replay after feed expiry.
 """
 import json
 import math
+import re
 from threading import Lock
 import time
 from frame_contract import navigation_frame, mapping, label
@@ -153,6 +154,9 @@ def sanitize_mining(value, frame):
         if not isinstance(target,dict):
             continue
         clean = {}
+        token=target.get("motionScope")
+        if isinstance(token,str) and re.fullmatch(r"[a-f0-9]{16}",token):
+            clean["motionScope"]=token
         if kind == "deposit" and (commodity:=commodity_display(target.get("commodity"))):
             clean["commodity"] = commodity
         nav = mapping(target.get("nav"))

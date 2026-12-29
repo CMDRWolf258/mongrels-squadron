@@ -648,7 +648,8 @@ def display_game_label(kind,value):
     return result+(" (Primary)" if primary else "") if result else value
 # MONGREL_GAME_CATALOG_END
 
-APP_VERSION = "0.18.82"
+APP_VERSION = "0.18.83"
+DEPOSIT_DUPLICATE_METERS = 300.0
 SCOUT_STATE_URL = "http://127.0.0.1:43857/v1/state"
 SCOUT_MATERIALS_URL = "http://127.0.0.1:43857/v1/materials"
 SCOUT_ODYSSEY_URL = "http://127.0.0.1:43857/v1/odyssey-materials"
@@ -9123,7 +9124,7 @@ class MongrelHudApp:
                              and row.get("sharedId") is not None}
         deposits = [row for row in deposits if row.get("storage") != "shared"
                     or str(row.get("id")) not in shared_backup_ids]
-        # Older 1 km flags remain for the commander to review explicitly.
+        # Historical flags remain for the commander to review explicitly.
         # Supply nearest-match evidence only for flagged local rows. No reads.
         for row in deposits:
             if row.get("storage") == "local_only" and row.get("needsReview") is True:
@@ -9839,7 +9840,7 @@ class MongrelHudApp:
 
     def mining_publish_status(self):
         with self.store.lock:
-            counts = {"queued": 0, "sending": 0, "uncertain": 0, "confirmed": 0, "review": 0, "localOnly": 0}
+            counts = {"queued": 0, "sending": 0, "uncertain": 0, "confirmed": 0, "review": 0, "localOnly": 0, "localDuplicateReview": 0}
             latest = None
             for row in self.store.data.get("localMiningDeposits", []):
                 if not isinstance(row, dict):
@@ -9854,6 +9855,8 @@ class MongrelHudApp:
                     counts[phase] += 1
                 else:
                     counts["localOnly"] += 1
+                    if row.get("storage")=="local_only" and row.get("needsReview") is True and not shared and not phase:
+                        counts["localDuplicateReview"] += 1
                 if phase in ("queued", "sending", "uncertain", "acknowledged"):
                     latest = {"id": row.get("id"), "state": phase, "sharedStatus": shared}
             return {**counts, "latest": latest}
@@ -10096,11 +10099,56 @@ class MongrelHudApp:
             if math.isfinite(meters) and (closest is None or meters < closest["distanceM"]):
                 closest = {
                     "id": row.get("id"),
-                    "distanceM": round(meters, 1),
+                    "distanceM": meters,
                     "approximate": approximate,
                     "coordinates": [round(lat2, 6), round(lon2, 6)],
                 }
         return closest
+
+    def local_mining_review_queue(self) -> dict[str, Any]:
+        """Demand-only view across all personally saved systems. No archive calls."""
+        with self.store.lock:
+            saved=[dict(row) for row in self.store.data.get("localMiningDeposits",[])
+                   if isinstance(row,dict)]
+        def eligible(row):
+            return (row.get("storage")=="local_only" and row.get("needsReview") is True
+                    and not row.get("sharedStatus") and not row.get("archiveSyncState"))
+        def key(row):
+            return (str(row.get("scopeKey") or ""),str(row.get("signal") or ""),
+                    str(row.get("commodity") or "").casefold())
+        def project(row):
+            result={}
+            for field,limit in (("systemName",160),("systemAddress",24),("body",220),
+                                ("commodity",100),("notes",1600),("reportedAt",80),
+                                ("personalMiningCommander",128)):
+                value=row.get(field)
+                if isinstance(value,str):
+                    result[field]=value[:limit]
+            for field in ("id","signal","rigs","latitude","longitude"):
+                value=row.get(field)
+                if type(value) in (int,float) and math.isfinite(value):
+                    result[field]=value
+            return result
+        groups={}
+        ids={}
+        for row in saved:
+            groups.setdefault(key(row),[]).append(row)
+            ids[str(row.get("id"))]=row
+        pending=sorted((row for row in saved if eligible(row)),key=lambda row:str(row.get("reportedAt") or ""),reverse=True)
+        rows=[]
+        for row in pending[:100]:
+            view=project(row)
+            nearest=self._nearest_local_mining_deposit(row,groups.get(key(row),[]))
+            view["nearestMatch"]=nearest
+            if nearest and str(nearest.get("id")) in ids:
+                view["existing"]=project(ids[str(nearest["id"])])
+            rows.append(view)
+        # These are locally retained acknowledgements, NOT an authoritative
+        # remote queue count; an administrator may already have decided.
+        acknowledged=sum(row.get("sharedStatus") in ("pending","duplicate_review") for row in saved)
+        return {"ok":True,"thresholdMeters":DEPOSIT_DUPLICATE_METERS,
+                "localCount":len(pending),"localReturned":len(rows),"localReviews":rows,
+                "localAcknowledgedReviewCount":acknowledged}
 
     def review_local_mining_deposit(self, identifier: str, decision: str) -> dict[str, Any]:
         """Explicit local verification; neither shares nor deletes a report."""
@@ -10120,14 +10168,22 @@ class MongrelHudApp:
                 raise ValueError("mining_location_not_found")
             if found.get("sharedStatus"):
                 raise ValueError("shared_deposit_review_requires_archive")
+            if found.get("archiveSyncState"):
+                raise ValueError("deposit_archive_submission_unresolved")
             if found.get("reviewStatus") == "confirmed_distinct":
                 return {"ok": True, "status": "confirmed_distinct", "id": wanted}
             if found.get("needsReview") is not True:
                 raise ValueError("deposit_not_flagged_for_review")
+            previous = dict(found)
             found["needsReview"] = False
             found["reviewStatus"] = "confirmed_distinct"
             found["reviewedAt"] = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
-            self.store.save()
+            try:
+                self.store.save()
+            except Exception:
+                found.clear()
+                found.update(previous)
+                raise
         return {"ok": True, "status": "confirmed_distinct", "id": wanted}
 
 
@@ -10167,8 +10223,9 @@ class MongrelHudApp:
                 "reportedAt": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
             }
             nearest = self._nearest_local_mining_deposit(saved, rows)
-            # Warn within 500 m, but always retain the new report.
-            duplicate = bool(nearest and nearest["distanceM"] <= 500.0)
+            # Apply the same 300 m screening radius as the shared archive.
+            # Always retain the new report, and compare the unrounded distance.
+            duplicate = bool(nearest and nearest["distanceM"] <= DEPOSIT_DUPLICATE_METERS)
             saved["needsReview"] = duplicate
             # Only newly reported deposits are automatically submitted.
             # Existing local-only rows retain their prior sharing choice.
@@ -14097,12 +14154,14 @@ def make_handler(app: MongrelHudApp):
                 self.end_headers()
                 self.wfile.write(raw)
                 return
-            if path in {"/api/mining-browser/catalog", "/api/mining-browser/system", "/api/mining-browser/health"}:
+            if path in {"/api/mining-browser/catalog", "/api/mining-browser/system", "/api/mining-browser/health", "/api/mining-browser/reviews"}:
                 if not self.authorized():
                     self.send_json({"ok": False, "error": "pair_required"}, 401)
                     return
                 try:
-                    if path.endswith("/health"):
+                    if path.endswith("/reviews"):
+                        self.send_json(app.local_mining_review_queue())
+                    elif path.endswith("/health"):
                         self.send_json(app.shared_mining_health())
                     elif path.endswith("/catalog"):
                         args = parse_qs(urlparse(self.path).query)

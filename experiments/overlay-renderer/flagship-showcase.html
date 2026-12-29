@@ -18,7 +18,7 @@ h1{font-size:14px;letter-spacing:.1em;margin:2px 0 0}
 .scope{font-size:14px;overflow-wrap:anywhere;margin:12px 0;color:var(--ink);font-weight:600}
 .target{display:grid;grid-template-columns:126px minmax(0,1fr);gap:12px;align-items:center;padding:10px 0;border-top:1px solid #48657a66}
 .compass{width:126px;max-width:100%;height:auto;color:var(--cyan)}
-.compass .arrow{transition:transform .15s linear;transform-origin:63px 63px}
+.compass .arrow{transition:none!important;transform-origin:63px 63px}
 .name{color:var(--cyan);font-size:12px;font-weight:700;overflow-wrap:anywhere}
 .range{font-size:26px;font-weight:650;font-variant-numeric:tabular-nums;margin:4px 0}
 .details{display:grid;grid-template-columns:1fr 1fr;gap:6px}
@@ -130,7 +130,6 @@ body{font-family:var(--chrome-font);font-variant-numeric:tabular-nums}
   *,*::before,*::after{animation:none!important;transition:none!important}
 }
 /* MONGREL_SHARED_STYLE_END */
-:root[data-motion="on"] .compass .arrow{transition:transform 180ms linear!important}
 .range[data-near="true"]{color:var(--green)}
 .mining-scope{display:flex;align-items:baseline;justify-content:space-between;gap:6px 12px;flex-wrap:wrap;margin:8px 0}
 .mining-scope .scope{margin:0;min-width:0;flex:1 1 180px}
@@ -384,27 +383,72 @@ for(const id of ["center","deposit"]) $(id).innerHTML=compass; // fixed local te
 const compassHistory=new Map();
 const compassMotion=()=>document.documentElement.dataset.motion==="on"||
  (document.documentElement.dataset.motion!=="off"&&!matchMedia("(prefers-reduced-motion: reduce)").matches);
-function renderTarget(id,title,nav,scope){
+// Keep one compositor transform animation per arrow, driven only by a new
+// confirmed angle. Never poll, predict a heading, or run a persistent JS loop.
+const compassText=(element,value)=>{if(element.textContent!==value)element.textContent=value};
+const compassDelta=(to,from)=>((to-from+180)%360+360)%360-180;
+// The x control points are 1/3 and 2/3: time is linear and the
+// polynomial below exactly follows the front-weighted easing curve.
+const compassEase="cubic-bezier(0.333333,0.6,0.666667,0.9)";
+const compassProgress=t=>1.8*(1-t)*(1-t)*t+2.7*(1-t)*t*t+t*t*t;
+function compassVisibleAngle(previous){
+  const move=previous.move;
+  if(!move)return previous.rotation;
+  const elapsed=move.animation.currentTime;
+  const fraction=typeof elapsed==="number"&&Number.isFinite(elapsed)?
+    Math.max(0,Math.min(1,elapsed/move.duration)):0;
+  return move.from+(previous.rotation-move.from)*compassProgress(fraction);
+}
+function renderTarget(id,title,nav,scope,token=null){
   const el=$(id),get=s=>el.querySelector(s);
   const bearing=num(nav?.bearing,0,360)&&nav.bearing<360?nav.bearing:null;
   const relative=num(nav?.relative,-180,180)?nav.relative:null;
   const angle=relative??bearing;
-  get(".name").textContent=title;
-  get(".range").textContent=distance(nav?.distance);
-  get(".bearing").textContent=bearing===null?"—":(Math.round(bearing)%360).toString().padStart(3,"0")+"°";
-  get(".turn").textContent=relative===null?"—":Math.abs(relative)<=5?"AHEAD":Math.round(Math.abs(relative))+"° "+(relative>0?"RIGHT":"LEFT");
+  compassText(get(".name"),title);
+  compassText(get(".range"),distance(nav?.distance));
+  compassText(get(".bearing"),bearing===null?"—":(Math.round(bearing)%360).toString().padStart(3,"0")+"°");
+  compassText(get(".turn"),relative===null?"—":Math.abs(relative)<=5?"AHEAD":Math.round(Math.abs(relative))+"° "+(relative>0?"RIGHT":"LEFT"));
   const mode=relative!==null?"relative":"north",prev=compassHistory.get(id);
-  const same=scope!==null&&prev?.scope===scope,allowed=compassMotion();
+  const same=scope!==null&&prev?.scope===scope&&(prev.token===token||(!prev.token&&prev.angle===null)),allowed=compassMotion();
   const continuous=allowed&&same&&prev.angle!==null&&angle!==null&&prev.mode===mode;
-  const rotation=continuous?prev.rotation+((angle-prev.angle+540)%360)-180:angle;
-  const arrow=get(".arrow"),ring=get(".fix-ring");
-  if(continuous)arrow.style.removeProperty("transition");
-  else arrow.style.setProperty("transition","none","important");
-  arrow.style.display=angle===null?"none":"";
-  arrow.style.transform=angle===null?"none":"rotate("+rotation+"deg)";
+  const arrow=get(".arrow"),ring=get(".fix-ring"),now=performance.now();
+  let rotation=angle,move=null,changedAt=now,direction=0;
+  if(continuous){
+    changedAt=prev.changedAt;
+    direction=prev.direction;
+    if(angle===prev.angle){
+      // Range-only or repeated frames never interrupt a moving arrow.
+      rotation=prev.rotation;
+      move=prev.move;
+    }else{
+      const from=compassVisibleAngle(prev),delta=compassDelta(angle,from);
+      rotation=from+delta;
+      direction=Math.sign(delta);
+      const gap=now-prev.changedAt;
+      // The nominal frame period is 250ms; finish just before the next
+      // real sample. An abrupt turn/reversal uses a shorter settling time.
+      let duration=gap>=70&&gap<=420?Math.max(110,Math.min(240,gap*.94)):140;
+      if(Math.abs(delta)>60||(prev.direction&&direction!==prev.direction))duration=Math.min(duration,130);
+      prev.move?.animation.cancel();
+      arrow.style.transform="rotate("+rotation+"deg)";
+      if(Math.abs(delta)>.001){
+        const animation=arrow.animate([{transform:"rotate("+from+"deg)"},{transform:"rotate("+rotation+"deg)"}],
+          {duration,easing:compassEase});
+        move={animation,from,duration};
+      }
+      changedAt=now;
+    }
+  }else{
+    // A new selected target, lost fix, coordinate mode change or motion
+    // opt-out is not a turn. Discard any interpolation immediately.
+    prev?.move?.animation.cancel();
+  }
+  const display=angle===null?"none":"",transform=angle===null?"none":"rotate("+rotation+"deg)";
+  if(arrow.style.display!==display)arrow.style.display=display;
+  if(arrow.style.transform!==transform)arrow.style.transform=transform;
   const valid=scope!==null&&angle!==null&&num(nav?.distance,0,1e10);
   const near=id==="deposit"&&valid&&nav.distance<=(same&&prev.near?350:250);
-  get(".range").dataset.near=String(near);
+  if(get(".range").dataset.near!==String(near))get(".range").dataset.near=String(near);
   let cue=same?prev.cue:null;
   if(!same||!allowed||angle===null){prev?.cue?.cancel();cue=null}
   const acquired=same&&prev.angle===null&&angle!==null;
@@ -414,9 +458,9 @@ function renderTarget(id,title,nav,scope){
     ring.style.stroke=near?"var(--green)":"var(--cyan)";
     cue=ring.animate([{opacity:.85},{opacity:0}],{duration:800,easing:"ease-out"});
   }
-  compassHistory.set(id,{scope,mode,angle,rotation,near,valid,cue});
-  get(".top").textContent=relative!==null?"AHEAD":bearing!==null?"N":"—";
-  get(".mode").textContent=relative!==null?"RELATIVE":bearing!==null?"NORTH-UP":"NO FIX";
+  compassHistory.set(id,{scope,token,mode,angle,rotation,near,valid,cue,move,changedAt,direction});
+  compassText(get(".top"),relative!==null?"AHEAD":bearing!==null?"N":"—");
+  compassText(get(".mode"),relative!==null?"RELATIVE":bearing!==null?"NORTH-UP":"NO FIX");
 }
 function renderShowcase(frame){
   const f=frame?.schema===1?frame:{},live=f.connected===true;
@@ -431,9 +475,10 @@ function renderShowcase(frame){
   put("miningSelection", [integer(signal,1,1000000)?"SITE #"+signal:null,label(commodity)!=="—"?label(commodity).toUpperCase():null].filter(Boolean).join(" · "));
   const body=label(intent?.body??m?.body);
   const scope=live&&body!=="—"&&integer(signal,1,1000000)?JSON.stringify([body,signal]):null;
+  const targetScope=target=>/^[a-f0-9]{16}$/.test(target?.motionScope||"")?target.motionScope:null;
   const depositScope=scope&&label(commodity)!=="—"?JSON.stringify([scope,label(commodity)]):null;
-  renderTarget("center","LOCATION CENTER",center,scope);
-  renderTarget("deposit","DEPOSIT",deposit,depositScope);
+  renderTarget("center","LOCATION CENTER",center,scope,targetScope(m?.center));
+  renderTarget("deposit","DEPOSIT",deposit,depositScope,targetScope(m?.deposit));
   const s=live&&f.survey?.verifiedSystem===true?f.survey:null;
   put("surveyStatus",!live?"OFFLINE":s?.historicalOnly===true?"HISTORICAL":s?"LOCAL SCAN":"STANDBY");
   put("surveySystem",label(s?.system));

@@ -25,6 +25,7 @@ ACTIONS={
     "verify_saved_website":None,
     "refresh_squadron":None,
     "open_mission_control":None,
+    "open_mining_review":None,
     "surveyor_enable":None,
     "surveyor_pause":None,
     "raven_dialog":None,
@@ -97,6 +98,11 @@ def dispatch(app,action):
         return app.show_updates()
     if action=="update_install":
         return app.install_update()
+    if action=="open_mining_review":
+        # The archive owns its first-party Discord Site Admin session. Do not
+        # expose Scout bearer credentials or delegate archive mutations.
+        import webbrowser
+        return webbrowser.open_new_tab("https://ten16-archive.pages.dev/mining-review.html")
     if action=="open_mission_control":
         # Fixed, authenticated website destination; no arbitrary renderer URL.
         from website_identity import HOST

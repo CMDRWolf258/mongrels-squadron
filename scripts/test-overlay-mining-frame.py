@@ -84,6 +84,19 @@ for i in range(1,20):
     f=decode(encode(capture_panels(app,None,selected=("miningCompass",))))
     assert "nav" in f["mining"]["center"] and "nav" in f["mining"]["deposit"]
     assert f["mining"]["deposit"]["nav"]["relative"]!=f0["mining"]["deposit"]["nav"]["relative"]
+    assert all(f["mining"][k]["motionScope"]==f0["mining"][k]["motionScope"] for k in ("center","deposit"))
+# Different deposits at the same signal/commodity must snap, not interpolate
+# across targets. The token is stable only for the current process/session.
+different=deepcopy(chosen)
+different["deposit"]["latitude"]+=.0001
+changed=decode(encode({**target_projection(state,different,connected=True,age=0,browser=True),"currentSystem":CENTRAL_SYSTEM}))
+assert changed["mining"]["deposit"]["motionScope"]!=f0["mining"]["deposit"]["motionScope"]
+assert changed["mining"]["center"]["motionScope"]==f0["mining"]["center"]["motionScope"]
+new_session=decode(encode({**target_projection({**state,"sessionId":"fresh"},chosen,connected=True,age=0,browser=True),"currentSystem":CENTRAL_SYSTEM}))
+assert new_session["mining"]["deposit"]["motionScope"]!=f0["mining"]["deposit"]["motionScope"]
+assert "latitude" not in json.dumps(changed) and "PRIVATE" not in json.dumps(changed)
+invalid=deepcopy(f0);invalid["mining"]["deposit"]["motionScope"]="raw private coordinate"
+assert "motionScope" not in decode(encode(invalid))["mining"]["deposit"]
 assert app.store.data["miningBrowserPendingNavigation"]==chosen # no settings mutation
 for changed in (
     {"system":{**state["system"],"address":"999"}},
@@ -212,7 +225,18 @@ panel.tick(box.frame)
 assert not panel.widget.visible
 panel.page.callback(render)
 assert not panel.widget.visible
-print("Actual mining render callback: ghost opacity, active opacity, and late manual-hide callback passed")
+# Reopen, then switch to a distinct same-signal/commodity deposit while an old
+# bearing is in flight. Late completion must not reveal the old target.
+box.frame=decode(encode({**active,"presentationPanels":["mining"]}))
+panel.tick(box.frame);panel.page.callback(finish())
+assert panel.widget.visible
+box.frame=deepcopy(box.frame);box.frame["mining"]["deposit"]["nav"]["bearing"]=84
+panel.tick(box.frame);render=finish()
+box.frame=deepcopy(box.frame);box.frame["mining"]["deposit"]["motionScope"]="123456789abcdef0"
+panel.tick(box.frame);assert not panel.widget.visible
+panel.page.callback(render);assert not panel.widget.visible
+panel.tick(box.frame);panel.page.callback(finish());assert panel.widget.visible
+print("Actual mining render callback: ghost opacity, active opacity, and late hide/target-change callbacks passed")
 
 from qt_live_utility import MiningIntelPanel
 intel=MiningIntelPanel.__new__(MiningIntelPanel)

@@ -68,6 +68,10 @@ app.closed=False
 with patch("release_policy.REPORTING_CAPABLE",False):
     assert dispatch(app,"website_dialog")
     app.open_deck_dialog.assert_called_once_with("website_dialog")
+    with patch("webbrowser.open_new_tab",return_value=True) as launch:
+        assert dispatch(app,"open_mining_review")
+        launch.assert_called_once_with("https://ten16-archive.pages.dev/mining-review.html")
+
     app.show_window.assert_not_called()
     app.command_shell.show.assert_not_called()
     app.toggle_hud_bridge.assert_not_called()
