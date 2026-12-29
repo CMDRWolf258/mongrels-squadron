@@ -125,7 +125,7 @@ with tempfile.TemporaryDirectory() as directory:
     assert load(path)["profiles"]["combat"]["own"]["x"]==.41 and load(path)["profiles"]["combat"]["bounties"]["x"]==.38
 print("Bounty extension preserves rollback-compatible layout and opacity files")
 
-# Target-only Windows override is explicit and its disk format survives rollback.
+# Explicit supported Windows overrides preserve the readable earlier disk format.
 with tempfile.TemporaryDirectory() as directory:
     path=Path(directory)/"studio.json"
     target=replace_panel(base,"combat","target",{"motion":"on","visible":True})
@@ -144,11 +144,18 @@ with tempfile.TemporaryDirectory() as directory:
     disk["profiles"]["combat"]["target"]["motion"]="off"
     path.write_text(json.dumps(disk))
     assert load(path)["profiles"]["combat"]["target"]["motion"]=="off"
-    rejects(lambda:replace_panel(base,"combat","own",{"motion":"on"}))
+    # Ship Status and Exploration Summary have explicit milestone previews;
+    # they now support the same opt-in override. Other panels remain restricted.
+    for key in ("own","explorationSummary"):
+        configured=replace_panel(load(path),"combat",key,{"motion":"on","visible":True})
+        assert save(path,configured)==configured and load(path)==configured
+        assert placements(path,"combat",[key],{"wide":(0,0,1920,1080)},"wide")[key]["motion"]=="on"
+    rejects(lambda:replace_panel(base,"combat","navigation",{"motion":"on"}))
+    rejects(lambda:replace_panel(base,"combat","exobiology",{"motion":"on"}))
     saved=replace_panel(load(path),"combat","target",{"motion":"system"})
     save(path,saved)
     assert load(path)==saved
-print("Target alert override is opt-in, profile-local, and rollback compatible")
+print("Target alert and milestone overrides are opt-in, profile-local, and rollback compatible")
 
 # Both new instruments are independent, opt-in settings. Their sidecars
 # must never make Build 80's base, bounty, transparency or six-window
