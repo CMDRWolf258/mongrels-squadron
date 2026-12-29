@@ -111,6 +111,8 @@ jobs:
           node --experimental-default-type=module scripts/test-mining-browser-controller.mjs
           node --experimental-default-type=module scripts/test-personal-mining-sync.mjs
           node --experimental-default-type=module scripts/test-personal-bookmark-sync.mjs
+          node --experimental-default-type=module scripts/test-squad-bookmarks.mjs
+          python3 scripts/test_standalone_scout_squad_bookmarks.py
           python3 scripts/test_standalone_scout_personal_bookmark_sync.py
           python3 scripts/test-personal-mining-sync.py
           python3 scripts/smoke-mongrel-hud-companion.py
