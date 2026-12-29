@@ -97,6 +97,29 @@ class RaceRun:
         if not self.matches(fix):raise ValueError("Arm with a fresh matching body, radius and race vehicle.")
         self.token=fix["scopeToken"];self.last=deepcopy(fix)
         self.last_seen=fix["sampleTime"]
+        # Bounded, run-local diagnostics. No coordinates, raw samples, or
+        # series are retained here, and these counters never qualify a gate.
+        self._segments=0;self._gap_sum=0.;self._max_gap=0.
+        self._moving_segments=0;self._last_motion_seen=self.last_seen
+        self._max_motion_gap=0.;self._max_span=0.;self._reacquisitions=0
+        self._crossings=0;self._crossing_max_gap=0.;self._crossing_max_span=0.
+        self._wide_crossings=0
+
+    def telemetry_quality(self):
+        """Receipt-time observations, not rendering FPS or exact flight path."""
+        return {
+            "segments":self._segments,
+            "meanFixGap":self._gap_sum/self._segments if self._segments else None,
+            "maxFixGap":self._max_gap if self._segments else None,
+            "movingSegments":self._moving_segments,
+            "maxMotionGap":self._max_motion_gap if self._moving_segments else None,
+            "maxPositionSpan":self._max_span if self._segments else None,
+            "reacquisitions":self._reacquisitions,
+            "crossings":self._crossings,
+            "maxCrossingGap":self._crossing_max_gap if self._crossings else None,
+            "maxCrossingSpan":self._crossing_max_span if self._crossings else None,
+            "wideCrossings":self._wide_crossings,
+        }
 
     @property
     def active(self):return self.phase in ("armed","running")
@@ -132,6 +155,7 @@ class RaceRun:
             # An armed but not yet started pilot may wait indefinitely.
             # Never time a start over an unobserved approach.
             self.last=deepcopy(fix);self.last_seen=fix["sampleTime"]
+            self._reacquisitions+=1;self._last_motion_seen=self.last_seen
             self.reason="Fresh approach acquired. Cross the start forward."
             return
         dt=fix["sampleTime"]-self.last["sampleTime"]
@@ -148,6 +172,20 @@ class RaceRun:
         # allowance. Do not bridge implausible jumps or teleportation.
         if distance>MAX_SPEED[self.course["vehicle"]]*(max(dt,source_dt)+1)+50:
             self.abort("Implausible position jump — re-arm.");return
+        self._segments+=1;self._gap_sum+=dt
+        self._max_gap=max(self._max_gap,dt);self._max_span=max(self._max_span,distance)
+        # Timestamp-only changes can be frequent while the position fields
+        # remain unchanged. Count position updates separately. A terrain-
+        # relative altitude change is observable, not absolute displacement.
+        za,zb=a.get("altitude"),b.get("altitude")
+        altitude_changed=(a.get("altitudeDatum") is not None
+                          and a.get("altitudeDatum")==b.get("altitudeDatum")
+                          and type(za) in (float,int) and type(zb) in (float,int)
+                          and math.isfinite(za) and math.isfinite(zb) and abs(za-zb)>.001)
+        if distance>.001 or altitude_changed:
+            self._moving_segments+=1
+            self._max_motion_gap=max(self._max_motion_gap,b["sampleTime"]-self._last_motion_seen)
+            self._last_motion_seen=b["sampleTime"]
         self.last=deepcopy(fix);self.last_seen=fix["sampleTime"]
         after=-1.
         for _ in range(len(self.gates)+1):
@@ -159,6 +197,12 @@ class RaceRun:
                     break
             f=intersection(gate,a,b,self.radius,self.course["vehicle"])
             if f is None or f<=after+1e-9:break
+            self._crossings+=1
+            self._crossing_max_gap=max(self._crossing_max_gap,dt)
+            self._crossing_max_span=max(self._crossing_max_span,distance)
+            # A sample segment wider than a gate's diameter is a useful
+            # interpolation warning, not a different gate acceptance rule.
+            if distance>2*gate[0]["radius"]:self._wide_crossings+=1
             after=f
             at=a["sampleTime"]+dt*f
             if self.phase=="armed":
