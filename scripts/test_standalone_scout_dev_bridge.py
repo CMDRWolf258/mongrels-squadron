@@ -432,7 +432,7 @@ now=datetime.now(timezone.utc)
 data={"ok":True,"generatedAt":now.isoformat(),
       "viewer":{"userId":"owner","commander":"Synthetic","spokenName":"Pilot","access":"member","private":"DO NOT SEND"},
       "mission":{"orderCount":1,"attentionCount":0,"orders":[{"id":"order","system":"Diaba","task":"Trade",
-          "progress":{"current":10,"target":20,"percent":50,"unit":"M Cr"}}],"attention":[]},
+          "progress":{"coverageState":"complete","observedAt":now.isoformat(),"current":10,"target":20,"percent":50,"unit":"M Cr"}}],"attention":[]},
       "trade":{"activeCount":1,"routes":[{"id":"route","title":"Cargo","legs":[{"index":1,"commodity":"Steel","profitPerTon":100}]}]},
       "scout":{"summary":{"available":1},"jobs":[{"system":"Diaba","coords":[1,2,3],"rewardMillions":1}]},
       "carriers":[{"id":"fc","name":"Test Carrier","callsign":"ABC-123","marketId":"123456","relationship":"owner"}],
