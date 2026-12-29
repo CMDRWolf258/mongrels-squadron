@@ -28,6 +28,7 @@ on:
       - 'scripts/test-hud-pairing-browser.py'
       - 'scripts/test_hud_profile_tablet.py'
       - 'scripts/test-surface-coordinate-navigation.py'
+      - 'scripts/test-surface-destinations.py'
       - 'scripts/test-surface-coordinate-navigation.mjs'
       - 'scripts/smoke-mongrel-scout.mjs'
       - '.github/workflows/hud-refinement-regression.yml'
@@ -53,6 +54,7 @@ jobs:
       - name: HUD and controller refinements
         run: |
           python scripts/test-surface-coordinate-navigation.py
+          python scripts/test-surface-destinations.py
           node --test scripts/test-surface-coordinate-navigation.mjs
           python scripts/test_hud_refinement.py
           python scripts/test-hud-controller-voice-projection.py

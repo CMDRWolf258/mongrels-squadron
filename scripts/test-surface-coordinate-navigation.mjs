@@ -66,3 +66,46 @@ test('controller draft cannot silently switch body; valid set and clear use loca
   assert.equal(el('coordinateClear').disabled,false);
   await el('coordinateClear').onclick();assert.equal(sent[1].body.action,'clear');
 });
+
+test('saved destination controls use bounded explicit actions and fence stale edits',async()=>{
+  const {el}=harness(),src=read('downloads/mongrel-hud/controller.html'),sent=[];
+  class Option{constructor(text,value){this.text=text;this.value=value}}
+  const selector=el('coordinateSaved');selector.options=[];
+  selector.replaceChildren=(...items)=>{selector.options=items;selector.value=''};
+  selector.add=item=>selector.options.push(item);
+  const row={id:'a',name:'Canyon',system:'Test',body:'Test A 1',systemAddress:'123',latitude:1,longitude:2,
+    arrivalRadius:75,category:'Canyon',notes:'Saved',favorite:true};
+  const view={ownerContext:'commander-session',savedRevision:'revision1',savedDestinations:[row],context:'bodyA',body:'Test A 1'};
+  const ctx=vm.createContext({el,Option,confirm:()=>true,state:{coordinateNavigation:view},
+    api:async(path,body)=>{sent.push({path,body});return {ok:true}},load:async()=>{}});
+  vm.runInContext(src.slice(src.indexOf('var coordinateContext=null'),src.indexOf('el("routePlot").onclick=')),ctx);
+  ctx.renderCoordinateNavigation();
+  assert.equal(selector.options.length,2);
+  selector.value='a';selector.onchange();
+  await el('coordinateSelect').onclick();
+  assert.equal(sent[0].body.action,'select');
+  assert.equal(sent[0].body.ownerContext,'commander-session');
+  assert.equal(sent[0].body.savedRevision,'revision1');
+  el('coordinateEdit').onclick();assert.equal(el('coordinateName').value,'Canyon');
+  assert.equal(el('coordinateSet').disabled,true);
+  ctx.state.coordinateNavigation={...view,savedRevision:'revision2'};
+  ctx.renderCoordinateNavigation();assert.equal(el('coordinateSave').disabled,true);
+  await el('coordinateSave').onclick();assert.equal(sent.length,1);
+  el('coordinateReset').onclick();selector.value='a';selector.onchange();el('coordinateEdit').onclick();
+  el('coordinateNotes').value='Revised';
+  await el('coordinateSave').onclick();assert.equal(sent[1].body.action,'update');
+  assert.equal(sent[1].body.notes,'Revised');assert.equal(sent[1].body.savedRevision,'revision2');
+  selector.value='a';selector.onchange();await el('coordinateDelete').onclick();
+  assert.equal(sent[2].body.action,'delete');
+  el('coordinateReset').onclick();
+  el('coordinateName').value='New destination';el('coordinateName').oninput();
+  el('coordinateLat').value='5';el('coordinateLon').value='-4';el('coordinateRadius').value='25';
+  el('coordinateCategory').value='Mining';el('coordinateFavorite').checked=true;
+  await el('coordinateSave').onclick();
+  assert.equal(sent[3].body.action,'save');assert.equal(sent[3].body.context,'bodyA');
+  assert.equal(sent[3].body.favorite,true);
+  ctx.state.coordinateNavigation={...view,ownerContext:null,savedRevision:null,savedDestinations:[]};
+  ctx.renderCoordinateNavigation();assert.equal(el('coordinateSelect').disabled,true);
+  assert.equal(el('coordinateSave').disabled,true);
+  assert.equal(selector.options.length,1);
+});
