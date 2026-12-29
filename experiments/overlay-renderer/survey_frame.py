@@ -119,7 +119,39 @@ def sanitize_body(value,historical):
         if gain:out.update(mappingGainMin=gain[0],mappingGainMax=gain[1])
     return out
 
-def _body_focus(survey,snapshot,system,historical,now):
+def _scoped_surface(snapshot,system,now):
+    """Use Scout's already-fenced surface presentation, not split Status
+    polls. Its short hold can preserve body identity, never authorize new
+    coordinates, a sample, or a mining write.
+    """
+    display=mapping(snapshot.get("surfaceDisplay"))
+    read=mapping(snapshot.get("surfaceRead"))
+    status=mapping(snapshot.get("status"))
+    body=label(display.get("bodyName"));name=label(system.get("name"))
+    when=observed_time(display.get("surfaceObservedAt"))
+    if (not name or not body or not body.casefold().startswith((name+" ").casefold())
+            or address(display.get("systemAddress"))!=address(system.get("address"))
+            or display.get("hasLatLong") is not True or when is None
+            or not -2<= (now-when).total_seconds()<=30
+            or read.get("state") not in ("live","brief_surface_gap","clock_lead_display_only")
+            or number(display.get("latitude"),-90,90) is None
+            or number(display.get("longitude"),-180,180) is None):
+        return None
+    flags=status.get("flags")
+    raw_address=address(status.get("systemAddress"))
+    if (raw_address is not None and raw_address!=address(system.get("address"))
+            or status.get("supercruise") is True or status.get("docked") is True
+            or type(flags) is int and flags&((1<<0)|(1<<4)|(1<<30))):
+        return None
+    # A newer explicit contradictory body defeats a held fix. A fast direct
+    # live fix may be newer than the slower status body and is authoritative
+    # for presentation only.
+    raw_name=label(status.get("bodyName"));raw_time=observed_time(status.get("timestamp"))
+    if raw_name and raw_name.casefold()!=body.casefold() and raw_time is not None and raw_time>=when:
+        return None
+    return display
+
+def _body_focus(survey,snapshot,system,historical,now,surface=None):
     """Choose one body identity per frame, independent of either panel."""
     if historical:return None
     raw=survey.get("bodies")
@@ -156,21 +188,52 @@ def _body_focus(survey,snapshot,system,historical,now):
     # Grounded commanders need their actual world even with another target
     # selected. Coordinates can disappear at any time in orbital flight;
     # their presence alone must never supersede a selected destination.
-    if local and grounded:
+    # A confirmed same-body surface lease also covers low-altitude ship/Nomad
+    # flight, not just the Landed/SRV/on-foot flags. Real orbital/supercruise
+    # targets still win once that scoped fix is explicitly lost.
+    if surface is not None:
+        return choose(label(surface["bodyName"]),"surface")
+    modern="surfaceDisplay" in snapshot
+    # Grounded journal-associated identity is still usable without a full
+    # position after a missing-field (rather than contradictory-mode) read.
+    # The modern distance path below never falls back to these coordinates.
+    reason=mapping(snapshot.get("surfaceRead")).get("reason")
+    if local and grounded and (not modern or
+            reason in ("surface_fields_missing","status_read_gap")):
         return choose(current,"surface")
     dest=mapping(status.get("destination"));dn=label(dest.get("name"));did=body_id(dest.get("bodyId"))
     if fresh_status and dn and did is not None and address(dest.get("systemAddress"))==address(system.get("address")):
         return choose(dn,"destination",did)
-    if local and (cruising or status.get("hasLatLong") is True):
-        return choose(current,"last_observed" if cruising else "surface")
+    if local and (cruising or status.get("hasLatLong") is True or grounded):
+        return choose(current,"last_observed" if cruising or modern else "surface")
     # In transit without a qualified target, prefer a unique active
     # specimen over the latest scan, but display that same body on both.
     active=[r for r in rows if label(r.get("activeSpeciesId"))]
     if len(active)==1:
         r=active[0]
         return choose(label(r.get("bodyName")),"last_observed",body_id(r.get("bodyId")))
-    if scoped:
-        r=max(scoped,key=lambda x:(x[1],x[0]["name"].casefold()))[0]
+    # A completed sample is journal evidence, not a position reading.
+    # If the last observation is the collection itself, keep its world as
+    # last observed through a longer fix loss. A newer scan or actual target
+    # takes precedence; never borrow that specimen for a different body.
+    latest_completed=None
+    for row in rows:
+        specimens=row.get("sampledSpecies")
+        if not isinstance(specimens,list) or len(specimens)>2000:continue
+        for raw_sample in specimens:
+            r=mapping(raw_sample);when=observed_time(r.get("lastScanAt"))
+            if (r.get("samples")==3 and r.get("completed") is True and label(r.get("species"))
+                    and when is not None and when<=now):
+                key=(when,label(row["bodyName"]).casefold())
+                if latest_completed is None or key>latest_completed[0]:
+                    latest_completed=(key,row)
+    latest_scan=max(scoped,key=lambda x:(x[1],x[0]["name"].casefold())) if scoped else None
+    if latest_completed is not None:
+        key,row=latest_completed
+        if latest_scan is None or key[0]>latest_scan[1]:
+            return choose(label(row["bodyName"]),"last_observed",body_id(row.get("bodyId")))
+    if latest_scan:
+        r=latest_scan[0]
         return choose(label(r.get("name")),"last_observed",body_id(r.get("bodyId")))
     return None
 
@@ -416,7 +479,7 @@ def _nearest_sample(sample,status,now):
     # Floor measured distance so rounding never declares a premature threshold.
     return math.floor(nearest*10)/10,bearing
 
-def _biology(selection,snapshot,historical,now):
+def _biology(selection,snapshot,historical,now,surface=None):
     if selection is None or historical:return None
     name,focus,record,body=selection
     status=mapping(snapshot.get("status"))
@@ -435,18 +498,32 @@ def _biology(selection,snapshot,historical,now):
         return label(row.get("species")) and stamp is not None and stamp<=now
     candidates=[r for r in specimens if isinstance(r,dict) and known_sample(r) and aid and
                 r.get("speciesId")==aid and integer(r.get("samples"),1,2) is not None and r.get("completed") is False]
-    if not aid and focus=="surface":
+    if not aid:
+        # Completed scans remain valid for this exact selected/last observed
+        # world even without a position fix. Never resurrect a lost specimen
+        # on another body, and do not show a distance for a completed sample.
         candidates=[r for r in specimens if isinstance(r,dict) and known_sample(r) and r.get("samples")==3 and r.get("completed") is True]
         candidates=sorted(candidates,key=lambda r:observed_time(r["lastScanAt"]),reverse=True)[:1]
     if len(candidates)==1:
         sample=candidates[0]
         out.update(species=sample.get("species"),samples=sample["samples"],baseEstimate=sample.get("estimatedBaseValue"),
                    requiredMeters=sample.get("geneticDistanceMeters"))
-        if (focus=="surface" and status.get("hasLatLong") is True and status.get("onFootOnPlanet") is True
-                and sample["samples"]<3):
-            fix=_nearest_sample(sample,status,now)
-            if fix is not None:
-                out["nearestMeters"],out["nearestBearing"]=fix
+        if focus=="surface" and sample["samples"]<3:
+            # A held/future/expired display fix can retain identity and sample
+            # count but cannot declare genetic spacing met. In modern Scout
+            # use direct same-body coordinates even when moving in a ship/SRV;
+            # legacy compatibility retains the original on-foot guard.
+            current_fix=None
+            if surface is not None and mapping(snapshot.get("surfaceRead")).get("state")=="live":
+                when=observed_time(surface.get("surfaceObservedAt"))
+                if when is not None and 0<=(now-when).total_seconds()<=5:
+                    current_fix=surface
+            elif "surfaceDisplay" not in snapshot and status.get("hasLatLong") is True and status.get("onFootOnPlanet") is True:
+                current_fix=status
+            if current_fix is not None:
+                fix=_nearest_sample(sample,current_fix,now)
+                if fix is not None:
+                    out["nearestMeters"],out["nearestBearing"]=fix
     return sanitize_biology(out,historical)
 
 def sanitize_expedition(value,historical):
@@ -683,8 +760,9 @@ def survey_frame(snapshot, *, connected, age, now=None, discovery_queue=None, di
         "scanned":survey.get("personallyScannedBodies"),"mapped":survey.get("personallyMappedBodies"),
         "estimate":survey.get("currentSystemEstimate") if coverage is not None else None,
         "fssComplete":system.get("fssComplete"),"bioWorlds":bio_worlds})
-    selection=_body_focus(survey,snapshot,system,historical,now)
-    biology=_biology(selection,snapshot,historical,now)
+    surface=_scoped_surface(snapshot,system,now) if not historical else None
+    selection=_body_focus(survey,snapshot,system,historical,now,surface)
+    biology=_biology(selection,snapshot,historical,now,surface)
     expedition=_expedition(survey,historical,now)
     body_intel=_body_intel(selection)
     discoveries=_discoveries(survey,advisor,historical,now,queue=discovery_queue,

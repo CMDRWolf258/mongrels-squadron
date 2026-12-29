@@ -172,6 +172,16 @@ body[data-rail=compact] .nav-toggle{justify-content:center}
 .journal-value-line:last-child{border:none;padding-bottom:0}
 .journal-value-line strong{font-size:18px;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
 .journal-credit{color:var(--good)}
+#journal-carto-audit[data-review=true]{border-color:var(--warn)}
+#journal-carto-audit[data-review=true] #journal-carto-audit-result{color:var(--warn)}
+#journal-carto-audit-date{overflow-wrap:anywhere}
+.journal-carto-checkpoint{padding:12px;border:1px solid var(--line);border-radius:8px;margin:12px 0;background:var(--panel)}
+.journal-carto-header{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px}
+.journal-carto-checkpoint h4,#journal-carto-audit h4{margin:0;font-size:15px}
+.journal-carto-checkpoint p{margin:6px 0;overflow-wrap:anywhere}
+#journal-carto-history-panel{margin-top:9px}
+#journal-carto-history .journal-entry{grid-template-columns:minmax(0,1fr) minmax(0,auto);align-items:start}
+#journal-carto-feedback:empty,#journal-carto-learning-note:empty{display:none}
 .journal-rows{display:grid;gap:8px}
 .journal-day{font-size:12px;font-weight:700;color:var(--muted);letter-spacing:.5px;margin:7px 0 1px}
 .journal-entry{display:grid;grid-template-columns:minmax(110px,150px) minmax(0,1fr) minmax(0,auto);align-items:center;gap:14px;border:1px solid var(--line);border-left:3px solid var(--entry,var(--muted));border-radius:7px;background:var(--panel);padding:12px 14px;min-width:0}
@@ -690,7 +700,7 @@ body[data-rail=compact] .nav-toggle{justify-content:center}
  <p id="journal-status" class="muted" role="status"></p>
  <div id="journal-content" class="hidden">
  <div class="journal-summary" id="journal-summary"></div>
- <div class="journal-pane-switch" role="group" aria-label="Expedition journal views"><button type="button" class="action" id="journal-timeline-tab" aria-pressed="true" aria-controls="journal-timeline-pane">Discovery timeline</button><button type="button" class="action" id="journal-values-tab" aria-pressed="false" aria-controls="journal-values-pane">Values &amp; payouts</button></div>
+ <div class="journal-pane-switch" role="group" aria-label="Expedition journal views"><button type="button" class="action" id="journal-timeline-tab" aria-pressed="true" aria-controls="journal-timeline-pane">Discovery timeline</button><button type="button" class="action" id="journal-values-tab" aria-pressed="false" aria-controls="journal-values-pane">Values &amp; payouts</button><button type="button" class="action" id="journal-carto-tab" aria-pressed="false" aria-controls="journal-carto-audit">Cartographics accuracy</button></div>
  <div id="journal-timeline-pane">
  <div class="journal-filters" id="journal-filters" aria-label="Journal category"></div>
  <p id="journal-coverage" class="muted"></p>
@@ -702,6 +712,25 @@ body[data-rail=compact] .nav-toggle{justify-content:center}
   <article class="card"><h3>Recorded payouts during expedition</h3><div id="journal-payouts" class="journal-values"></div><p class="muted">Sales may include data collected before this expedition.</p></article>
  </div>
  </div>
+ <article id="journal-carto-audit" class="card hidden">
+  <h3>Cartographics accuracy check</h3>
+  <div class="journal-carto-checkpoint">
+   <div class="journal-carto-header"><div><h4>Empty-portfolio checkpoint</h4><p class="muted" id="journal-carto-checkpoint-status">Sell every page at Universal Cartographics, then confirm.</p></div><button id="journal-carto-confirm" type="button" class="action" disabled>Confirm all data sold</button></div>
+   <p id="journal-carto-feedback" role="status"></p>
+  </div>
+  <div class="journal-carto-checkpoint">
+   <h4>Calibration &amp; forecast</h4>
+   <p id="journal-carto-learning-status" role="status"></p>
+   <div class="journal-values" id="journal-carto-forecast"></div>
+   <p class="muted" id="journal-carto-learning-note"></p>
+   <details id="journal-carto-history-panel"><summary>Recent confirmed checkpoints</summary><div id="journal-carto-history" class="journal-rows"></div></details>
+  </div>
+  <h4>Latest sale receipts</h4>
+  <p class="muted" id="journal-carto-audit-date"></p>
+  <div class="journal-values" id="journal-carto-audit-values"></div>
+  <p id="journal-carto-audit-result" role="status"></p>
+  <p class="muted" id="journal-carto-audit-coverage"></p>
+ </article>
 </section><section id="engineering-page" class="hidden">
  <article class="card eng-header"><p class="muted" id="eng-status" role="status">Waiting for Scout…</p><details class="eng-info"><summary>Catalogue details</summary><p class="muted">Versioned game recipes; ship rolls are planning assumptions, not observed engineer access. Special acquisition recipes are excluded. Confirm availability in game. Local wishlists are stored per commander.</p><p class="muted" id="eng-catalogue-version"></p><details><summary>Sources and licenses</summary><pre id="eng-notice"></pre></details></details></article>
  <div id="eng-content" class="hidden">
@@ -1248,11 +1277,13 @@ const journalFilters=[["highlights","Highlights"],["all","All records"],["cartog
 let journalRequest=null,journalNotice="",journalPane="timeline",journalOwner=null,journalRevision=null;
 function journalUtc(value){const date=new Date(value);return Number.isFinite(date.getTime())?date.toISOString():null}
 function drawJournalPane(){
- for(const pane of ["timeline","values"]){
+ for(const pane of ["timeline","values","carto"]){
   const selected=journalPane===pane;
   $("journal-"+pane+"-tab").setAttribute("aria-pressed",String(selected));
-  $("journal-"+pane+"-pane").classList.toggle("hidden",!selected);
+  if(pane!=="carto")$("journal-"+pane+"-pane").classList.toggle("hidden",!selected);
  }
+ const status=model?.expeditionJournal?.status;
+ $("journal-carto-audit").classList.toggle("hidden",status!=="no_expeditions"&&!(status==="ready"&&journalPane==="carto"));
 }
 async function requestJournal(action){
  if(current!=="Expedition Journal"||journalRequest||model?.expeditionJournal?.status==="loading"||!window.pywebview?.api?.request)return;
@@ -1262,17 +1293,87 @@ async function requestJournal(action){
  catch{if(journalRequest===request){journalRequest=null;journalNotice="Local journal controls unavailable.";drawJournal()}}
 }
 function initJournal(){
- for(const pane of ["timeline","values"]){$("journal-"+pane+"-tab").addEventListener("click",()=>{journalPane=pane;drawJournalPane()})}
+ for(const pane of ["timeline","values","carto"]){$("journal-"+pane+"-tab").addEventListener("click",()=>{journalPane=pane;drawJournalPane()})}
  for(const [key,label] of journalFilters){const b=node("button","action",label);b.type="button";b.dataset.filter=key;b.addEventListener("click",()=>requestJournal("journal_filter_"+key));$("journal-filters").append(b)}
  for(const key of ["newer","older","refresh","prev","next"]){$("journal-"+key).addEventListener("click",()=>requestJournal("journal_"+key))}
+ $("journal-carto-confirm").addEventListener("click",async()=>{
+  if($("journal-carto-confirm").disabled||!window.pywebview?.api?.request)return;
+  $("journal-carto-confirm").disabled=true;
+  text($("journal-carto-feedback"),"Review the native confirmation prompt…");
+  try{await window.pywebview.api.request("carto_confirm_empty")}catch{text($("journal-carto-feedback"),"Confirmation unavailable. Refresh and retry.")}
+ });
 }
 function journalValues(host,rows,paid){
  const key=JSON.stringify(rows);if(host.dataset.signature===key)return;host.dataset.signature=key;host.replaceChildren();
  for(const [label,value] of rows){const line=node("div","journal-value-line");line.append(node("span","muted",label),node("strong",paid?"journal-credit":"",fmt(value," Cr")));host.append(line)}
 }
+function drawCartoLearning(data){
+ const ready=data.status==="ready"||data.status==="no_expeditions",learning=ready?data.cartoLearning:null,
+       controls=ready?data.cartoControls:null,history=learning?.history||[],latest=history[0];
+ $("journal-carto-confirm").disabled=!(ready&&controls?.canConfirm===true&&!journalRequest&&window.pywebview?.api?.request);
+ text($("journal-carto-checkpoint-status"),latest?"Last confirmed empty · "+(journalUtc(latest.at)||latest.at)+". Sell every remaining page before confirming again.":"Sell every page at Universal Cartographics, then confirm to establish a clean starting balance.");
+ text($("journal-carto-feedback"),({pending:"Recording confirmed checkpoint…",confirmed:"Empty checkpoint recorded. Discovery and payout history retained.",cancelled:"Confirmation cancelled; no changes made.",unavailable:"Checkpoint not verified; refresh and check the current docking context."})[controls?.status]||"");
+ const state=learning?.state,factor=learning?.factor,samples=learning?.samples||0;
+ const raw=controls?.rawForecast;
+ const adjusted=state==="adjusted_preview"&&typeof factor==="number"&&Number.isSafeInteger(raw)&&learning.model===controls?.forecastModel?Math.round(raw*factor):null;
+ text($("journal-carto-learning-status"),!learning?"No empty checkpoint yet.":state==="adjusted_preview"?"Consistent valuation bias · "+samples+" qualified periods":state==="variable"?"Variable results · formula review recommended":state==="within_tolerance"?"No consistent material bias · "+samples+" qualified periods":"Collecting evidence · "+samples+" / 5 qualified periods");
+ journalValues($("journal-carto-forecast"),adjusted!==null?[["Raw tracked estimate",raw],["Calibrated forecast (experimental)",adjusted]]:[],false);
+ text($("journal-carto-learning-note"),learning?(typeof learning.medianRatio==="number"?"Median payout basis: "+(learning.medianRatio*100).toFixed(1)+"% of raw estimate. ":"")+
+   (typeof factor==="number"?"Conservative forecast multiplier: "+factor.toFixed(4)+"×. ":"")+"Only complete, continuously observed periods with at least 1 M Cr qualify. Preview does not change raw body estimates, actual credits, or expedition accounting."+(typeof factor==="number"&&adjusted===null?" Live adjusted forecast waits for an uninterrupted empty checkpoint without later unsettled sales.":""):"");
+ const list=$("journal-carto-history"),signature=JSON.stringify(history);
+ $("journal-carto-history-panel").classList.toggle("hidden",!history.length);
+ if(list.dataset.signature!==signature){
+  list.dataset.signature=signature;list.replaceChildren();
+  const labels={baseline:"Baseline only",coverage_gap:"Coverage gap",incomplete_receipts:"Incomplete receipts",unpriced_data:"Unpriced or uncertain data",small_sample:"Too small to calibrate",no_activity:"No new data",qualified:"Qualified period"};
+  for(const h of history){
+   const row=node("div","journal-entry");row.dataset.tone=h.qualification==="qualified"?"carto":"payout";
+   const detail=node("div","");detail.append(node("strong","",labels[h.qualification]||"Not qualified"),node("span","muted",(journalUtc(h.at)||h.at)+" · "+h.receipts+" receipts"));
+   const amounts=node("div","journal-amount");amounts.append(node("strong","",fmt(h.paid," Cr")),node("small","","Raw estimate: "+fmt(h.estimate," Cr")));
+   if(Number.isSafeInteger(h.base)&&Number.isSafeInteger(h.bonus))amounts.append(node("small","","Base + bonus: "+fmt(h.base+h.bonus," Cr")));
+   row.append(detail,amounts);list.append(row);
+  }
+ }
+}
+function drawCartoAudit(data){
+ drawCartoLearning(data);
+ const host=$("journal-carto-audit"),audit=data.cartoAudit;
+ const available=data.status==="ready"||data.status==="no_expeditions";
+ host.classList.toggle("hidden",!available||data.status==="ready"&&journalPane!=="carto");
+ const rows=$("journal-carto-audit-values");
+ if(!available||!audit){
+  if(rows.childElementCount)rows.replaceChildren();delete rows.dataset.signature;
+  text($("journal-carto-audit-date"),"Latest live Cartographics sale · all tracked data");
+  text($("journal-carto-audit-result"),available?"No prospectively recorded sale yet. The next observed sale will capture its pre-sale estimate.":"");
+  text($("journal-carto-audit-coverage"),"");
+  host.dataset.review="false";
+  return;
+ }
+ const exact=audit.scope==="named",named=audit.scope!=="portfolio",prior=audit.priorUnattributed;
+ const estimate=audit.estimate,base=audit.base,bonus=audit.bonus,paid=audit.paid;
+ const basis=Number.isSafeInteger(base)&&Number.isSafeInteger(bonus)&&Number.isSafeInteger(base+bonus)?base+bonus:null;
+ const comparable=Number.isSafeInteger(estimate)&&Number.isSafeInteger(basis);
+ const gap=comparable?estimate-basis:null;
+ const large=comparable&&Math.abs(gap)>Math.max(100000,basis*.10);
+ const difference=(Number.isSafeInteger(estimate)&&Number.isSafeInteger(paid))?estimate-paid:null;
+ text($("journal-carto-audit-date"),"Latest live sale · "+(journalUtc(audit.time)||audit.time)+" · "+audit.pages+(audit.pages===1?" receipt":" receipts")+(audit.grouped?" in recorded dock session":"")+" · all tracked data");
+ journalValues(rows,[[named?"Pre-sale estimate · matched systems":"Pre-sale estimate · tracked portfolio",estimate],
+    ["Journal base value",base],["Journal discovery bonus",bonus],["Base + bonus",basis],["Actual total earnings",paid],
+    ["Estimate minus payout (unadjusted)",difference]],false);
+ let message=exact&&!prior&&comparable?(large?"Review recommended: ":"Within review threshold: ")+
+    (gap===0?"estimate matches base + bonus.":"estimate "+(gap>0?"above":"below")+" base + bonus by "+fmt(Math.abs(gap)," Cr")+
+    (basis>0?" ("+(Math.abs(gap)/basis*100).toFixed(1)+"%).":"."))
+    :difference!==null?"Unverified scope: estimate "+(difference===0?"matches actual payout.":(difference>0?"above":"below")+" actual payout by "+fmt(Math.abs(difference)," Cr")+".")
+    :"No reliable comparison yet; estimate or sale amounts are missing.";
+ if(exact&&!prior&&!comparable)message="Matching systems recorded, but base or bonus is missing. No correction assessment.";
+ text($("journal-carto-audit-result"),message);
+ host.dataset.review=exact&&!prior&&large?"true":"false";
+ const coverage=named?audit.knownSystems+" of "+audit.reportedSystems+" named systems have a known estimate.":"Modern sale pages do not identify every system sold. Compare the portfolio and payout only if you sold all tracked data.";
+ text($("journal-carto-audit-coverage"),coverage+(prior?" Earlier sales may still be included in the tracked estimate.":"")+" Raw sale estimates remain unchanged. Review threshold for matching named sales: more than 10% and 100,000 Cr. Actual payout may include other modifiers.");
+}
 function drawJournal(){
  const host=$("expedition-journal"),visible=current==="Expedition Journal";host.classList.toggle("hidden",!visible);
  const data=model?.expeditionJournal||{},status=data.status||"idle",ready=status==="ready";
+ drawCartoAudit(data);
  const owner=model?.commander??null,revision=data.revision??null;
  if(owner!==null&&journalOwner!==null&&owner!==journalOwner){
   journalPane="timeline";journalNotice="";journalRevision=null;
@@ -1309,7 +1410,7 @@ function drawJournal(){
  $("journal-content").classList.toggle("hidden",!ready);
  text($("journal-title"),ready?("Expedition "+(data.index===0?"· Most recent":"· Archive "+(data.index+1))):"Expedition journal");
  text($("journal-dates"),ready?((journalUtc(data.startedAt)||data.startedAt).slice(0,10)+" · "+(data.endedAt?"Completed "+(journalUtc(data.endedAt)||data.endedAt).slice(0,10):"Active")+" · "+(data.index+1)+" of "+data.expeditionCount):"Local expedition records");
- text($("journal-status"),busy?"Reading local expedition records…":journalNotice||({idle:"Load an expedition to review its observations.",identity_unverified:"Waiting for a complete named commander journal.",no_ledger:"Enable persistent Surveyor to create a local expedition ledger.",no_expeditions:"Start an expedition using your existing HUD exploration controls.",unavailable:"Journal records are temporarily unavailable. Try refreshing."}[status]||""));
+ text($("journal-status"),busy?"Reading local expedition records…":journalNotice||({idle:"Load an expedition to review its observations.",identity_unverified:"Waiting for a complete named commander journal.",no_ledger:"Enable persistent Surveyor to create a local expedition ledger.",no_expeditions:"No expeditions recorded. Cartographics accuracy is tracked independently.",unavailable:"Journal records are temporarily unavailable. Try refreshing."}[status]||""));
  if(!ready)return;
  const totals=data.summary||{};
  cards($("journal-summary"),[["Recorded systems",fmt(totals.systems),""],["Body scans",fmt(totals.scans),""],["Mapped bodies",fmt(totals.maps),""],["Completed specimens",fmt(totals.specimens),""]]);
