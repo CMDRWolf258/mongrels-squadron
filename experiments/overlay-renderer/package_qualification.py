@@ -423,6 +423,18 @@ def main():
                         renderShowcase(off);delete m.center.nav.relative;m.center.nav.bearing=359; renderShowcase(f);
                         m.center.nav.bearing=1;renderShowcase(f);const wrap=arrow().style.transform==='rotate(361deg)'&&
                             document.querySelector('#center .bearing').textContent==='001°';
+                        const motion=arrow().getAnimations()[0];
+                        const bounded=!!motion&&motion.effect.getTiming().duration>=110&&motion.effect.getTiming().duration<=240;
+                        m.center.nav.distance=1230;renderShowcase(f);
+                        const unchangedAngle=arrow().getAnimations()[0]===motion;
+                        motion.pause();motion.currentTime=motion.effect.getTiming().duration*.5;
+                        m.center.nav.bearing=355;renderShowcase(f);
+                        const reverse=arrow().getAnimations()[0],keys=reverse?.effect.getKeyframes();
+                        const duringTurn=!!reverse&&reverse!==motion&&Math.abs(parseFloat(keys[0].transform.slice(7))-360.375)<.1&&
+                            Math.abs(parseFloat(keys[1].transform.slice(7))-355)<6&&reverse.effect.getTiming().duration<=130;
+                        m.center.motionScope='0123456789abcdef';m.center.nav.bearing=72;renderShowcase(f);
+                        const newDepositSnap=!arrow().getAnimations().length&&arrow().style.transform==='rotate(72deg)';
+                        delete m.center.motionScope;
                         const intent={body:m.body,signal:m.signal,commodity:m.deposit.commodity};
                         renderShowcase({schema:1,connected:true,miningNavigation:intent});renderShowcase(f);
                         const first=ring().getAnimations()[0],acquire=!!first;
@@ -436,7 +448,7 @@ def main():
                         root.dataset.motion='off';m.deposit.nav.distance=200;renderShowcase(f);const disabled=!ring().getAnimations().length;
                         root.dataset.motion='system';m.center.nav.relative=12;renderShowcase(f);const system=getComputedStyle(arrow()).transitionProperty==='none'&&getComputedStyle(arrow()).transitionDuration==='0s';
                         renderShowcase(off);const lost=range().dataset.near==='false'&&arrow().style.display==='none';
-                        return JSON.stringify({wrap,acquire,repeat,approach,hysteresis,exit,mode,disabled,system,lost});
+                        return JSON.stringify({wrap,bounded,unchangedAngle,duringTurn,newDepositSnap,acquire,repeat,approach,hysteresis,exit,mode,disabled,system,lost});
                     })()"""
                 }
                 if key in motion_scripts:
