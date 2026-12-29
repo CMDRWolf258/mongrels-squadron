@@ -1,9 +1,9 @@
 {
   "schema": 1,
-  "reviewedRevision": "74092ab1d19a66383cd443b3083448552f0ff2c4",
-  "scopeSHA256": "5ab522b88677b503201b080160a89c117c175978bc2db1fee730c30aff5b4c28",
-  "reviewer": "ChatGPT technical package review for CMDRWolf258; owner explicitly authorized release of this qualified paired update on 2026-12-29",
-  "reviewRecord": "docs/advanced-hud-release-review-2026-12-29-race-guidance.md",
+  "reviewedRevision": "de5fdbad76aebd4eadb3981fe609fd5f68662144",
+  "scopeSHA256": "d194f10b7893b7fac4e945690848824f9f9f2b2a13d776ae60bd7adaeaf51748",
+  "reviewer": "ChatGPT technical package review for CMDRWolf258; established owner-authorized routine coordinated qualified release workflow and reviewed unsigned channel",
+  "reviewRecord": "docs/advanced-hud-release-review-2026-12-29-squad-bookmarks-controller.md",
   "sourceCorrespondenceVerified": true,
   "noticesVerified": true,
   "replacementInstructionsVerified": true,
