@@ -158,6 +158,9 @@ const advScope={state:{profile:"combat",layout:{masterVisible:true}},el:advanced
   setText:(node,v)=>node.textContent=v,escapeHtml,escapeAttr:escapeHtml,age:()=>"2m",
   mutate:async(path,body)=>{calls.push([path,body]);return {advancedLayout:{...advancedFixture,revision:"b".repeat(64),count:9}}},load:async()=>{}};
 vm.createContext(advScope);
+const labels=script.match(/\/\* MONGREL_PRESENTATION_START \*\/([\s\S]*?)\/\* MONGREL_PRESENTATION_END \*\//)?.[1];
+assert.ok(labels,"Controller shared presentation labels");
+vm.runInContext(labels,advScope);
 const advStart=script.indexOf("var advancedShowAll="),advEnd=script.indexOf("function renderLayoutControls(",advStart);
 vm.runInContext(script.slice(advStart,advEnd),advScope);
 advScope.renderAdvancedLayout();
@@ -247,6 +250,14 @@ const footNow=new Date().toISOString(),footModel={state:"OBSERVED",observedAt:fo
 advScope.state={profile:"onfoot",connected:true,onFootDashboard:footModel,advancedLayout:{...advancedFixture,profile:"onfoot",groups:[{name:"Ship & combat",panels:[{key:"own",label:"Own Ship",visible:true,scale:1},{key:"targetLoadout",label:"On-foot Equipment",visible:false,scale:1},{key:"cargo",label:"On-foot Backpack",visible:false,scale:1},{key:"mission",label:"On-foot Mission Intelligence",visible:false,scale:1}]}]}};
 advScope.renderFootDashboard();
 assert.equal(hidden("footVitalsDetails"),false);
+assert.equal(advancedEl("footSelectedWeapon").textContent,"Fixture");
+for(const [raw,expected] of [["HumanoidUnarmed","Unarmed"],["wpn_m_assaultrifle_laser_fauto","TK Aphelion"],["wpn_s_pistol_kinetic_sauto_class3","Karma P-15"],["wpn_other","Unknown Weapon / Tool"]]){
+  footModel.vitals.selectedWeapon=raw;
+  advScope.renderFootDashboard();
+  assert.equal(advancedEl("footSelectedWeapon").textContent,expected);
+}
+footModel.vitals.selectedWeapon="Fixture";
+advScope.renderFootDashboard();
 assert.equal(advancedEl("footHealth").textContent,"0%");
 assert.equal(advancedEl("footOxygen").textContent,"25%");
 assert.equal(advancedEl("footOxygenFill").style.width,"25%");

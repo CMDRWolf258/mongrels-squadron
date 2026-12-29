@@ -49,7 +49,11 @@ def candidates(frame,snapshot,modes,age,now=None):
     biology=mapping(survey.get("biology"))
     body=mapping(survey.get("bodyIntel"))
     expedition=mapping(survey.get("expedition"))
-    focused=body.get("focus") in ("surface","destination") or biology.get("focus") in ("surface","destination")
+    fss=(fresh_status and status.get("supercruise") is True
+         and type(status.get("guiFocus")) is int and status["guiFocus"]==9)
+    # A currently observed FSS session is active exploration, even with a
+    # plotted flight route. Prevent travel dimming between individual scans.
+    focused=fss or body.get("focus") in ("surface","destination") or biology.get("focus") in ("surface","destination")
     bio_work=biology.get("samples") in (1,2) or (biology.get("focus") in ("surface","destination") and bool(biology.get("signals")))
     # Surface work may be exploration OR mining. Do not treat being
     # landed, in an SRV, or on foot as evidence against exploration.
