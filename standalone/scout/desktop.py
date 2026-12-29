@@ -215,6 +215,9 @@ class Desktop:
 
     def render(self, snapshot):
         self.last_snapshot = snapshot
+        logistics=getattr(self,"logistics_workspace",None)
+        if logistics is not None:
+            logistics.sync(snapshot,self.generation,0)
         if hasattr(self,"mining_history_page"):
             obs=(snapshot or {}).get("observation") or {}
             scope=(self.generation,obs.get("commander")) if (snapshot or {}).get("status")=="observed" and obs.get("commander") else None
@@ -627,6 +630,28 @@ class Desktop:
         workspace=getattr(self,"engineering_workspace",None)
         return workspace.view(self.engineering_scope(),self.last_snapshot) if workspace is not None else None
 
+    def logistics_state(self):
+        workspace=getattr(self,"logistics_workspace",None)
+        if workspace is None:
+            from logistics_brief import LogisticsWorkspace
+            workspace=self.logistics_workspace=LogisticsWorkspace()
+        return workspace
+
+    def request_logistics_brief(self,action):
+        # No arbitrary payload crosses the renderer pipe. Clipboard is read
+        # only by the native owner on the explicit preview action.
+        if self.closed or getattr(self,"command_deck_preview",None) is None:
+            return False
+        def clipboard():
+            try:return self.root.clipboard_get()
+            except tk.TclError:raise ValueError("clipboard unavailable") from None
+        age=(datetime.now(timezone.utc)-self.last_poll_at).total_seconds() if self.last_poll_at else None
+        return self.logistics_state().request(action,self.last_snapshot,self.generation,age,clipboard)
+
+    def logistics_view(self):
+        age=(datetime.now(timezone.utc)-self.last_poll_at).total_seconds() if self.last_poll_at else None
+        return self.logistics_state().view(self.last_snapshot,self.generation,age)
+
     def request_expedition_journal(self,action):
         # Display-only cursor requests; never mutate or start an expedition.
         if self.closed or getattr(self,"command_deck_preview",None) is None:
@@ -741,7 +766,7 @@ class Desktop:
                     reporting_capable=LIVE_RELEASE_ENABLED,reporting_action=action[0] if action else None,
                     restore_pending=getattr(self,"restore_pending",False),preferences=self.deck_preferences_view(),connections=self.deck_connections_view(),
                     updates=self.update_controller.view(),hud_desktop=self.desktop_hud_view(),
-                    expedition_journal=self.expedition_journal_view(),engineering=self.engineering_view(),controls={
+                    expedition_journal=self.expedition_journal_view(),engineering=self.engineering_view(),logistics=self.logistics_view(),controls={
                         "surveyorActive":bool(self.surveyor_active),
                         "surveyorBusy":self.surveyor_action is not None,
                         "surveyorAvailable":self.reader is not None and self.reporting_action is None,

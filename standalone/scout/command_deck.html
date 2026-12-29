@@ -530,6 +530,37 @@ body[data-rail=compact] .nav-toggle{justify-content:center}
 .hud-panel .transfer-progress{margin:4px 0}
 @media(min-width:1200px){.hud-profile-grid{grid-template-columns:repeat(3,minmax(0,1fr))}}
 @media(max-width:850px){.hud-deck{grid-template-columns:1fr}.hud-app{grid-column:1}}
+
+/* Advisory logistics workspace: no replacement for navigation or Raven. */
+#other[data-page="Logistics"] #page-note,#other[data-page="Logistics"] #page-actions:empty,
+#other[data-page="Logistics"] #action-status:empty,#other[data-page="Logistics"] #page-cards:empty{display:none}
+#logistics-workspace{display:grid;gap:12px;margin:8px 0}
+.logistics-head{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap}
+.logistics-head h2{font-size:17px}.logistics-head .muted{margin-top:5px;line-height:1.5}
+.logistics-actions{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0 4px}
+.logistics-actions .action{min-height:38px}
+.logistics-plan{display:grid;gap:12px}.logistics-plan h2{font-size:19px;overflow-wrap:anywhere}
+.logistics-path{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.logistics-path>div{border:1px solid var(--line);border-radius:7px;padding:10px;min-width:0;overflow-wrap:anywhere}
+.logistics-path strong{display:block;margin-top:4px}.logistics-path .muted{font-size:11px}
+.logistics-metrics{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+.logistics-metrics .card{padding:10px}.logistics-metrics .metric{font-size:19px;margin-top:4px}
+.logistics-note{line-height:1.5;overflow-wrap:anywhere}
+.logistics-observation{border-top:1px solid var(--line);padding-top:12px;display:grid;gap:8px}
+.logistics-observation h3{font-size:15px;margin:0}
+.logistics-table{width:100%;border-collapse:collapse;table-layout:fixed;font-size:12px;line-height:1.35}
+.logistics-table th,.logistics-table td{text-align:right;border-bottom:1px solid var(--line);padding:10px 6px;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+.logistics-table th{font-weight:600;color:var(--muted)}.logistics-table th:first-child,.logistics-table td:first-child{text-align:left;width:24%}
+.logistics-table td:first-child{font-weight:600}.logistics-table td:nth-child(3){color:var(--accent);font-weight:600}
+.logistics-preview{border-color:var(--warn)}
+@media(max-width:1100px){.logistics-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .logistics-table,.logistics-table tbody{display:block}.logistics-table thead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+ .logistics-table tr{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px 10px;padding:8px;border:1px solid var(--line);border-radius:8px;margin-bottom:8px}
+ .logistics-table td{display:flex;flex-direction:column;align-items:flex-start;text-align:left;padding:5px;width:auto;border-bottom:0}
+ .logistics-table td:before{content:attr(data-label);color:var(--muted);font-size:11px;font-weight:400}
+ .logistics-table td:first-child{grid-column:1/-1;width:auto;border-bottom:1px solid var(--line);font-size:14px}
+ .logistics-table td:first-child:before{display:none}}
+@media(max-width:500px){.logistics-path,.logistics-metrics{grid-template-columns:1fr}}
 </style></head><body>
 <aside><div class="brand"><span class="mark">◈</span><span class="brand-name"> MONGREL</span><small>SCOUT // X</small></div><div class="eyebrow rail-caption">Command deck</div><button type="button" class="nav-toggle" id="rail-toggle" aria-label="Collapse navigation" aria-expanded="true"><span class="nav-toggle-label">Navigation</span><span id="rail-symbol" aria-hidden="true">«</span></button><nav id="nav"></nav><div class="foot"><span id="build-label">—</span></div></aside>
 <main><header><div><div class="eyebrow">Regiment of Imperial Mongrels</div><h1 id="page-title">Dashboard</h1></div><div class="chip" id="health">WAITING FOR ENGINE</div></header>
@@ -560,6 +591,35 @@ body[data-rail=compact] .nav-toggle{justify-content:center}
 </section>
 <div class="section"><h2>Recent journal observation</h2></div><div class="card" style="margin-top:12px"><strong id="event">—</strong><p class="muted" id="eventTime">—</p></div></section>
 <section class="hidden" id="other"><div class="notice" id="page-note"></div><article class="card hidden" id="update-panel"><h2>Scout updates</h2><p class="muted" id="update-message" role="status">Waiting for Scout update status.</p><progress id="scout-update-progress" class="transfer-progress hidden" max="100" value="0" aria-label="Scout update download progress"></progress><div class="operations-actions"><button class="action" id="update-check" type="button">Check for updates</button><button class="action hidden" id="update-install" type="button">Update and restart</button></div><p class="muted" id="update-feedback" role="status"></p></article><div class="actionbar" id="page-actions"></div><div class="action-status" id="action-status" role="status"></div><div class="setup-grid hidden" id="setup-grid"></div><section class="setup-grid hidden" id="reporting-controls" aria-label="Reporting channels"></section><p class="action-status hidden" id="reporting-feedback" role="status"></p><article class="card hidden" id="surveyor-control" data-service="Surveyor"><div class="comms-head"><h2>Surveyor</h2><strong class="status" id="surveyor-service-state" data-tone="muted">—</strong></div><p class="muted" id="surveyor-state">—</p><div class="operations-actions"><button class="action" id="surveyor-toggle" type="button">Enable persistent Surveyor</button></div><p class="muted" id="surveyor-feedback" role="status"></p></article><section id="report-queue" class="hidden" aria-label="Local activity report queue"><div class="comms-section-title"><h2>Activity report queue</h2><p class="muted" id="report-queue-note"></p></div><div class="grid" id="report-queue-cards"></div></section><details id="service-recovery" class="hidden"><summary>Connection details &amp; recovery</summary><div class="recovery-list" id="recovery-list"></div></details><section id="hud-management" class="hidden"></section><article class="card hidden" id="squadron-feed"><div class="feed-header"><div><h2>Squadron intelligence</h2></div><button class="action" type="button" id="refresh-squadron">Refresh squadron data</button></div><p class="muted" id="feed-status" role="status"></p><div class="squadron-tabs" id="feed-tabs"></div><p class="muted" id="feed-meta"></p><div class="squadron-records" id="feed-records"></div></article><div class="grid" id="page-cards"></div>
+
+<section id="logistics-workspace" class="hidden" aria-label="Logistics flight brief">
+ <article class="card">
+  <div class="logistics-head"><div><h2>Logistics flight brief</h2><p class="muted">Copy a confirmed stage in the website's Logistics Command Center. Preview it here and choose whether to use it.</p></div><span id="logistics-state" class="status" role="status"></span></div>
+  <div class="logistics-actions">
+   <button class="action" type="button" id="logistics-preview">Preview clipboard brief</button>
+   <button class="action hidden" type="button" id="logistics-apply">Use this brief</button>
+   <button class="action hidden" type="button" id="logistics-cancel">Cancel preview</button>
+   <button class="action hidden" type="button" id="logistics-clear">Clear briefs</button>
+  </div>
+  <p class="muted logistics-note" id="logistics-feedback" role="status"></p>
+ </article>
+ <article id="logistics-plan" class="card logistics-plan hidden">
+  <div class="logistics-head"><div><div class="eyebrow" id="logistics-stage"></div><h2 id="logistics-title"></h2></div><span class="status" id="logistics-plan-status"></span></div>
+  <div class="logistics-path" id="logistics-path"></div>
+  <div class="logistics-metrics" id="logistics-plan-metrics"></div>
+  <p class="muted logistics-note" id="logistics-plan-note"></p>
+  <section id="logistics-observation" class="logistics-observation">
+   <div class="logistics-head"><h3>Observed ship hold</h3><span class="status" id="logistics-hold-status" role="status"></span></div>
+   <div class="logistics-metrics" id="logistics-hold-metrics"></div>
+   <p class="muted logistics-note" id="logistics-hold-note"></p>
+  </section>
+  <table class="logistics-table" aria-label="Planned quantities and observed cargo in tonnes">
+   <thead><tr><th scope="col">Commodity</th><th scope="col">Stage (t)</th><th scope="col">First load (t)</th><th scope="col">Aboard (t)</th><th scope="col">Mission-tagged legal (t)</th><th scope="col">Stolen (t)</th><th scope="col">Legal untagged (t)</th></tr></thead>
+   <tbody id="logistics-rows"></tbody>
+  </table>
+  <p class="muted logistics-note">Legal untagged cargo may still be committed to another mission or Raven project. Limpets use hold space but are not shown as general untagged stock. Nothing is allocated, moved, delivered, reserved or reported by this brief.</p>
+ </article>
+</section>
 <section id="flight-briefing" class="flight-shell hidden">
  <article class="card" id="nav-mongrel-route">
   <div class="flight-title"><h2>Mongrel route tracker</h2><span id="nav-mongrel-status" class="status" role="status"></span></div>
@@ -921,9 +981,9 @@ function mongrelDisplayTime(value){
   return /^\d{4}-/.test(iso)?iso.slice(0,19).replace("T"," ")+" UTC":value;
 }
 /* MONGREL_PRESENTATION_END */
-const $=id=>document.getElementById(id), pages=["Dashboard","Squadron","Connections","HUD","Reporting","Exploration","Expedition Journal","Engineering","Mining","Navigation","Activity","Settings"], icons=["◈","⌖","⊞","▣","▤","◎","▧","⚒","◇","➤","≡","⚙"];
+const $=id=>document.getElementById(id), pages=["Dashboard","Squadron","Connections","HUD","Reporting","Exploration","Expedition Journal","Engineering","Mining","Navigation","Logistics","Activity","Settings"], icons=["◈","⌖","⊞","▣","▤","◎","▧","⚒","◇","➤","▦","≡","⚙"];
 let current="Dashboard", model=null, received=0, actionBusy=false, pendingPreference=null;
-const actions={Squadron:[["Open Mission Control","open_mission_control"]],HUD:[["Launch HUD","hud_application"]],Connections:[["Launch HUD","hud_application"],["Connect HUD","hud_control"],["Website credentials","website_dialog"],["Raven credentials","raven_dialog"],["Choose journal folder","journal_dialog"]],Reporting:[["Website reporting & credentials","website_dialog"],["Raven reporting & credentials","raven_dialog"],["Review outstanding reports","report_review"]],Exploration:[["Open native exploration controls","exploration"]],Mining:[],Navigation:[],Activity:[["Open full history","activity"],["Historical statistics","statistics"]],Settings:[["Native recovery","legacy_window"],["Return to Command Deck only","return_to_deck"],["Diagnostics","diagnostics"],["Exit Scout","exit_scout"]]};
+const actions={Squadron:[["Open Mission Control","open_mission_control"]],HUD:[["Launch HUD","hud_application"]],Connections:[["Launch HUD","hud_application"],["Connect HUD","hud_control"],["Website credentials","website_dialog"],["Raven credentials","raven_dialog"],["Choose journal folder","journal_dialog"]],Reporting:[["Website reporting & credentials","website_dialog"],["Raven reporting & credentials","raven_dialog"],["Review outstanding reports","report_review"]],Exploration:[["Open native exploration controls","exploration"]],Mining:[],Navigation:[],Logistics:[],Activity:[["Open full history","activity"],["Historical statistics","statistics"]],Settings:[["Native recovery","legacy_window"],["Return to Command Deck only","return_to_deck"],["Diagnostics","diagnostics"],["Exit Scout","exit_scout"]]};
 function drawActions(){
  const host=$("page-actions");host.replaceChildren();text($("action-status"),actionBusy?"Working · waiting for Scout…":"");
  for(const [label,action] of actions[current]||[]){
@@ -948,7 +1008,7 @@ function drawActions(){
 }
 let readySent=false;
 async function announceReady(){if(readySent||!model||!window.pywebview?.api?.ready)return;readySent=true;try{if(!await window.pywebview.api.ready())readySent=false}catch{readySent=false}}
-window.addEventListener("pywebviewready",()=>{drawActions();syncPreferences();drawSetup();drawFeed();drawOperations();drawReportQueue();drawUpdates();drawHudManagement();drawJournal();drawEngineering();announceReady()});
+window.addEventListener("pywebviewready",()=>{drawActions();syncPreferences();drawSetup();drawFeed();drawOperations();drawReportQueue();drawUpdates();drawHudManagement();drawJournal();drawEngineering();drawLogistics();announceReady()});
 const text=(el,v)=>{const next=String(v??"—");if(el.textContent!==next)el.textContent=next};
 function node(tag,cls,value){const el=document.createElement(tag);if(cls)el.className=cls;if(value!==undefined)text(el,value);return el}
 function cards(container,rows){
@@ -2957,6 +3017,58 @@ $("eng-editor").addEventListener("submit",event=>{
  engSend(engEditing?"edit":engPersonal?"personal_add":"add",extra)
 });
 
+
+const logisticsStageLabels={acquisition:"Acquire missing cargo",loading:"Load confirmed origin stock",unloading:"Unload carrier at destination",direct:"Deliver from origin",delivery:"Deliver staged destination stock"};
+let logisticsRequest=null,logisticsNotice="";
+async function requestLogistics(action){
+ if(current!=="Logistics"||logisticsRequest||!window.pywebview?.api?.request)return;
+ const request={revision:model?.logistics?.revision,until:performance.now()+5000};
+ logisticsRequest=request;logisticsNotice="";drawLogistics();
+ try{const accepted=await window.pywebview.api.request(action);if(logisticsRequest===request&&!accepted){logisticsRequest=null;logisticsNotice="Scout is busy. Try again.";drawLogistics()}}
+ catch{if(logisticsRequest===request){logisticsRequest=null;logisticsNotice="Local clipboard controls unavailable.";drawLogistics()}}
+}
+function logisticsPath(rows){const host=$("logistics-path"),sig=JSON.stringify(rows);if(host.dataset.signature===sig)return;host.dataset.signature=sig;host.replaceChildren();for(const [k,v] of rows){const d=node("div");d.append(node("span","muted",k),node("strong","",v||"Not specified"));host.append(d)}}
+function drawLogistics(){
+ const host=$("logistics-workspace"),visible=current==="Logistics",d=model?.logistics||{},brief=d.brief||null;
+ host.classList.toggle("hidden",!visible);
+ if(logisticsRequest){
+  if(Number.isInteger(d.revision)&&d.revision!==logisticsRequest.revision)logisticsRequest=null;
+  else if(performance.now()>=logisticsRequest.until){logisticsRequest=null;logisticsNotice="No confirmation received. Review this page before retrying."}
+ }
+ if(!brief){
+  $("logistics-plan").classList.add("hidden");
+  $("logistics-rows").replaceChildren();delete $("logistics-rows").dataset.signature;
+  logisticsPath([]);cards($("logistics-plan-metrics"),[]);cards($("logistics-hold-metrics"),[]);
+  for(const id of ["logistics-title","logistics-stage","logistics-plan-note","logistics-hold-note","logistics-hold-status","logistics-plan-status"])text($(id),"");
+ }
+ if(!visible)return;
+ const controls=!!window.pywebview?.api?.request&&!logisticsRequest;
+ const status=$("logistics-state");text(status,d.status==="frame_limit"?"Display budget reached":d.canImport?"Clipboard ready":"Waiting for verified commander");status.dataset.tone=d.canImport?"good":"muted";
+ $("logistics-preview").disabled=!controls||!d.canImport;
+ $("logistics-clear").classList.toggle("hidden",!(d.hasActive||d.hasPreview));$("logistics-clear").disabled=!controls;
+ $("logistics-apply").classList.toggle("hidden",!d.preview);$("logistics-apply").disabled=!controls||!d.canImport||!!d.stale;
+ $("logistics-apply").textContent=d.hasActive?"Replace active brief":"Use this brief";
+ $("logistics-cancel").classList.toggle("hidden",!d.hasPreview);$("logistics-cancel").disabled=!controls;
+ text($("logistics-feedback"),logisticsRequest?"Waiting for Scout…":logisticsNotice||d.message||(d.status==="frame_limit"?"Other local views use the available frame space. Reduce or close those views before retrying.":d.canImport?"No brief loaded. The plan stays on this PC for this session.":"Start or reconnect a qualified Live commander session. Existing briefs remain hidden until identity is verified."));
+ if(!brief)return;
+ const panel=$("logistics-plan");panel.classList.remove("hidden");panel.classList.toggle("logistics-preview",!!d.preview);
+ text($("logistics-stage"),logisticsStageLabels[brief.stage]||"Planned stage");
+ text($("logistics-title"),brief.title);const ps=$("logistics-plan-status");
+ text(ps,d.stale?"Expired — copy a fresh brief":d.preview?"Preview only":"Active advisory plan");ps.dataset.tone=d.stale||d.preview?"warn":"good";
+ logisticsPath([["Planned origin",brief.stage==="acquisition"?(brief.origin||"Multiple sources possible"):brief.origin],["Planned destination",brief.destination],...(brief.mode==="carrier"?[["Fleet carrier",brief.carrier]]:[]),["Observed system",model?.system||"—"]]);
+ const first=brief.firstLoad.reduce((n,r)=>n+r.tons,0);
+ cards($("logistics-plan-metrics"),[["Stage total",fmt(brief.stageTotal," t")],["First proposed load",fmt(first," t")],["Planned free hold",fmt(brief.plannedHold," t")],["Proposed shiploads",fmt(brief.loads)]]);
+ text($("logistics-plan-note"),"Copied "+mongrelDisplayTime(brief.copiedAt)+". "+(d.preview?"Review before applying; the existing active brief is unchanged. ":d.stale?"No comparison until a fresh brief is accepted. ":"")+(brief.stage==="acquisition"?"Source stations may differ; this is a packing plan, not a route.":"Verify custody and access separately."));
+ const o=d.observation||{},observed=o.status==="observed"&&!d.preview&&!d.stale;
+ const hs=$("logistics-hold-status"),message={preview:"Apply to compare",brief_expired:"Brief expired",waiting:"Waiting for observation",off_ship:"Not in the main ship",manifest_pending:"Waiting for cargo sidecar",dashboard_waiting:"Waiting for fresh cockpit status",manifest_waiting:"Waiting for matching complete manifest"};
+ text(hs,observed?"Matching ship observation":message[o.status]||"Unavailable");hs.dataset.tone=observed?"good":"muted";
+ cards($("logistics-hold-metrics"),observed?[["Physical hold",fmt(o.used," / ")+fmt(o.capacity," t")],["Observed free space",fmt(o.free," t")]]:[]);
+ text($("logistics-hold-note"),observed?"Manifest "+mongrelDisplayTime(o.cargoAt)+" · cockpit "+mongrelDisplayTime(o.statusAt)+". "+(first>o.free?"Loading the entire first proposal in addition to existing cargo would exceed observed free space by "+fmt(first-o.free," t")+".":"The entire first proposal fits within observed free space if loaded in addition to existing cargo.")+" No existing cargo is credited to this plan.":"Observed quantities are unknown until complete, current ship evidence is available; unavailable is not zero.");
+ const load=new Map(brief.firstLoad.map(r=>[r.commodity,r.tons])),hold=new Map(observed?o.rows.map(r=>[r.commodity,r]):[]);
+ const rows=brief.rows.map(r=>{const seen=hold.get(r.commodity);return [r.commodity,fmt(r.tons),fmt(load.get(r.commodity)||0),fmt(seen?.physical),fmt(seen?.missionTaggedLegal),fmt(seen?.stolen),fmt(seen?.legalUntagged)]});
+ const table=$("logistics-rows"),sig=JSON.stringify(rows);if(table.dataset.signature!==sig){table.dataset.signature=sig;table.replaceChildren();for(const row of rows){const tr=node("tr");for(const [i,v] of row.entries()){const td=node("td","",v);td.dataset.label=["Commodity","Stage (t)","First load (t)","Aboard (t)","Mission-tagged legal (t)","Stolen (t)","Legal untagged (t)"][i];tr.append(td)}table.append(tr)}}
+}
+for(const [id,action] of [["preview","logistics_preview"],["apply","logistics_apply"],["cancel","logistics_cancel"],["clear","logistics_clear"]])$("logistics-"+id).addEventListener("click",()=>requestLogistics(action));
 function draw(){
  const m=model||{};
  $("other").dataset.page=current;
@@ -2969,7 +3081,7 @@ function draw(){
  const rows=current==="Exploration"?["Ledger","Known bodies","Personally mapped","Lifetime confirmed sales"].map((k,i)=>[k,m.exploration?.[i]]):[];
  cards($("page-cards"),rows);
  text($("page-note"),current==="Squadron"?"Read-only squadron orders and intelligence. Verify website identity in Connections, then refresh here.":current==="Connections"?"Live service status. Website and Raven credentials are separate from service availability.":current==="HUD"?"Manage the desktop overlay application. The HUD Controller and its gameplay panels remain separate.":current==="Settings"?"Customize the interface, Windows behavior and Scout updates.":current==="Expedition Journal"?"Review your local expedition history and significant observations.":current==="Engineering"?"Plan ship modules, suits and weapons against your personal materials inventory.":current==="Mining"?"Live refinery output and recorded personal mining sessions.":current==="Navigation"?"Mongrel route status and the separately observed in-game plot.":"Live observation view. Protected operations require explicit confirmation.");
- syncPreferences();drawTimeline();drawSetup();drawFeed();drawOperations();drawReportQueue();drawUpdates();drawHudManagement();drawJournal();drawMining();drawFlightBriefing();drawEngineering();
+ syncPreferences();drawTimeline();drawSetup();drawFeed();drawOperations();drawReportQueue();drawUpdates();drawHudManagement();drawJournal();drawMining();drawFlightBriefing();drawEngineering();drawLogistics();
 }
 $("rail-toggle").addEventListener("click",()=>{const compact=document.body.dataset.rail!=="compact";document.body.dataset.rail=compact?"compact":"expanded";$("rail-toggle").setAttribute("aria-expanded",String(!compact));$("rail-toggle").setAttribute("aria-label",compact?"Expand navigation":"Collapse navigation");text($("rail-symbol"),compact?"»":"«")});
 for(const [i,p] of pages.entries()){const b=node("button","");b.append(node("span","nav-icon",icons[i]),node("span","nav-label",p));b.type="button";b.title=p;b.setAttribute("aria-label",p);b.setAttribute("aria-current",String(i===0));b.addEventListener("click",()=>{const before=current;current=p;if(p==="Engineering"&&before!==p){engLastOpen=performance.now();engSend("open")}if(before==="Engineering"&&p!==before){engLastClose=performance.now();engSend("close")}for(const x of $("nav").children)x.setAttribute("aria-current",String(x===b));text($("page-title"),p);$("dashboard").classList.toggle("hidden",p!=="Dashboard");$("other").classList.toggle("hidden",p==="Dashboard");drawActions();draw();if(p==="Expedition Journal"&&(!model?.expeditionJournal||model.expeditionJournal.status==="idle"))requestJournal("journal_open");window.scrollTo(0,0)});$("nav").append(b)}
@@ -2983,6 +3095,7 @@ setInterval(()=>{
   if(pendingUpdate&&now>pendingUpdate.until)drawUpdates();
   if(pendingPreference&&now>pendingPreference.until)syncPreferences();
   if(journalRequest&&now>=journalRequest.until)drawJournal();
+  if(logisticsRequest&&now>=logisticsRequest.until)drawLogistics();
  }
 },1000);
 initPreferences();initTimeline();initFeed();initOperations();initJournal();initMining();draw();drawActions();

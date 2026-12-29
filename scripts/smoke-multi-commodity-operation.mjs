@@ -71,3 +71,29 @@ for(let t=1;t<=4;t++)for(let a=0;a<=t;a++)for(let b=0;b<=t-a;b++)for(let s=0;s<=
   assert.equal(next.missing,plan.missing);assert.equal(next.remaining,plan.remaining);custody++;
 }
 console.log('Multi-commodity operations:',cases,'shared-hold packing cases,',custody,'shared carrier/custody cases, demand, purchase and crew boundaries passed.');
+
+// One cross-application envelope from the actual calculator and compressed pack.
+const {flightBrief}=globalThis.MongrelMultiCommodityOperation;
+const copied=new Date('2026-12-28T12:00:00.000Z');
+const handoff={...raw,stage:'loading'};
+const loaded=calculate(handoff,example),packing=pack(loaded.stages.loading,1000);
+const brief=flightBrief(handoff,loaded,packing,copied);
+assert.equal(brief.kind,'mongrel-logistics-flight-brief');
+assert.equal(brief.version,1);assert.equal(brief.copiedAt,copied.toISOString());
+assert.equal(brief.stageTotal,1000);assert.equal(brief.plannedHold,1000);
+assert.deepEqual(brief.firstLoad,[{commodity:'Steel',tons:600},{commodity:'Titanium',tons:400}]);
+assert.equal(brief.loads,1);assert.equal(brief.source,'confirmed-local-plan');
+assert.ok(!JSON.stringify(brief).includes('sourceDestination'));
+assert.equal(flightBrief({...handoff,confirmed:false},loaded,packing,copied),null);
+assert.equal(flightBrief({...handoff,stage:'direct'},loaded,packing,copied),null);
+assert.equal(flightBrief({...handoff,title:'https://example.com'},loaded,packing,copied),null);
+const acquisition={...raw,mode:'direct',stage:'acquisition'};
+const aliases=calculate(acquisition,[row('Limpets',10,0,0,0,0),row('Drones',1,0,0,0,0)]);
+assert.equal(flightBrief(acquisition,aliases,pack(aliases.stages.acquisition,10),copied),null);
+const maxPlan=calculate(acquisition,[row('Steel',128000000,0,0,0,0)]);
+const maxBrief=flightBrief(acquisition,maxPlan,pack(maxPlan.stages.acquisition,1),copied);
+assert.equal(maxBrief.stageTotal,128000000);assert.equal(maxBrief.loads,128000000);
+assert.deepEqual(maxBrief.firstLoad,[{commodity:'Steel',tons:1}]);
+const many=calculate(acquisition,Array.from({length:20},(_,i)=>row('Commodity '+i,5,0,0,0,0)));
+assert.equal(flightBrief(acquisition,many,pack(many.stages.acquisition,100),copied).rows.length,20);
+console.log('Scout flight brief: confirmed stage, exact first load, aliases, size bounds and compressed maximum passed.');

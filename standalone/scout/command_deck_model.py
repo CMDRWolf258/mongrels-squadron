@@ -66,7 +66,7 @@ def local_ship_projection(snapshot):
     manifest={"used":cargo.get("count"),"updatedAt":cargo.get("timestamp")} if cargo and not inv.get("cargoAwaitingSidecar") else None
     return ship,ship_display(snapshot,ship,manifest)
 
-def frame(snapshot,bridge,*,age,bridge_open=False,reporting_capable=False,reporting_action=None,restore_pending=False,preferences=None,connections=None,controls=None,updates=None,hud_desktop=None,expedition_journal=None,engineering=None):
+def frame(snapshot,bridge,*,age,bridge_open=False,reporting_capable=False,reporting_action=None,restore_pending=False,preferences=None,connections=None,controls=None,updates=None,hud_desktop=None,expedition_journal=None,engineering=None,logistics=None):
     view=project(snapshot,bridge,age=age,bridge_open=bridge_open,reporting_capable=reporting_capable,
                  reporting_action=reporting_action,restore_pending=restore_pending)
     current=(type(age) in (int,float) and 0<=age<=5 and mapping(snapshot).get("status")=="observed"
@@ -222,6 +222,18 @@ def frame(snapshot,bridge,*,age,bridge_open=False,reporting_capable=False,report
             elif "engineering" in result and result["engineering"].get("status")=="ready":
                 result["engineering"]={"status":"frame_limit"}
             else:break
+    if isinstance(logistics,dict):
+        # Logistics is a local session-only workspace with a strictly bounded
+        # parser. If independent views exhaust the existing frame budget, do
+        # not discard or change unrelated activity, navigation or journal data.
+        projection=logistics if fresh else {k:logistics.get(k) for k in ("revision","message","hasActive","hasPreview")}
+        if not fresh:projection.update(status="waiting",canImport=False)
+        result["logistics"]=projection
+        if len(json.dumps(result,ensure_ascii=True,allow_nan=False,separators=(",",":")).encode("ascii"))>MAX_FRAME:
+            result["logistics"]={**{k:projection.get(k) for k in ("revision","hasActive","hasPreview")},
+                                 "status":"frame_limit","canImport":False}
+            if len(json.dumps(result,ensure_ascii=True,allow_nan=False,separators=(",",":")).encode("ascii"))>MAX_FRAME:
+                result.pop("logistics")
     return result
 
 def encode(value):

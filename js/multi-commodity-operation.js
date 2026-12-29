@@ -107,6 +107,56 @@
     if(capacity!==null)params.set('cargoCapacity',String(capacity));
     return '/trading/?'+params+'#commodity-search';
   }
+  // Scout's v1 clipboard envelope. Exports only the already-calculated stage
+  // and first packed load, never the underlying manifest or source identifiers.
+  const BRIEF_STAGES={direct:['acquisition','direct','delivery'],carrier:['acquisition','loading','unloading','delivery']};
+  const briefLabel=(value,max,allowEmpty=false)=>{
+    if(typeof value!=='string'||value.length>max||value!==value.trim()||
+       /[\p{C}\p{Zl}\p{Zp}<>\\]/u.test(value)||/:\/\/|^\/|^[a-z]:/i.test(value)||(!allowEmpty&&!value))return null;
+    return value;
+  };
+  const briefKey=value=>{
+    // The same English journal-key normalization used by Scout, including
+    // $..._Name; and limpets. Refuse uncertain/non-ASCII aliases at export.
+    if(!briefLabel(value,100)||!/^[-a-z0-9 $._'();+&]+$/i.test(value))return null;
+    let item=value;if(item.startsWith('$')&&item.endsWith(';'))item=item.slice(1,-1);
+    let k=item.replace(/_name$/i,'').toLowerCase().replace(/[^a-z0-9]/g,'');
+    if(['limpet','limpets','drones'].includes(k))k='drones';
+    return k.length>0&&k.length<=64?k:null;
+  };
+  function flightBrief(raw,plan,packed,now=new Date()){
+    if(!raw||raw.confirmed!==true||plan?.confirmed!==true||plan.mode!==raw.mode||
+       !Object.hasOwn(BRIEF_STAGES,raw.mode)||!BRIEF_STAGES[raw.mode].includes(raw.stage)||!whole(packed?.hold,1,MAX_HOLD)||
+       !whole(packed?.total,1,MAX_TOTAL)||!whole(packed?.loads,1,MAX_TOTAL)||
+       !(now instanceof Date)||!Number.isFinite(now.getTime())||
+       !['title','origin','destination','carrier'].every(k=>raw[k]===undefined||typeof raw[k]==='string'))return null;
+    const title=briefLabel((raw.title||'').trim()||'Untitled operation',160);
+    const origin=briefLabel((raw.origin||'').trim(),320,true);
+    const destination=briefLabel((raw.destination||'').trim(),320,true);
+    const carrier=briefLabel(raw.mode==='carrier'?(raw.carrier||'').trim():'',160,true);
+    const rows=plan.stages?.[raw.stage],batch=packed.batches?.[0];
+    if([title,origin,destination,carrier].includes(null)||!Array.isArray(rows)||!Array.isArray(batch?.items))return null;
+    const stageRows=rows.filter(r=>r.tons>0).map(r=>({commodity:r.commodity,tons:r.tons}));
+    const firstLoad=batch.items.map(r=>({commodity:r.commodity,tons:r.tons}));
+    const totals=new Map();
+    function validate(items,subset){
+      if(!items.length||items.length>MAX_ROWS)return null;
+      const seen=new Set();let sum=0;
+      for(const r of items){
+        const k=briefKey(r.commodity);
+        if(!k||seen.has(k)||!whole(r.tons,1,MAX_TOTAL)||
+           (subset&&(!totals.has(k)||totals.get(k).commodity!==r.commodity||totals.get(k).tons<r.tons)))return null;
+        seen.add(k);if(!subset)totals.set(k,r);sum+=r.tons;
+      }
+      return sum;
+    }
+    if(validate(stageRows,false)!==packed.total||validate(firstLoad,true)!==Math.min(packed.hold,packed.total)||
+       packed.loads!==Math.ceil(packed.total/packed.hold))return null;
+    const envelope={kind:'mongrel-logistics-flight-brief',version:1,copiedAt:now.toISOString(),source:'confirmed-local-plan',
+      mode:raw.mode,stage:raw.stage,title,origin,destination,carrier,plannedHold:packed.hold,
+      stageTotal:packed.total,loads:packed.loads,rows:stageRows,firstLoad};
+    return new TextEncoder().encode(JSON.stringify(envelope)).length<=16384?envelope:null;
+  }
   let controller=null;
   function connect(root){
     if(!root)return null;
@@ -114,7 +164,7 @@
     const context=$('[data-operation-context]'),fields=Object.fromEntries(['mode','title','origin','destination','carrier','phase','free','desired','strategy','confirmed','transferAccess','finalAccess','departure','near','pad','stage'].map(k=>[k,context.elements.namedItem(k)]));
     const form=$('[data-operation-row-form]'),rf=Object.fromEntries(['commodity','target','priority','origin','aboard','staged','delivered','marketAllowed'].map(k=>[k,form.elements.namedItem(k)]));
     const roster=$('[data-operation-rows]'),metrics=$('[data-operation-metrics]'),status=$('[data-operation-status]'),formStatus=$('[data-operation-form-status]'),draftStatus=$('[data-operation-draft]'),
-      cargo=$('[data-operation-cargo]'),manifestList=$('[data-operation-batches]'),stageStatus=$('[data-operation-stage-status]'),copy=$('[data-operation-copy]'),copyStatus=$('[data-operation-copy-status]'),
+      cargo=$('[data-operation-cargo]'),manifestList=$('[data-operation-batches]'),stageStatus=$('[data-operation-stage-status]'),copy=$('[data-operation-copy]'),copyBrief=$('[data-operation-copy-brief]'),copyStatus=$('[data-operation-copy-status]'),
       crew=$('[data-operation-crew]'),cancel=$('[data-operation-cancel]'),save=$('[data-operation-save]'),carrierFields=$('[data-operation-carrier-fields]');
     const hold=document.querySelector('#logistics-command-center [data-hauling-capacity]');
     let manifest=[],editing=null,draft=null,plan=null,packed=null;
@@ -145,7 +195,7 @@
       }
     }
     function render(){
-      metrics.replaceChildren();cargo.replaceChildren();manifestList.replaceChildren();copyStatus.textContent='';copy.hidden=crew.hidden=true;packed=null;
+      metrics.replaceChildren();cargo.replaceChildren();manifestList.replaceChildren();copyStatus.textContent='';copy.hidden=crew.hidden=true;if(copyBrief)copyBrief.hidden=true;packed=null;
       const raw=read(fields);plan=calculate(raw,manifest);
       if(plan.error){status.textContent=plan.error;stageStatus.textContent='';return;}
       const metric=(title,value)=>{const e=el('div','crew-metric');e.append(el('span','',title),el('strong','',typeof value==='number'?fmt(value)+' t':value));metrics.append(e);};
@@ -171,7 +221,7 @@
       for(const batch of packed.batches){
         const item=el('article','operation-card');item.append(el('strong','',fmt(batch.repeat)+' × '+fmt(batch.tons)+' t load'),el('small','wmm-muted',batch.items.map(r=>r.commodity+' '+fmt(r.tons)+' t').join(' · ')));manifestList.append(item);
       }
-      copy.hidden=!raw.confirmed||!packed.total;crew.hidden=copy.hidden||!globalThis.MongrelCrewPlanner||!clean(raw.title);
+      copy.hidden=!raw.confirmed||!packed.total;if(copyBrief)copyBrief.hidden=copy.hidden;crew.hidden=copy.hidden||!globalThis.MongrelCrewPlanner||!clean(raw.title);
     }
     context.addEventListener('submit',e=>e.preventDefault());
     form.addEventListener('submit',e=>{
@@ -206,6 +256,14 @@
       lines.push('Packing proposal only; verify stock, source stations, cargo, routes and access. No cargo moved or reserved.');
       try{await navigator.clipboard.writeText(lines.join('\n'));copyStatus.textContent='Stage manifest copied.';}catch{copyStatus.textContent='Clipboard unavailable; copy the displayed loads manually.';}
     });
+    copyBrief?.addEventListener('click',async()=>{
+      render();
+      if(dirty()){copyStatus.textContent='Save or cancel the commodity draft first.';return;}
+      const brief=flightBrief(read(fields),plan,packed);
+      if(!brief){copyStatus.textContent='Scout brief unavailable. Check confirmed stage, English commodity names, distinct aliases and plain location labels.';return;}
+      try{await navigator.clipboard.writeText(JSON.stringify(brief));copyStatus.textContent='Scout flight brief copied. Open Scout → Logistics → Preview clipboard brief.';}
+      catch{copyStatus.textContent='Clipboard unavailable. Your existing stage manifest has not changed.';}
+    });
     crew.addEventListener('click',()=>{
       render();const raw=read(fields);if(!packed?.total||!plan?.confirmed||!clean(raw.title))return;
       globalThis.MongrelCrewPlanner?.useSource({kind:'operation',stage:CREW_STAGES[raw.stage],target:packed.total,title:clean(raw.title)+' · '+STAGES[raw.stage],
@@ -225,5 +283,5 @@
     }
     resetStageOptions();resetDraft();renderRows();render();controller={prepareDemand};return controller;
   }
-  globalThis.MongrelMultiCommodityOperation=Object.freeze({normalizeRow,calculate,pack,normalizeDemand,sourceUrl,connect,prepareDemand:v=>controller?.prepareDemand(v)??false});
+  globalThis.MongrelMultiCommodityOperation=Object.freeze({normalizeRow,calculate,pack,normalizeDemand,sourceUrl,flightBrief,connect,prepareDemand:v=>controller?.prepareDemand(v)??false});
 })();
