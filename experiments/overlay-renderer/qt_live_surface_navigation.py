@@ -135,7 +135,7 @@ class SurfaceNavigationPanel(MiningPanel):
           route:!document.getElementById('routeFace').hidden,
           race:!document.getElementById('raceFace').hidden,
           gate:document.getElementById('raceGate').textContent,
-          ring:!document.getElementById('raceRing').hidden,
+          ring:getComputedStyle(document.getElementById('raceRing')).display!=='none' && !document.getElementById('raceFace').hidden && document.getElementById('raceRing').getBoundingClientRect().width>0,
           raceDistance:document.getElementById('raceDistance').textContent,
           raceHeading:document.getElementById('raceHeading').textContent,
           raceHeight:document.getElementById('raceHeight').textContent,

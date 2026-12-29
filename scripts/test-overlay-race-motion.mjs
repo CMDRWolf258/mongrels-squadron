@@ -10,7 +10,7 @@ test("render motion is bounded and stale or changed targets do not retain an old
   const elements=new Map();let timerId=0;const timers=new Map();
   function el(id){
     if(!elements.has(id))elements.set(id,{hidden:true,textContent:"",dataset:{},style:{},className:"",
-      setAttribute(k,v){if(k==="class")this.className=v},getBoundingClientRect(){return {width:1}}});
+      setAttribute(k,v){if(k==="class")this.className=v;if(k==="hidden")this.hidden=true},removeAttribute(k){if(k==="hidden")this.hidden=false},getBoundingClientRect(){return {width:1}}});
     return elements.get(id);
   }
   const ctx=vm.createContext({document:{getElementById:el},renderSurface:()=>{el("surfaceFace").hidden=false},

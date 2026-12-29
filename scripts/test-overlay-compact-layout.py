@@ -256,7 +256,7 @@ def run(report_dir,report_only=False,source_root=ROOT):
                     heightError:"""+("-1293456" if stressed else "38")+r"""}});return true})()""")
                 result=js("("+CHECK+")()")
                 rows.append({"key":"surface-racing","width":width,"stress":stressed,**result})
-                assert js("document.getElementById('raceRing').hidden") is False
+                assert js("(()=>{const r=document.getElementById('raceRing');return getComputedStyle(r).display!=='none' && getComputedStyle(r).stroke!=='none' && r.getBoundingClientRect().width>0})()") is True
                 if width in (300,500):
                     paint=QEventLoop();QTimer.singleShot(200,paint.quit);paint.exec()
                     shot=view.grab()

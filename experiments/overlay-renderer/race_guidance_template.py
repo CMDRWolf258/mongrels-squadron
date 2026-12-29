@@ -12,7 +12,7 @@ CSS="""
 #raceRing.snap{transition:none}
 #raceRing[hidden]{display:none!important}
 #raceTurn{position:absolute;top:44%;left:0;right:0;text-align:center;color:var(--amber);font-weight:700;font-size:13px}
-.race-values{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:3px;margin-top:6px}
+.race-values{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,.9fr) minmax(0,1.2fr);gap:3px;margin-top:6px}
 .race-values>div{min-width:0;padding:4px 3px;border-top:1px solid var(--chrome-divider)}
 .race-values strong{font-size:15px;display:block;white-space:nowrap;font-variant-numeric:tabular-nums;color:var(--ink)}
 .race-values span{font-size:9px;color:var(--muted);letter-spacing:.06em;display:block}
@@ -21,7 +21,7 @@ CSS="""
 #raceCue[hidden]{display:none!important}
 #raceFace [hidden]{display:none!important}
 @media(max-width:360px){.race-values strong{font-size:12px}.race-values span{font-size:8px}}
-@media(max-width:275px){.race-dial{height:86px}.race-values strong{font-size:13px}.race-values span{font-size:8px}#raceGate{font-size:14px}}
+@media(max-width:275px){.race-dial{height:86px}.race-values strong{font-size:11px}.race-values span{font-size:8px}#raceGate{font-size:14px}}
 @media(prefers-reduced-motion:reduce){#raceRing{transition:none!important}}
 """
 MARKUP="""
@@ -45,7 +45,7 @@ function raceSetText(id,text){document.getElementById(id).textContent=text}
 function raceReset(){
   clearTimeout(raceClock);clearTimeout(raceCueTimer);raceIdentity=null;raceLastPhase=null;raceLive=false;
   document.getElementById("raceFace").hidden=true;document.getElementById("raceCue").hidden=true;
-  document.getElementById("raceRing").hidden=true;document.getElementById("raceTurn").hidden=true;
+  document.getElementById("raceRing").setAttribute("hidden","");document.getElementById("raceTurn").hidden=true;
 }
 function raceDistance(value){return Number.isFinite(value)?(value>=1e6?(value/1e6).toFixed(1)+" Mm":value>=1000?(value/1000).toFixed(1)+" km":Math.round(value)+" m"):"—"}
 function signedCue(value,minus,plus,unit){
@@ -57,7 +57,7 @@ function raceTime(value){
   const t=Math.round(value*10);return Math.floor(t/600)+":"+((t%600)/10).toFixed(1).padStart(4,"0");
 }
 function raceStale(){
-  raceLive=false;document.getElementById("raceRing").hidden=true;
+  raceLive=false;document.getElementById("raceRing").setAttribute("hidden","");
   const turn=document.getElementById("raceTurn");turn.hidden=false;turn.textContent="WAITING FOR POSITION";
   raceSetText("state","POSITION STALE");raceSetText("raceDistance","—");raceSetText("raceHeading","—");raceSetText("raceHeight","—");
   raceSetText("raceNotice","Fresh telemetry required · guidance paused.");
@@ -89,10 +89,10 @@ function renderRace(row){
   const BEHIND=Number.isFinite(row.relative)&&Math.abs(row.relative)>=90;
   const show=live&&!finished&&!BEHIND;
   if(!show){
-    ring.hidden=true;turn.hidden=finished;
+    ring.setAttribute("hidden","");turn.hidden=finished;
     turn.textContent=finished?"":row.state==="height"?"MATCH ALTITUDE REFERENCE":row.state==="heading"?"HEADING UNAVAILABLE":row.state==="approach"?"RETURN TO APPROACH SIDE":BEHIND?"TURN "+(row.relative<0?"LEFT":"RIGHT"):"WAITING FOR POSITION";
   }else{
-    turn.hidden=true;ring.hidden=false;
+    turn.hidden=true;ring.removeAttribute("hidden");
     // A flight-director symbol, not a camera projection. Clamp to the
     // dial, scale with apparent gate range, and never extrapolate position.
     const x=Math.max(-92,Math.min(92,row.relative*1.45));
