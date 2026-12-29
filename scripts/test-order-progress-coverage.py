@@ -27,7 +27,7 @@ for case in cases:
     assert sanitize_mission(frame,True)==frame,(label,frame,sanitize_mission(frame,True))
     app=MongrelHudApp.__new__(MongrelHudApp)
     app.scout_state=lambda:state
-    old=app.site_panel_texts()["mission"]
+    old=app.site_panel_texts(now=now)["mission"]
     if label in ("healthy","recovered","genuine zero"):
         assert manual["current"]==p["current"]==progress["current"]==row["current"]
         assert row["coverageState"]=="complete"

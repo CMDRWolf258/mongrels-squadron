@@ -1,7 +1,7 @@
 import { json } from '../../../lib/auth.js';
 import { readActiveRoute } from '../../../lib/scout-route.js';
 import { buildMissionControlData } from '../../../lib/bgs-operations.js';
-import { readDailyOrderTimingControl } from '../../../lib/daily-order-cycle.js';
+import { readDailyOrderTimingControl, orderWorkCycleId } from '../../../lib/daily-order-cycle.js';
 import { readScoutSnapshots } from '../../../lib/scout-jobs.js';
 import { summarizeScoutBgs } from '../../../lib/scout-bgs-display.js';
 import { listOrderPublications } from '../../../lib/order-history.js';
@@ -133,7 +133,7 @@ export async function buildHudFeed(request,env,auth){
         .map(profile=>[profile.id,effectiveDialogueProfile(dialogueLibrary,dialogueLibrary.profiles[profile.id])])
     ),
     carrierDialogueUpdatedAt:dialogueLibrary.updatedAt||null,
-    mission:summarizeMission(mission,currentOrders,orderProgress),
+    mission:summarizeMission(mission,currentOrders,orderProgress,new URL(request.url).searchParams.get("missionSystem")),
     trade:summarizeTrades(routes),
     scout:summarizeScoutBoard(scoutBoard),
     alerts,
@@ -202,12 +202,36 @@ async function hudCarrierProfiles(request,env,auth){
     }));
 }
 
-export function summarizeMission(mission,currentOrders,progressState={}){
+const MAX_MISSION_ORDERS=24,MAX_MISSION_SYSTEMS=128;
+const orderPriority={critical:0,urgent:0,high:1,priority:1,normal:2,standard:2,medium:2,low:3};
+function missionContext(value){
+  if(typeof value!=='string'||value.length>140||/[\x00-\x1f\x7f]/.test(value))return '';
+  return clean(value).replace(/\s+/g,' ');
+}
+function missionRank(order){const key=norm(order?.priority);return Object.hasOwn(orderPriority,key)?orderPriority[key]:4;}
+function missionSort(a,b,context){
+  const local=o=>Boolean(context&&norm(o?.system)===context);
+  // Critical squad-wide first; otherwise prefer this system. Stable ID and
+  // system/task tie breakers make order independent of publication order.
+  const rank=o=>missionRank(o)===0?0:local(o)?1:2;
+  return rank(a)-rank(b)||missionRank(a)-missionRank(b)||Number(local(b))-Number(local(a))
+    ||norm(a?.system).localeCompare(norm(b?.system),'en')||clean(a?.id).localeCompare(clean(b?.id),'en')
+    ||clean(a?.task).localeCompare(clean(b?.task),'en');
+}
+export function summarizeMission(mission,currentOrders,progressState={},contextSystem=''){
   const closed=new Set(['complete','completed','closed','cancelled','canceled','inactive']);
   const activeOrders=(Array.isArray(currentOrders?.orders)?currentOrders.orders:[])
     .filter(order=>!closed.has(norm(order?.status)));
-  const orders=activeOrders
-    .slice(0,24)
+  const contextName=missionContext(contextSystem),context=norm(contextName);
+  const ranked=[...activeOrders].sort((a,b)=>missionSort(a,b,context));
+  // Even if dozens of distant critical orders fill the cap, reserve up to
+  // five relevant rows. Nothing is removed from the authoritative order board.
+  const reserved=context?ranked.filter(o=>norm(o?.system)===context).slice(0,5):[];
+  const selected=new Set(reserved);
+  for(const row of ranked){if(selected.size>=MAX_MISSION_ORDERS)break;selected.add(row);}
+  const cycleId=clean(currentOrders?.cycleId)||clean(progressState?.cycleId)||null;
+  const orders=ranked.filter(o=>selected.has(o))
+    .slice(0,MAX_MISSION_ORDERS)
     .map(order=>{
       const reporting=order?.reporting&&typeof order.reporting==='object'
         ?{type:clean(order.reporting.type),target:numberOrNull(order.reporting.target),blitz:Boolean(order.reporting.blitz)}
@@ -221,6 +245,8 @@ export function summarizeMission(mission,currentOrders,progressState={}){
         detail:clean(order?.detail),
         status:clean(order?.status),
         revision:Math.max(1,Math.floor(Number(order?.revision)||1)),
+        workCycleId:orderWorkCycleId(order,cycleId)||null,
+        workCycleEndsAt:clean(order?.workCycle?.cycleEndsAt)||null,
         reporting,
         progress:orderProgress(order,progressState),
       };
@@ -238,12 +264,28 @@ export function summarizeMission(mission,currentOrders,progressState={}){
       objective:clean(system?.objective),
       dataCondition:clean(system?.dataCondition),
     }));
+  const bySystem=new Map();
+  for(const row of activeOrders){
+    const name=missionContext(row?.system),key=norm(name);
+    if(!key)continue; // squad-wide work still contributes to global counts.
+    const prior=bySystem.get(key);
+    if(prior)prior.count++;
+    else bySystem.set(key,{system:name,count:1});
+  }
+  const keys=[...new Set([context,...orders.map(o=>norm(o.system)),...Array.from(bySystem.keys()).sort()])].filter(k=>bySystem.has(k));
+  const systemCounts=keys.slice(0,MAX_MISSION_SYSTEMS).map(k=>bySystem.get(k));
   return{
     title:clean(currentOrders?.title)||'Mission Control',
     updatedAt:currentOrders?.updatedAt||mission?.meta?.generatedAt||null,
     orderCount:activeOrders.length,
     attentionCount:Number(mission?.meta?.attentionCount||attention.length||0),
-    systems:unique(activeOrders.map(order=>order?.system)),
+    cycleId,
+    systems:systemCounts.map(row=>row.system),
+    orderCoverage:{
+      version:1,scope:'active-orders',total:activeOrders.length,returned:orders.length,
+      omitted:activeOrders.length-orders.length,contextSystem:contextName||null,
+      systemCount:bySystem.size,directoryComplete:systemCounts.length===bySystem.size,systemCounts,
+    },
     orders,
     attention,
   };

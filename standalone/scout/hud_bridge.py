@@ -595,7 +595,7 @@ class HudBridge:
                 from hud_website_feed import WebsiteReadBatch,scope_scout_bgs
                 if website_scope is not None:
                     batch=WebsiteReadBatch(self.preferences_root,state["commander"])
-                self.feed_worker.tick(website_scope,batch=batch)
+                self.feed_worker.tick(website_scope,batch=batch,context_system=(state.get("system") or {}).get("name") if state is not None else None)
                 if state is not None:
                     state["siteFeed"],state["siteFeedStatus"]=self.feed_worker.view()
                     if state["siteFeed"] is not None:

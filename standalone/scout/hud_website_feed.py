@@ -15,7 +15,7 @@ from mission_observation import normalize_requirement
 
 from website_credentials import CredentialStore
 from website_identity import _get,identity_record,PATH,MAX_RESPONSE
-from website_feed import FEED,FEED_LIMIT,project as validate_feed,progress_fields
+from website_feed import FEED,FEED_LIMIT,project as validate_feed,progress_fields,mission_coverage,mission_systems,feed_path,system_name
 from inventory import stamp
 
 REFRESH_SECONDS=60
@@ -57,12 +57,12 @@ def coords(value):
     return None
 
 def order(row,now=None):
-    out=fields(row,"id system faction priority task detail status","revision")
+    out=fields(row,"id system faction priority task detail status workCycleId workCycleEndsAt","revision")
     if isinstance(row.get("reporting"),dict):
         out["reporting"]=fields(row["reporting"],"type","target","blitz")
     if isinstance(row.get("progress"),dict):
         raw=row["progress"]
-        qualified=progress_fields(raw,now)
+        qualified=progress_fields(raw,now,row.get("workCycleEndsAt"))
         out["progress"]={**fields(raw,"unit cacheStatus","target manual verified"),
                          **{k:v for k,v in qualified.items() if v is not None}}
     return out
@@ -189,9 +189,12 @@ def project_hud_feed(data,owner,commander,now=None):
         mission,trade,scout=(data[k] for k in ("mission","trade","scout"))
         carriers=rows(data["carriers"],300,lambda row:fields(row,
             "id marketId callsign name commanderName ownershipType custodianName role relationship personality","","official"))
+        coverage=mission_coverage(mission)
         result={"generatedAt":checked["generatedAt"],
                 "viewer":fields(data["viewer"],"commander spokenName access"),
-                "mission":{**fields(mission,"title updatedAt","orderCount attentionCount"),
+                "mission":{**fields(mission,"title updatedAt cycleId","attentionCount"),
+                    "orderCount":coverage["total"],"orderCoverage":coverage,
+                    "systems":mission_systems(mission,coverage),
                     "orders":rows(mission["orders"],24,lambda row:order(row,now or datetime.now(timezone.utc))),
                     "attention":rows(mission.get("attention",[]),8,attention)},
                 "trade":{**fields(trade,"","activeCount"),"routes":rows(trade["routes"],8,route)},
@@ -260,12 +263,12 @@ class WebsiteReadBatch:
         return "ok",token,record
 
 
-def fetch_hud_feed(root,commander,*,store_factory=CredentialStore,connection_factory=http.client.HTTPSConnection,batch=None):
+def fetch_hud_feed(root,commander,*,context_system=None,store_factory=CredentialStore,connection_factory=http.client.HTTPSConnection,batch=None):
     batch=batch or WebsiteReadBatch(root,commander,store_factory=store_factory,connection_factory=connection_factory)
     status,token,record=batch.identity(root,commander)
     if status!="ok":
         return status,None
-    status,data=_get(token,FEED,FEED_LIMIT,connection_factory=batch.connection_factory)
+    status,data=_get(token,feed_path(context_system),FEED_LIMIT,connection_factory=batch.connection_factory)
     if data is None:
         return status["status"],None
     return project_hud_feed(data,record[0],commander)
@@ -313,7 +316,7 @@ class HudFeedWorker:
         self.error="not_started"
         self.closed=False
 
-    def tick(self,scope,*,batch=None):
+    def tick(self,scope,*,batch=None,context_system=None):
         now=self.clock()
         if self.closed:
             return
@@ -341,7 +344,9 @@ class HudFeedWorker:
             self.pending_scope=None
         if scope is not None and self.future is None and now>=self.next_at:
             self.pending_scope=scope
-            self.future=self.executor.submit(self.fetcher,self.root,scope[1],**({"batch":batch} if batch is not None else {}))
+            kwargs={"batch":batch} if batch is not None else {}
+            if system_name(context_system):kwargs["context_system"]=system_name(context_system)
+            self.future=self.executor.submit(self.fetcher,self.root,scope[1],**kwargs)
 
     def view(self,now=None):
         now=now or datetime.now(timezone.utc)

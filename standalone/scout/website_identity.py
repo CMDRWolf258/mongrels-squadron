@@ -66,16 +66,25 @@ def probe_website_tls(*,connection_factory=http.client.HTTPSConnection):
 
 def _get(token,path,limit,*,connection_factory=http.client.HTTPSConnection):
     mission_read=False
-    if isinstance(path,str) and len(path)<=1024:
+    context_read=False
+    if isinstance(path,str) and len(path)<=2048:
         parsed=urlsplit(path)
-        if parsed.path=="/api/operations/scout-mission-sync" and not parsed.scheme and not parsed.netloc and not parsed.fragment:
+        if parsed.path=="/api/hud/feed" and not parsed.scheme and not parsed.netloc and not parsed.fragment:
+            try:
+                query=parse_qs(parsed.query,strict_parsing=True,max_num_fields=1)
+                names=query.get("missionSystem",[])
+                context_read=(set(query)=={"missionSystem"} and len(names)==1 and
+                              0<len(names[0])<=140 and not any(ord(c)<32 or ord(c)==127 for c in names[0]))
+            except ValueError:
+                pass
+        if parsed.path=="/api/operations/scout-mission-sync" and len(path)<=1024 and not parsed.scheme and not parsed.netloc and not parsed.fragment:
             try:
                 query=parse_qs(parsed.query,strict_parsing=True,max_num_fields=1)
                 names=query.get("commander",[])
                 mission_read=set(query)=={"commander"} and len(names)==1 and 0<len(names[0])<=128
             except ValueError:
                 pass
-    if path not in (PATH,"/api/hud/feed") and not mission_read:
+    if path not in (PATH,"/api/hud/feed") and not mission_read and not context_read:
         return result("invalid_request"),None
     if not valid_token(token):
         return result("invalid_token_format"),None

@@ -24,6 +24,7 @@ ACTIONS={
     "raven_stop":None,
     "verify_saved_website":None,
     "refresh_squadron":None,
+    "open_mission_control":None,
     "surveyor_enable":None,
     "surveyor_pause":None,
     "raven_dialog":None,
@@ -96,6 +97,11 @@ def dispatch(app,action):
         return app.show_updates()
     if action=="update_install":
         return app.install_update()
+    if action=="open_mission_control":
+        # Fixed, authenticated website destination; no arbitrary renderer URL.
+        from website_identity import HOST
+        import webbrowser
+        return webbrowser.open_new_tab("https://"+HOST+"/operations/#daily-orders")
     if action=="refresh_squadron":
         return app.refresh_deck_squadron()
     if action=="verify_saved_website":

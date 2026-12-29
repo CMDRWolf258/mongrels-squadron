@@ -57,7 +57,7 @@
 
 .squadron-tabs{display:flex;flex-wrap:wrap;gap:7px;margin:12px 0}.squadron-tabs button[aria-pressed=true]{border-color:var(--accent);color:var(--accent);background:var(--panel)}
 .squadron-records{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:10px;margin-top:14px}
-.squadron-records .card{display:grid;gap:8px;min-width:0}.squadron-records .card>strong{overflow-wrap:anywhere;padding-bottom:5px;border-bottom:1px solid var(--line)}.squadron-field{display:grid;grid-template-columns:minmax(0,42%) minmax(0,1fr);align-items:baseline;gap:12px;border-bottom:1px solid var(--line);padding-bottom:6px;font-variant-numeric:tabular-nums}.squadron-field span{overflow-wrap:anywhere;min-width:0}.squadron-field span:last-child{text-align:right}.squadron-field:last-child{border-bottom:0;padding-bottom:0}.squadron-field .feed-loss{color:var(--bad,#f19a9a)}.feed-header{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.order-brief .feed-header{border-bottom:1px solid var(--line);padding-bottom:6px}.order-brief .order-task{font-size:15px;line-height:1.35}.order-priority{font-size:11px;font-weight:700;color:var(--muted)}.order-priority.critical{color:var(--bad,#f19a9a)}.order-priority.high{color:var(--warn,#e6b878)}.order-progress{font-size:15px;font-weight:700;font-variant-numeric:tabular-nums}.order-brief progress{width:100%;height:8px}.squadron-records .card{display:grid;gap:8px;min-width:0}.squadron-records .card>strong{overflow-wrap:anywhere;padding-bottom:5px;border-bottom:1px solid var(--line)}.squadron-field{display:grid;grid-template-columns:minmax(0,42%) minmax(0,1fr);align-items:baseline;gap:12px;border-bottom:1px solid var(--line);padding-bottom:6px;font-variant-numeric:tabular-nums}.squadron-field span{overflow-wrap:anywhere;min-width:0}.squadron-field span:last-child{text-align:right}.squadron-field:last-child{border-bottom:0;padding-bottom:0}.squadron-field .feed-loss{color:var(--bad,#f19a9a)}.feed-header{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
 
 .operations-actions{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:12px 0}
 .recovery-list{display:grid;gap:9px;margin:12px 0}.recovery-list .card{padding:12px}.recovery-list strong{display:block;margin-bottom:5px}.recovery-list .muted{line-height:1.6}.evidence{font-size:11px;color:var(--muted);margin-top:6px}
@@ -914,9 +914,9 @@ function mongrelDisplayTime(value){
   return /^\d{4}-/.test(iso)?iso.slice(0,19).replace("T"," ")+" UTC":value;
 }
 /* MONGREL_PRESENTATION_END */
-const $=id=>document.getElementById(id), pages=["Dashboard","Connections","HUD","Reporting","Exploration","Expedition Journal","Engineering","Mining","Navigation","Activity","Settings"], icons=["◈","⊞","▣","▤","◎","▧","⚒","◇","➤","≡","⚙"];
+const $=id=>document.getElementById(id), pages=["Dashboard","Squadron","Connections","HUD","Reporting","Exploration","Expedition Journal","Engineering","Mining","Navigation","Activity","Settings"], icons=["◈","⌖","⊞","▣","▤","◎","▧","⚒","◇","➤","≡","⚙"];
 let current="Dashboard", model=null, received=0, actionBusy=false, pendingPreference=null;
-const actions={HUD:[["Launch HUD","hud_application"]],Connections:[["Launch HUD","hud_application"],["Connect HUD","hud_control"],["Website credentials","website_dialog"],["Raven credentials","raven_dialog"],["Choose journal folder","journal_dialog"]],Reporting:[["Website reporting & credentials","website_dialog"],["Raven reporting & credentials","raven_dialog"],["Review outstanding reports","report_review"]],Exploration:[["Open native exploration controls","exploration"]],Mining:[],Navigation:[],Activity:[["Open full history","activity"],["Historical statistics","statistics"]],Settings:[["Native recovery","legacy_window"],["Return to Command Deck only","return_to_deck"],["Diagnostics","diagnostics"],["Exit Scout","exit_scout"]]};
+const actions={Squadron:[["Open Mission Control","open_mission_control"]],HUD:[["Launch HUD","hud_application"]],Connections:[["Launch HUD","hud_application"],["Connect HUD","hud_control"],["Website credentials","website_dialog"],["Raven credentials","raven_dialog"],["Choose journal folder","journal_dialog"]],Reporting:[["Website reporting & credentials","website_dialog"],["Raven reporting & credentials","raven_dialog"],["Review outstanding reports","report_review"]],Exploration:[["Open native exploration controls","exploration"]],Mining:[],Navigation:[],Activity:[["Open full history","activity"],["Historical statistics","statistics"]],Settings:[["Native recovery","legacy_window"],["Return to Command Deck only","return_to_deck"],["Diagnostics","diagnostics"],["Exit Scout","exit_scout"]]};
 function drawActions(){
  const host=$("page-actions");host.replaceChildren();text($("action-status"),actionBusy?"Working · waiting for Scout…":"");
  for(const [label,action] of actions[current]||[]){
@@ -929,7 +929,7 @@ function drawActions(){
    b.setAttribute("aria-busy","true");
    let feedback="";
    try{const ok=await window.pywebview.api.request(action);
-    feedback=ok?(["website_dialog","raven_dialog","report_review","statistics","diagnostics","hud_control","exit_scout"].includes(action)?"Scout dialog requested.":action==="journal_dialog"?"Journal folder picker requested.":action==="return_to_deck"?"Command Deck focus requested.":action==="hud_application"?"HUD launch requested.":"Native recovery control requested."):"Request not accepted. Try again.";
+    feedback=ok?(["website_dialog","raven_dialog","report_review","statistics","diagnostics","hud_control","exit_scout"].includes(action)?"Scout dialog requested.":action==="journal_dialog"?"Journal folder picker requested.":action==="return_to_deck"?"Command Deck focus requested.":action==="hud_application"?"HUD launch requested.":action==="open_mission_control"?"Mission Control opened in your browser.":"Native recovery control requested."):"Request not accepted. Try again.";
    }catch{feedback="Local controls unavailable."}
    finally{
     actionBusy=false;b.removeAttribute("aria-busy");
@@ -1460,7 +1460,7 @@ function squadronFeedValue(section,key,value){
  if(value===null||value===undefined||value==="")return "—";
  if(typeof value==="boolean")return value?"Yes":"No";
  if(typeof value==="number")return Number.isFinite(value)?value.toLocaleString("en-US",{maximumFractionDigits:2}):"—";
- if(["updatedAt","latestScoutAt","createdAt"].includes(key))return mongrelDisplayTime(value);
+ if(["updatedAt","latestScoutAt","createdAt","observedAt","workCycleEndsAt"].includes(key))return mongrelDisplayTime(value);
  const fields={status:"status",priority:"priority",severity:"severity",role:"role",relationship:"relationship"};
  const kind=key==="type"&&section==="Alerts"?"alertType":key==="commodity"&&section==="Trade"?"commodity":Object.hasOwn(fields,key)?fields[key]:null;
  return kind?mongrelDisplayLabel(kind,value):value;
@@ -1469,12 +1469,12 @@ function squadronFeedMeta(section){
  const labels={"Mission Control":"Active orders","Trade":"Active routes","Scout jobs":"Available jobs","Fleet carriers":"Returned carriers","Alerts":"Unacknowledged alerts"};
  const count=v=>Number.isSafeInteger(v)&&v>=0?v.toLocaleString("en-US"):"—";
  const rows=Array.isArray(section?.rows)?section.rows.length:null;
- return (Object.hasOwn(labels,section?.name)?labels[section.name]:"Reported count")+": "+count(section?.count)+" · "+count(rows)+" displayed"+(Number.isSafeInteger(section?.omitted)&&section.omitted>0?" · "+count(section.omitted)+" additional rows omitted":"");
+ return (Object.hasOwn(labels,section?.name)?labels[section.name]:"Reported count")+": "+count(section?.count)+" · "+count(rows)+" displayed"+(Number.isSafeInteger(section?.omitted)&&section.omitted>0?" · "+count(section.omitted)+" additional rows omitted":section?.name==="Mission Control"&&section.omitted===null?" · Additional orders unknown":"")+(section?.contextSystem?" · Refresh prioritized "+section.contextSystem:"");
 }
-const squadronFeedFields={profitPerTon:"Profit (Cr/t, est.)",loopProfit:"Loop Profit (Cr, est.)",rewardMillions:"Reward (M Cr)",claimMine:"Assigned to Me",current:"Progress",target:"Target",updatedAt:"Updated",latestScoutAt:"Last Scouted",createdAt:"Created",callsign:"Callsign"};
+const squadronFeedFields={profitPerTon:"Profit (Cr/t, est.)",loopProfit:"Loop Profit (Cr, est.)",rewardMillions:"Reward (M Cr)",claimMine:"Assigned to Me",current:"Progress",target:"Target",remaining:"Remaining (qualified)",recordedSubtotal:"Recorded subtotal (not total)",observedAt:"Progress read at",workCycleEndsAt:"Work cycle ends",updatedAt:"Updated",latestScoutAt:"Last Scouted",createdAt:"Created",callsign:"Callsign"};
 function squadronFeedFieldName(key){return Object.hasOwn(squadronFeedFields,key)?squadronFeedFields[key]:key.replace(/([A-Z])/g," $1").replace(/^./,x=>x.toUpperCase());}
 function drawFeed(){
- const visible=current==="Connections";
+ const visible=current==="Connections"||current==="Squadron";
  $("squadron-feed").classList.toggle("hidden",!visible);
  if(!visible)return;
  const state=model?.connections||{},feed=state.feed;
@@ -1485,8 +1485,25 @@ function drawFeed(){
  text($("feed-meta"),section?"Snapshot: "+mongrelDisplayTime(feed.generatedAt)+" · "+squadronFeedMeta(section):"No verified snapshot available.");
  const records=$("feed-records"),sig=JSON.stringify([selectedFeed,section]);
  if(records.dataset.signature===sig)return;records.dataset.signature=sig;records.replaceChildren();
- if(!section?.rows?.length){records.append(node("p","muted","No records to display."));return}
+ if(!section?.rows?.length){records.append(node("p","muted",selectedFeed==="Mission Control"&&section?.count!==0?"No orders in this snapshot. Open Mission Control for the full board.":"No records to display."));return}
  for(const row of section.rows){
+  if(selectedFeed==="Mission Control"){
+   const card=node("article","card order-brief"),header=node("div","feed-header"),priority=String(row.priority||"").toLowerCase();
+   header.append(node("strong","",row.system||"Squad-wide"),node("span","order-priority "+(["critical","urgent"].includes(priority)?"critical":["high","priority"].includes(priority)?"high":""),squadronFeedValue(selectedFeed,"priority",row.priority)));
+   card.append(header,node("strong","order-task",row.task||row.title||"Operational task"));
+   if(row.faction)card.append(node("span","muted",row.faction));
+   if(typeof row.target==="number"){
+    const verified=typeof row.current==="number",progress=verified?squadronFeedValue(selectedFeed,"current",row.current)+" / "+squadronFeedValue(selectedFeed,"target",row.target):"Target "+squadronFeedValue(selectedFeed,"target",row.target);
+    card.append(node("div","order-progress",progress+" "+(row.unit||"")));
+    if(verified&&row.target>0){const bar=node("progress","transfer-progress");bar.max=row.target;bar.value=Math.min(row.current,row.target);bar.setAttribute("aria-label","Qualified order progress");card.append(bar)}
+    if(verified&&typeof row.remaining==="number")card.append(node("span","muted",squadronFeedValue(selectedFeed,"remaining",row.remaining)+" "+(row.unit||"")+" remaining"));
+    if(!verified&&typeof row.recordedSubtotal==="number")card.append(node("span","muted","Recorded subtotal (not total): "+squadronFeedValue(selectedFeed,"recordedSubtotal",row.recordedSubtotal)+" "+(row.unit||"")));
+    if(row.coverage)card.append(node("span","muted",row.coverage));
+   }
+   const cycle=[Number.isSafeInteger(row.revision)?"Revision "+row.revision:"",row.workCycleEndsAt?"Cycle ends "+mongrelDisplayTime(row.workCycleEndsAt):"",row.observedAt?"Progress read "+mongrelDisplayTime(row.observedAt):""].filter(Boolean);
+   if(cycle.length)card.append(node("span","muted",cycle.join(" · ")));
+   records.append(card);continue;
+  }
   const headingKey=["title","name","system","commodity"].find(key=>row[key]);
   const card=node("article","card"),heading=headingKey?squadronFeedValue(selectedFeed,headingKey,row[headingKey]):selectedFeed;
   card.append(node("strong","",heading));
@@ -2932,7 +2949,7 @@ function draw(){
  if(current==="Dashboard"||!model)drawDashboard(m);
  const rows=current==="Exploration"?["Ledger","Known bodies","Personally mapped","Lifetime confirmed sales"].map((k,i)=>[k,m.exploration?.[i]]):[];
  cards($("page-cards"),rows);
- text($("page-note"),current==="Connections"?"Live service status. Website and Raven credentials are separate from service availability.":current==="HUD"?"Manage the desktop overlay application. The HUD Controller and its gameplay panels remain separate.":current==="Settings"?"Customize the interface, Windows behavior and Scout updates.":current==="Expedition Journal"?"Review your local expedition history and significant observations.":current==="Engineering"?"Plan ship modules, suits and weapons against your personal materials inventory.":current==="Mining"?"Live refinery output and recorded personal mining sessions.":current==="Navigation"?"Mongrel route status and the separately observed in-game plot.":"Live observation view. Protected operations require explicit confirmation.");
+ text($("page-note"),current==="Squadron"?"Read-only squadron orders and intelligence. Verify website identity in Connections, then refresh here.":current==="Connections"?"Live service status. Website and Raven credentials are separate from service availability.":current==="HUD"?"Manage the desktop overlay application. The HUD Controller and its gameplay panels remain separate.":current==="Settings"?"Customize the interface, Windows behavior and Scout updates.":current==="Expedition Journal"?"Review your local expedition history and significant observations.":current==="Engineering"?"Plan ship modules, suits and weapons against your personal materials inventory.":current==="Mining"?"Live refinery output and recorded personal mining sessions.":current==="Navigation"?"Mongrel route status and the separately observed in-game plot.":"Live observation view. Protected operations require explicit confirmation.");
  syncPreferences();drawTimeline();drawSetup();drawFeed();drawOperations();drawReportQueue();drawUpdates();drawHudManagement();drawJournal();drawMining();drawFlightBriefing();drawEngineering();
 }
 $("rail-toggle").addEventListener("click",()=>{const compact=document.body.dataset.rail!=="compact";document.body.dataset.rail=compact?"compact":"expanded";$("rail-toggle").setAttribute("aria-expanded",String(!compact));$("rail-toggle").setAttribute("aria-label",compact?"Expand navigation":"Collapse navigation");text($("rail-symbol"),compact?"»":"«")});

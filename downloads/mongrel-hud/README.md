@@ -1,3 +1,7 @@
+## Mongrel HUD 0.18.82 — Squadron order coverage and operational context
+
+Mission Control displays prioritized orders, the full known active count and explicit omissions within the existing overlay limit. The selected system's count is shown only when qualified. Expired or incomplete progress is unverified instead of being presented as current. The controller links to the full website Mission Control board. New system-context coverage requires compatible website and Scout versions; older feeds remain readable with unknown coverage labeled. No assignments, rewards or reporting authority change.
+
 ## Mongrel HUD 0.18.81 — Mining database health diagnostics
 
 The read-only shared mining database check now returns structured Scout errors instead of dropping the HTTP connection, distinguishes schema readiness from write permission and backup verification, and gives actionable credential, TLS and connection feedback. No shared write permission, reporting or synchronization behavior changes.
