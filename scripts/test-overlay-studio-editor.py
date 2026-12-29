@@ -132,6 +132,28 @@ with tempfile.TemporaryDirectory() as directory:
     studio.visibility.setCurrentIndex(studio.visibility.findData("intelligent"))
     assert studio.panel()["visible"]
     verify_preview({"appearance":"standard","motion":"system","sections":["Own ship preview"],"synthetic":True})
+    assert studio.motion.findData("on")>=0
+    studio.motion.setCurrentIndex(studio.motion.findData("on"))
+    verify_preview({"appearance":"standard","motion":"on","sections":["Own ship preview"],"synthetic":True})
+    assert studio.animation_test.isEnabled()
+    studio.animation_test.click()
+    until(lambda:studio.animation_result.text()=="Animation played in the preview.")
+    studio.motion.setCurrentIndex(studio.motion.findData("off"))
+    verify_preview({"appearance":"standard","motion":"off","sections":["Own ship preview"],"synthetic":True})
+    studio.animation_test.click()
+    until(lambda:"Motion is disabled" in studio.animation_result.text())
+    studio.motion.setCurrentIndex(studio.motion.findData("system"))
+    studio.instrument.setCurrentIndex(studio.instrument.findData("explorationSummary"))
+    studio.motion.setCurrentIndex(studio.motion.findData("on"))
+    verify_preview({"appearance":"standard","motion":"on","sections":["Exploration summary preview"],"synthetic":True})
+    studio.animation_test.click()
+    until(lambda:studio.animation_result.text()=="Animation played in the preview.")
+    # An explicit repeated preview is deliberately allowed, not a new live cue.
+    studio.animation_test.click()
+    until(lambda:studio.animation_result.text()=="Animation played in the preview.")
+    studio.motion.setCurrentIndex(studio.motion.findData("system"))
+    studio.instrument.setCurrentIndex(studio.instrument.findData("own"))
+    studio.preview_timer.stop()
     assert studio.commit() and path.exists()
     saved=load(path)
     assert saved["profiles"]["combat"]["own"]["visible"]

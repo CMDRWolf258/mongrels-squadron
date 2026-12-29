@@ -108,7 +108,7 @@ body{font-family:var(--chrome-font);font-variant-numeric:tabular-nums}
 .primary{display:flex;flex-wrap:nowrap;gap:10px;align-items:center}
 .fuel-gauge{flex:0 0 82px;text-align:center;position:relative}.fuel-gauge svg{width:76px;height:76px;display:block;margin:auto}.fuel-gauge .fuel-percent{position:absolute;top:29px;left:0;right:0;font-weight:700;font-size:16px;font-variant-numeric:tabular-nums}.fuel-gauge .label{font-size:9px}
 #fuelArc{stroke:var(--cyan);stroke-linecap:round;transition:stroke-dashoffset var(--chrome-duration,.15s)}
-#fuelFullSweep{stroke:var(--green);stroke-linecap:round;opacity:0;pointer-events:none}
+#fuelFullSweep{stroke:#a3ffd7;stroke-linecap:round;opacity:0;pointer-events:none;filter:drop-shadow(0 0 3px #88e2c0)}
 .pips{display:grid;grid-template-columns:1fr;gap:4px;flex:1;max-width:116px;border:0;padding:0;min-width:70px}
 .pip-head{display:grid;grid-template-columns:26px minmax(20px,1fr) 23px;gap:4px;align-items:center}.pip-head strong{text-align:right;font-size:11px}
 .pip-bar{display:grid;grid-template-columns:repeat(4,1fr);gap:2px;height:5px}.pip-bar i{background:#48657a66;border-radius:1px;overflow:hidden}.pip-bar i b{display:block;height:100%;background:var(--cyan);width:0}
@@ -188,7 +188,7 @@ body{font-family:var(--chrome-font);font-variant-numeric:tabular-nums}
 <header><svg class="mark" viewBox="0 0 32 32" aria-hidden="true"><use href="#mongrel-ship-status"/></svg><div><div class="kicker" id="ownKicker">FLIGHT</div><h1 id="ownTitle">SHIP STATUS</h1></div><span class="status" id="ownState">OFFLINE</span></header>
 <div class="name" id="shipName">—</div>
 <div id="shipFlight">
-<div class="primary"><div class="fuel-gauge"><svg viewBox="0 0 80 80" aria-hidden="true"><circle cx="40" cy="40" r="32" stroke="#48657a66" stroke-width="6" fill="none"/><circle id="fuelArc" cx="40" cy="40" r="32" stroke-width="6" fill="none" pathLength="100" stroke-dasharray="100" stroke-dashoffset="100" transform="rotate(-90 40 40)"/><circle id="fuelFullSweep" cx="40" cy="40" r="32" stroke-width="4" fill="none" pathLength="100" stroke-dasharray="12 88" stroke-dashoffset="0" transform="rotate(-90 40 40)"/></svg><span class="fuel-percent" id="fuelPercent">—</span><span class="label">MAIN FUEL</span><div class="sub" id="fuelTank">—</div></div><div class="shield-box"><div class="label">SHIELDS</div><div class="shield" id="shieldValue">—</div></div><div class="pips" id="pips"></div></div>
+<div class="primary"><div class="fuel-gauge"><svg viewBox="0 0 80 80" aria-hidden="true"><circle cx="40" cy="40" r="32" stroke="#48657a66" stroke-width="6" fill="none"/><circle id="fuelArc" cx="40" cy="40" r="32" stroke-width="6" fill="none" pathLength="100" stroke-dasharray="100" stroke-dashoffset="100" transform="rotate(-90 40 40)"/><circle id="fuelFullSweep" cx="40" cy="40" r="32" stroke-width="6" fill="none" pathLength="100" stroke-dasharray="24 76" stroke-dashoffset="0" transform="rotate(-90 40 40)"/></svg><span class="fuel-percent" id="fuelPercent">—</span><span class="label">MAIN FUEL</span><div class="sub" id="fuelTank">—</div></div><div class="shield-box"><div class="label">SHIELDS</div><div class="shield" id="shieldValue">—</div></div><div class="pips" id="pips"></div></div>
 <div class="metrics"><div class="metric"><span class="label">CURRENT JUMP</span><strong id="jump">—</strong></div><div class="metric"><span class="label">UNLADEN JUMP</span><strong id="unladen">—</strong></div><div class="metric"><span class="label">TOTAL FUEL</span><strong id="fuel">—</strong></div><div class="metric"><span class="label">RESERVE FUEL</span><strong id="fuelReserve">—</strong></div><div class="metric"><span class="label">CARGO</span><strong id="cargo">—</strong></div><div class="metric"><span class="label">MASS</span><strong id="mass">—</strong></div></div>
 <div class="notice" id="ownNotice">Live ship data unavailable.</div>
 <div id="ownWarningBar" hidden><span class="ship-warning" id="massLockWarning" hidden>MASS LOCK</span><span class="ship-warning" id="silentWarning" hidden>SILENT RUNNING</span><span class="ship-warning" id="lowFuelWarning" hidden>LOW FUEL</span><span class="ship-warning" id="overheatWarning" hidden>OVERHEAT</span></div></div>
@@ -519,10 +519,13 @@ function ownMotion(own,ship,s,mode,percent,shield,pips,full){
   const previous=lastOwn;
   const same=!!scope&&previous?.scope===scope;
   const identifiable=!!(ship.name&&ship.type);
-  // Re-arm only at <=95% verified main fuel. Consume the milestone on exact
+  // Rearm after a meaningful burn: 0.5% of tank or 0.25 t, whichever
+  // is smaller. A large exploration tank must not require a whole jump.
+  // Consume the milestone on exact
   // full even with motion off, or if a conflicting warning suppresses it.
+  const rearmPercent=100-Math.min(.5,25/ship.fuelCapacity);
   const fuelArmed=identifiable&&percent!==null&&!full&&
-    (percent<=95||(same&&previous.percent!==null&&previous.fuelArmed===true));
+    (percent<=rearmPercent+1e-9||(same&&previous.percent!==null&&previous.fuelArmed===true));
   lastOwn=scope?{scope,percent,shield,pips:pips?.slice()??null,low:s.lowFuel===true,full,fuelArmed}:null;
   const allowed=alertMotionAllowed()&&!!lastOwn&&same;
   const arc=$("fuelArc"),sweep=$("fuelFullSweep"),bars=[...$("pips").querySelectorAll(".pip-bar b")];
@@ -543,7 +546,7 @@ function ownMotion(own,ship,s,mode,percent,shield,pips,full){
   // localized milestone; not a claim about a refuel event or reserve capacity.
   if(full&&!previous.full&&previous.fuelArmed===true&&identifiable&&!low)
     ownCue(sweep,[{strokeDashoffset:"0",opacity:0},{strokeDashoffset:"-12",opacity:1,offset:.12},
-      {strokeDashoffset:"-88",opacity:1,offset:.88},{strokeDashoffset:"-100",opacity:0}],1400);
+      {strokeDashoffset:"-88",opacity:1,offset:.88},{strokeDashoffset:"-100",opacity:0}],2200);
   if(previous.shield!==shield&&previous.shield!=="unknown"&&shield!=="unknown")
     ownCue($("shieldValue"),[{backgroundColor:shield==="up"?"rgba(136,226,192,.30)":"rgba(255,156,156,.30)"},{backgroundColor:"transparent"}],800);
   if(low&&!previous.low)

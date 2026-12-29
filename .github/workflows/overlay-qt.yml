@@ -24,6 +24,7 @@ on:
       - 'scripts/test-overlay-alerts-frame.py'
       - 'scripts/test-overlay-alerts-preview.py'
       - 'scripts/test-overlay-studio-editor.py'
+      - 'scripts/test-overlay-instrument-layout.py'
       - 'scripts/test-overlay-studio-runtime.py'
       - 'scripts/test-overlay-unified-preview.py'
       - 'scripts/overlay_sustained_probe.py'
@@ -63,6 +64,8 @@ jobs:
         run: python scripts/test-overlay-carrier-frame.py
       - name: Verify ship and combat display projection
         run: python scripts/test-overlay-combat-frame.py
+      - name: Verify fuel hysteresis and rollback-safe motion preferences
+        run: python scripts/test-overlay-instrument-layout.py
       - name: Verify DSS display projection and shared frame
         run: python scripts/test-overlay-survey-frame.py
       - name: Verify mining display projection

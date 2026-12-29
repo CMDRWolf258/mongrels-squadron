@@ -17,6 +17,7 @@ import studio_activity as activity
 MAX_BYTES=128*1024
 HISTORY_LIMIT=12
 PROFILE_GENERATION_PREFIX="a6f00d01"
+MILESTONE_GENERATION_PREFIX=PROFILE_GENERATION_PREFIX+"b17a9e42"
 HISTORY_PATTERN=re.compile(r"auto-\d{8}T\d{12}Z-[a-f0-9]{8}\.json")
 NAME_PATTERN=re.compile(r"[A-Za-z0-9][A-Za-z0-9 _-]{0,47}")
 RESERVED={"CON","PRN","AUX","NUL",*(f"COM{i}" for i in range(1,10)),*(f"LPT{i}" for i in range(1,10))}
@@ -56,8 +57,31 @@ def profile_companion_paths(path):
     return (layout.new_profiles_path(path),opacity.additional_path(path),activity.additional_path(path))
 
 
+def milestone_transaction_path(path):
+    path=Path(path)
+    return path.with_name(path.stem+"-milestone-motion-transaction.json")
+
+
 def companion_paths(path):
-    return (*legacy_companion_paths(path),*profile_companion_paths(path))
+    return (*legacy_companion_paths(path),*profile_companion_paths(path),layout.milestone_motion_path(path))
+
+
+def _milestone_records(path):
+    try:
+        with milestone_transaction_path(path).open("rb") as f:raw=f.read(4097)
+    except FileNotFoundError:return {}
+    if len(raw)>4096:raise ValueError("milestone motion recovery record too large")
+    value=json.loads(raw)
+    layout.strict(value,("schema","records"))
+    if type(value["schema"]) is not int or value["schema"]!=1:raise ValueError("invalid milestone motion recovery schema")
+    records=value["records"]
+    if not isinstance(records,dict) or len(records)>2:raise ValueError("invalid milestone motion recovery records")
+    for key,record in records.items():
+        if not re.fullmatch(r"[a-f0-9]{32}",key):raise ValueError("invalid milestone motion recovery id")
+        layout.strict(record,("flags","present"))
+        if type(record["present"]) is not bool:raise ValueError("invalid milestone motion recovery presence")
+        layout.apply_milestone_flags(layout.defaults()["profiles"],record["flags"])
+    return records
 
 
 def _profile_records(path):
@@ -128,6 +152,11 @@ def _with_additional(path,record):
         rows=record["bundle"]["layout"]["profiles"] if field=="layout" else record["bundle"][field]
         rows.update(extra.get(field,{}))
     record["present"].extend(extra.get("present",[]))
+    if record["id"].startswith(MILESTONE_GENERATION_PREFIX):
+        motion=_milestone_records(path).get(record["id"])
+        if motion is None:raise ValueError("Milestone motion recovery record missing; open Studio to recover")
+        layout.apply_milestone_flags(record["bundle"]["layout"]["profiles"],motion["flags"])
+        if motion["present"]:record["present"].append(layout.milestone_motion_path(path).name)
     record["bundle"]=validate(record["bundle"])
     return record
 
@@ -212,13 +241,25 @@ def _write_transaction(path,value,*,pending):
     if Path(path).name not in present:present.insert(0,Path(path).name)
     # The reserved hexadecimal prefix marks a six-profile generation while
     # retaining the exact legacy 32-hex identifier format.
-    generation=PROFILE_GENERATION_PREFIX+uuid4().hex[len(PROFILE_GENERATION_PREFIX):]
+    generation=MILESTONE_GENERATION_PREFIX+uuid4().hex[len(MILESTONE_GENERATION_PREFIX):]
     try:old_record=_decode_transaction(Path(path),_transaction_bytes(path))
     except (OSError,ValueError,TypeError,RecursionError):old_record=None
     try:records=_profile_records(path)
     except (OSError,ValueError,TypeError,RecursionError):records={}
     retained={old_record["id"]:records[old_record["id"]]} if old_record and old_record["id"] in records else {}
     projected=deepcopy(value)
+    profiles=projected["layout"]["profiles"]
+    flags=layout.milestone_flags(profiles)
+    projected["layout"]["profiles"]=layout.compatible_motion(profiles)
+    try:motion_records=_milestone_records(path)
+    except (OSError,ValueError,TypeError,RecursionError):motion_records={}
+    motion_retained={old_record["id"]:motion_records[old_record["id"]]} if old_record and old_record["id"] in motion_records else {}
+    motion_retained[generation]={"flags":flags,"present":layout.milestone_motion_path(path).is_file()}
+    motion_raw=(json.dumps({"schema":1,"records":motion_retained},ensure_ascii=True,allow_nan=False,separators=(",",":"))+"\n").encode("ascii")
+    if len(motion_raw)>4096:raise ValueError("milestone motion recovery record too large")
+    # Store flags independently before the existing transaction marker changes.
+    # Both legacy and new-profile transaction layouts stay readable on rollback.
+    _atomic_bytes(milestone_transaction_path(path),motion_raw)
     extra={"present":[p.name for p in profile_companion_paths(path) if p.is_file()]}
     for field in ("layout","opacity","activity"):
         rows=projected["layout"]["profiles"] if field=="layout" else projected[field]
@@ -280,7 +321,7 @@ def recover(path):
     # old-build edits and malformed files remain available for inspection.
     folder=library_dir(path)/"retained"/("recovery-"+uuid4().hex)
     retained={}
-    for target in (*companion_paths(path),transaction_path(path),profile_transaction_path(path)):
+    for target in (*companion_paths(path),transaction_path(path),profile_transaction_path(path),milestone_transaction_path(path)):
         try:raw=target.read_bytes()
         except FileNotFoundError:raw=None
         retained[target]=raw

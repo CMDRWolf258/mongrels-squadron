@@ -14,6 +14,8 @@ PROFILE_TITLES={"combat":"Combat","surface":"Surface mining","navigation":"Navig
 APPEARANCES=("standard","glass","contrast")
 MOTION=("system","off")
 TARGET_MOTION=(*MOTION,"on")
+MILESTONE_MOTION_KEYS=("own","explorationSummary")
+MOTION_OVERRIDE_KEYS=("target",*MILESTONE_MOTION_KEYS)
 # Stable advanced IDs, with legacy visibility mapping where one exists.
 PANELS={
     "navigation":"navcourse","miningCompass":"surface","dss":"surveyor_dss",
@@ -107,7 +109,7 @@ def validate(value):
                 "width":finite(p["width"],.10,1),"height":finite(p["height"],.10,1),
                 "scale":finite(p["scale"],.75,1.5),
                 "appearance":choice(p["appearance"],APPEARANCES),
-                "motion":choice(p["motion"],TARGET_MOTION if key=="target" else MOTION)}
+                "motion":choice(p["motion"],TARGET_MOTION if key in MOTION_OVERRIDE_KEYS else MOTION)}
         result["profiles"][profile]=cleaned
     return result
 
@@ -160,6 +162,26 @@ def bounty_layout_path(path):
 def target_motion_path(path):
     path=Path(path)
     return path.with_name(path.stem+"-target-motion.json")
+
+def milestone_motion_path(path):
+    path=Path(path)
+    return path.with_name(path.stem+"-milestone-motion.json")
+
+def milestone_flags(profiles):
+    return {p:{k:rows[k]["motion"]=="on" for k in MILESTONE_MOTION_KEYS} for p,rows in profiles.items()}
+
+def compatible_motion(profiles):
+    return {p:{k:({**v,"motion":"system"} if k in MILESTONE_MOTION_KEYS and v["motion"]=="on" else v)
+               for k,v in rows.items()} for p,rows in profiles.items()}
+
+def apply_milestone_flags(profiles,flags):
+    strict(flags,PROFILES)
+    for profile,rows in flags.items():
+        strict(rows,MILESTONE_MOTION_KEYS)
+        for key,enabled in rows.items():
+            if type(enabled) is not bool:raise ValueError("invalid milestone motion setting")
+            if enabled and profiles[profile][key]["motion"]=="system":
+                profiles[profile][key]["motion"]="on"
 
 def extra_visibility_path(path):
     path=Path(path)
@@ -295,6 +317,18 @@ def load(path):
                     panels[key]={**panel,"visible":panel["visible"] and matches}
     new=read_additional(new_profiles_path(path),MAX_BYTES)
     if new is not None:result["profiles"].update(new)
+    # Explicit per-instrument overrides stay in an independent file, so every
+    # older build still reads only the original system/off layout values.
+    try:
+        with milestone_motion_path(path).open("rb") as stream: raw_motion=stream.read(4097)
+    except FileNotFoundError: raw_motion=None
+    if raw_motion is not None:
+        if len(raw_motion)>4096:raise ValueError("milestone motion settings too large")
+        extension=json.loads(raw_motion)
+        strict(extension,("schema","profiles"))
+        if type(extension["schema"]) is not int or extension["schema"]!=1:
+            raise ValueError("unsupported milestone motion settings")
+        apply_milestone_flags(result["profiles"],extension["profiles"])
     return validate(result)
 
 def save(path,layout):
@@ -303,7 +337,9 @@ def save(path,layout):
     clean=validate_runtime_profiles(validate(layout))
     # Keep the shared base selection runnable by previous six-window builds;
     # the complete ten-window layout is reconstructed by the current reader.
-    old_profiles={p:clean["profiles"][p] for p in LEGACY_PROFILES}
+    milestone_motion=(json.dumps({"schema":1,"profiles":milestone_flags(clean["profiles"])},allow_nan=False)+"\n").encode("utf-8")
+    compatible=compatible_motion(clean["profiles"])
+    old_profiles={p:compatible[p] for p in LEGACY_PROFILES}
     rollback_profiles={}
     visibility={}
     for p,rows in old_profiles.items():
@@ -339,6 +375,7 @@ def save(path,layout):
             if os.path.exists(name): os.unlink(name)
     write(bounty_layout_path(path),extension)
     write(target_motion_path(path),target_motion)
+    write(milestone_motion_path(path),milestone_motion)
     write(extra_visibility_path(path),extra_visibility)
     write(path,raw)
     write(survey_layout_path(path),survey_extension)
@@ -346,6 +383,6 @@ def save(path,layout):
     write(discovery_log_layout_path(path),log_extension)
     write(loadout_layout_path(path),loadout_extension)
     write(parity_layout_path(path),parity_extension)
-    write(new_profiles_path(path),(json.dumps({"schema":1,"profiles":{p:clean["profiles"][p] for p in NEW_PROFILES}},
+    write(new_profiles_path(path),(json.dumps({"schema":1,"profiles":{p:compatible[p] for p in NEW_PROFILES}},
           ensure_ascii=True,allow_nan=False)+"\n").encode("utf-8"))
     return clean

@@ -53,7 +53,7 @@ const sweep=$('fuelFullSweep'),active=()=>sweep.getAnimations()[0];
 draw(16);assert.equal(active(),undefined);
 draw(15.99);draw(16);assert.equal(active(),undefined);
 draw(15.2);draw(15.99);draw(16);const first=active();
-assert.equal(first.options.duration,1400);assert.equal(first.frames.length,4);
+assert.equal(first.options.duration,2200);assert.equal(first.frames.length,4);
 draw(16);assert.equal(active(),first);
 draw(15.99);draw(16);assert.equal(active(),undefined);
 draw(14);draw(16);assert.ok(active());
@@ -64,6 +64,14 @@ draw(8);draw(16,'OBSERVED',{...ship,name:'Other'});assert.equal(active(),undefin
 draw(8);enabled=false;draw(16);enabled=true;draw(16);assert.equal(active(),undefined);
 draw(8);draw(16,'OBSERVED',ship,true);draw(16);assert.equal(active(),undefined);
 draw(8);draw(16,'OBSERVED',{...ship,name:''});assert.equal(active(),undefined);
+// 128 t exploration tank: typical short jump is well above 95%.
+// Small sensor jitter must still not rearm a completed sweep.
+const explorer={name:'Synthetic explorer',type:'Explorer',fuelCapacity:128};
+draw(128,'OBSERVED',explorer);assert.equal(active(),undefined);
+draw(124,'OBSERVED',explorer);draw(128,'OBSERVED',explorer);assert.ok(active());
+draw(127.99,'OBSERVED',explorer);draw(128,'OBSERVED',explorer);assert.equal(active(),undefined);
+draw(127.75,'OBSERVED',explorer);draw(128,'OBSERVED',explorer);assert.ok(active());
+
 
 // The warning bar uses a single red alert animation per observed edge.
 const warning=$('silentWarning'),lock=$('massLockWarning');
@@ -93,8 +101,38 @@ enabled=true;warn(true);assert.equal(warning.getAnimations().length,0);
         assert [result[k] for k in keys]==expected,result
     print("Fuel quantity agreement and one-shot full-tank scope/hysteresis passed.")
 
+def check_motion_preferences():
+    from tempfile import TemporaryDirectory
+    import studio_layout as layout, studio_library as library, studio_opacity, studio_activity
+    with TemporaryDirectory() as directory:
+        path=Path(directory)/"studio.json"
+        before=library.bundle(layout.defaults(),studio_opacity.defaults(),studio_activity.defaults())
+        config=layout.replace_panel(before["layout"],"exploration","own",{"motion":"on"})
+        config=layout.replace_panel(config,"exploration","explorationSummary",{"motion":"on"})
+        config=layout.replace_panel(config,"ax","own",{"motion":"on"})
+        after=library.bundle(config,before["opacity"],before["activity"])
+        assert library.commit(path,before,after)==after
+        assert library.current(path)==after and library.transaction(path)["bundle"]==after
+        # Older installers and their recovery records see only accepted original
+        # system/off values. The independent companion preserves the overrides.
+        assert json.loads(path.read_text())["profiles"]["exploration"]["own"]["motion"]=="system"
+        assert json.loads(layout.survey_layout_path(path).read_text())["profiles"]["exploration"]["panels"]["explorationSummary"]["motion"]=="system"
+        assert json.loads(layout.new_profiles_path(path).read_text())["profiles"]["ax"]["own"]["motion"]=="system"
+        assert json.loads(library.transaction_path(path).read_text())["bundle"]["layout"]["profiles"]["exploration"]["own"]["motion"]=="system"
+        library._write_transaction(path,after,pending=True)
+        assert library.current_with_status(path)==(after,True)
+        assert library.recover(path)==after and library.current(path)==after
+        # A later explicit reduced-motion choice written by an earlier build
+        # must not get silently overridden on upgrade.
+        old=json.loads(path.read_text());old["profiles"]["exploration"]["own"]["motion"]="off"
+        path.write_text(json.dumps(old))
+        assert layout.load(path)["profiles"]["exploration"]["own"]["motion"]=="off"
+    print("Milestone motion overrides and rollback-safe recovery passed.")
+
 def run():
+    sys.path.insert(0,str(LAB))
     check_fuel()
+    check_motion_preferences()
     src=(LAB/"cargo-mining-showcase.html").read_text(encoding="utf-8")
     script=src.split("<script>",1)[1].split("</script>",1)[0]
     # Run the real renderer under a small DOM test double. No fake rate or source
