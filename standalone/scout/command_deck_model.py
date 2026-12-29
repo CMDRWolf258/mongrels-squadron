@@ -194,6 +194,10 @@ def frame(snapshot,bridge,*,age,bridge_open=False,reporting_capable=False,report
                 result["navigationMap"]["intelligence"].pop()
                 continue
             browser=result["navigationMap"].get("browser")
+            if isinstance(browser,dict) and isinstance(browser.get("squad"),dict) and browser["squad"].get("status")=="ready":
+                from squad_bookmark_map import empty as squad_empty
+                browser["squad"]=squad_empty("frame_limit")
+                continue
             if isinstance(browser,dict) and isinstance(browser.get("personal"),dict) and browser["personal"].get("status")=="ready":
                 from personal_bookmark_map import unavailable as personal_unavailable
                 browser["personal"]=personal_unavailable("frame_limit")

@@ -77,6 +77,34 @@ def run(browser,screenshot=None):
     expect(page.locator("#navmap-personal-prev")).to_be_enabled()
     page.locator("#navmap-personal-manage").click()
     assert page.evaluate("requests.at(-1)")=="personal_bookmarks"
+    # The squad layer is separate, opt-in, and does not authorize local writes.
+    page.locator("#navmap-squad-query").fill("Canyon")
+    page.locator("#navmap-squad-search").click()
+    request=page.evaluate("requests.at(-1)")
+    assert request["kind"]=="squad_search" and request["query"]=="Canyon"
+    assert set(request)=={"kind","scope","sequence","query"}
+    squad={"status":"ready","query":"Canyon","page":0,"more":True,"rows":[
+        {"name":"Shared near","system":"Squad nearby","body":"","category":"Scenic","coordinates":[4,1,2]},
+        {"name":"Shared distant","system":"Squad far","body":"Squad far A 1","category":"Mining","coordinates":[20000,3,4]},
+        {"name":"Shared manual","system":"Unknown","body":"","category":"Scenic","coordinates":None}]}
+    model["navigationMap"]["browser"].update(sequence=request["sequence"],result="ok",squad=squad)
+    render()
+    expect(page.locator("#navmap-chart [data-squad-bookmark]")).to_have_count(1)
+    expect(page.locator("#navmap-squad-results button")).to_have_count(3)
+    expect(page.locator("#navmap-squad-results button").nth(2)).to_be_disabled()
+    page.locator("#navmap-squad-results button").nth(1).click()
+    expect(page.locator("#navmap-selected")).to_have_text("Squad far")
+    expect(page.locator("#navmap-selected-meta")).to_contain_text("Squad bookmark · reported")
+    expect(page.locator("#navmap-set-home")).to_be_disabled()
+    expect(page.locator("#navmap-personal-save")).to_be_disabled()
+    page.locator("#navmap-squad-next").click()
+    request=page.evaluate("requests.at(-1)")
+    assert request["kind"]=="squad_next" and set(request)=={"kind","scope","sequence"}
+    model["navigationMap"]["browser"].update(sequence=request["sequence"],result="ok",squad={"status":"expired"})
+    render()
+    expect(page.locator("#navmap-squad-results button")).to_have_count(0)
+    expect(page.locator("#navmap-chart [data-squad-bookmark]")).to_have_count(0)
+    expect(page.locator("#navmap-squad-status")).to_contain_text("expired")
     # A new owner/scope cannot retain an old personal selection, query or rows.
     model["commander"]="Different pilot"
     model["navigationMap"]["browser"].update(scope="b"*32,sequence=0,result=None)
