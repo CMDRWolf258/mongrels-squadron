@@ -59,7 +59,7 @@ reporting enabling are required.
 
 The bridge publishes only a capability and scope token in ordinary telemetry;
 bookmark rows, notes and identifiers are demand-only. They are not persisted
-in browser storage or sent to the website. On a scope change or disconnect the
+in browser storage or sent to the website by the paired Controller. On a scope change or disconnect the
 Controller drops rows/drafts and invalidates in-flight responses. A backgrounded
 Controller discards its view and reloads after a fresh state. Use Current System
 fills the last verified current system, only while the same system is still
@@ -78,5 +78,75 @@ latitude or longitude is invented from a body bookmark, and existing targets
 are not changed by browsing. Clear the filter to restore all saved destinations.
 The HUD remains the sole writer of the separate coordinate library.
 
-All bookmark changes remain local to the PC currently running Scout.
-Cross-PC sync and website sharing are not included.
+## Optional private cross-PC sync (Phase 4)
+
+On each PC, open **Scout → Navigation → Personal bookmarks**, choose **Enable
+private sync**, and review the consent dialog. Use a saved website token bound
+to the same website owner and verified commander. The website identity check
+does not transfer activity reporting ownership or enable telemetry. A fresh
+complete journal session is required on each PC; no data is uploaded by an
+installation or before explicit enrollment. Disable pauses future exchanges
+on that PC, and a request already sent may finish. Existing copies, pending
+operations, tombstones and reviewed versions remain on disk/website.
+
+Scout exchanges up to eight mutations and reads up to eight current records
+per request, roughly once a minute while the commander is qualified. Catch-up
+continues in short bounded batches, independent of journal and overlay polling.
+Sync now wakes the same worker. The native window, the existing paired
+Controller and the Scout map still use the same local SQLite library.
+Reopen or refresh the Controller bookmark list to see newly synchronized rows;
+there is no new Controller or HUD build required. The native conflict controls
+are intentionally on Scout only.
+
+All bookmark fields and verified system/body identity are transferred; local
+row IDs/revision tokens, actual ship locations, route selections, credentials,
+squadron records and the separate numeric surface destination library are not.
+The website derives owner and commander from the saved bound token, which is
+read from existing protected storage and sent to the fixed website over
+verified HTTPS. The private origin endpoint has no squadron or public read
+path. Website database operators can access the copies (not end-to-end
+encrypted). A different account cannot silently reuse an enrolled local library.
+No account-rebind/reset or full-cloud-vault deletion UI is provided yet.
+
+The protocol uses frozen Python 3.12 Unicode casefold location keys (SHA-256 of
+the UTF-8 canonical JSON array of folded full system and body names). Therefore
+two PCs independently saving the same location cannot create duplicate server
+records. The server owns monotonic per-owner/commander revisions, not wall
+clocks. Each mutation includes its last reviewed revision. Exact repeated
+payloads are idempotent, while differing stale edits, initial duplicates and
+edit/delete races retain both versions. A stale client cannot recreate a
+deleted record without reviewing that tombstone; after seeing a deletion,
+explicitly creating that location again is a new intentional restore.
+
+Review conflicts shows both complete versions, including notes, identity and
+deletion state. Keep this PC rebases the current local version against exactly
+the reviewed website version; the next exchange still does a compare-and-set.
+Use website version modifies only this local library. A newer conflict must
+be reviewed again. A changed system or body location is a delete at the old
+key plus creation at the new key, not an atomic cross-location rename. If the
+new location conflicts it remains available locally for review.
+
+The library retains a durable, bounded outbox before sending, plus the last
+acknowledged cloud baseline and any conflicting copy in the same SQLite file.
+The outbox, imported rows and cursor are committed transactionally; a lost
+response, restart or local edit during a request cannot silently acknowledge
+a different payload. Remote edits issue new local row revisions so stale
+native and tablet edits fail closed. Text resembling a website bearer token
+is retained locally rather than uploaded; the status reports blocked rows.
+A malformed or mismatched response cannot advance the local cursor.
+
+Website storage is a separate owner/commander state table within the existing
+SCOUT_AUTH_DB D1 binding. At most 2,000 live locations and 10,000 total distinct
+location keys (including compact permanent tombstones) per owner/commander
+are retained; no per-edit event history. The cap protects storage and prevents
+old offline devices resurrecting deleted records. At capacity, unsent records
+remain local and the status reports the limit. Local storage still supports
+2,000 live bookmarks; a download that cannot fit becomes a reviewable
+conflict rather than deleting anything to make space.
+
+The synthetic two-PC test exercises the actual website handler through a
+SQLite-backed D1 fixture, including owner/token isolation, revisions, duplicate
+Unicode locations, stale edits/deletions, lost acknowledgement followed by
+local deletion/restart, paging, opt-out, stale credential/journal scope and
+capacity. No production private bookmarks were accessed or uploaded.
+Physical dual-PC verification is still required after release.

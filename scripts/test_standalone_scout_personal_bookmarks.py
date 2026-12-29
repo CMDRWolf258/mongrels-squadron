@@ -111,10 +111,29 @@ if "--ui" in sys.argv:
     with TemporaryDirectory() as root:
         app=App();app.preferences_root=Path(root);app.copied=[]
         app.root=tk.Tk();app.root.withdraw()
+        from types import SimpleNamespace
+        class FakeSync:
+            def __init__(self):
+                self.scope=app.deck_journal_scope();self.enabled=False;self.pending=None;self.serial=0
+                self.conflict_count=0;self.message="Cross-PC sync disabled";self.enrollments=0
+            def enable(self,scope):
+                assert scope==self.scope;self.enrollments+=1;self.enabled=True;return True
+            def disable(self,scope):
+                assert scope==self.scope;self.enabled=False;return True
+        app.bookmark_sync=FakeSync()
         dialog=BookmarkDialog(app)
         try:
             app.root.update_idletasks()
             assert dialog.store is not None
+            with patch("personal_bookmark_ui.messagebox.askyesno",return_value=False):
+                dialog.toggle_sync()
+            assert app.bookmark_sync.enrollments==0 and not app.bookmark_sync.enabled
+            with patch("personal_bookmark_ui.messagebox.askyesno",return_value=True):
+                dialog.toggle_sync()
+            assert app.bookmark_sync.enrollments==1 and app.bookmark_sync.enabled
+            with patch("personal_bookmark_ui.messagebox.askyesno",return_value=True):
+                dialog.toggle_sync()
+            assert not app.bookmark_sync.enabled
             dialog.use_current()
             assert dialog.vars["system"].get()=="Diaba"
             dialog.vars["body"].set("Diaba A 1")
