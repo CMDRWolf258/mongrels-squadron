@@ -10,7 +10,7 @@ FINISH_LEASE=3.
 GUIDANCE_AGE=2.
 
 def target_for(run):
-    if run is None or run.phase not in ("armed","running","finished"):return None
+    if run is None or run.phase not in ("armed","running","finished") or run.token is None:return None
     course=run.course
     p,_,normal=run.gates[run.next_index]
     return {"scopeToken":run.token,"runId":run.run_id,"phase":run.phase,"lap":run.lap,"laps":course["laps"],

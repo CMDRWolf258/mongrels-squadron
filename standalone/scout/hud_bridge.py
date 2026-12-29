@@ -104,7 +104,7 @@ def race_authoring_sample(base,source,scope,generation,now):
     when=stamp(source["timestamp"])
     fix.update(commander=base["commander"],sourceTime=when.timestamp(),
                reportedAgeSeconds=(now-when).total_seconds(),scopeToken=(generation,scope),
-               vehicle="Ship" if surface_vehicle(source)=="ship" else "SRV")
+               vehicle="Ship" if surface_vehicle(source)=="ship" else "SRV",eligible=race_mode(source)[1])
     if "altitude" in mining:
         fix.update(altitude=mining["altitude"],
                    altitudeDatum="radius" if source["Flags"]&ALTITUDE_FROM_RADIUS else "terrain")

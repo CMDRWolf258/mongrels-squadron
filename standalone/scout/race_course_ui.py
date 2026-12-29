@@ -10,11 +10,13 @@ from personal_bookmark_ui import scope_for
 from personal_bookmarks import observed_location
 from race_courses import (RaceCourseStore,VEHICLES,LAYOUTS,DEFAULT_RADIUS,MAX_CHECKPOINTS,
                           FIELDS,identity,same_body,normalize,preview,new_checkpoint,
-                          qualified_fix,capture_checkpoint)
-from race_runtime import RaceRun
+                          qualified_fix,capture_checkpoint,angular_distance)
+from race_runtime import RaceRun,prepare_course
 from race_guidance import target_for
 from inventory import stamp
 from datetime import datetime,timezone
+
+SHIP_GATE_RADIUS=500
 
 DATUM_LABELS={"":"Not set","terrain":"Terrain (AGL)","radius":"Planet radius"}
 LABEL_DATUM={v:k for k,v in DATUM_LABELS.items()}
@@ -146,7 +148,7 @@ class RaceCourseDialog:
         self.app=app;self.closed=False;self.scope=None;self.store=None
         self.courses=[];self.course=None;self.points=[];self.radius_evidence=None
         self.run=None;self.best=None;self.run_saved=False
-        self.paused_edit=None;self._restore_selection=None
+        self.paused_edit=None;self._restore_selection=None;self._summary_pending=False
         self.window=tk.Toplevel(app.root)
         if getattr(app,"deck_hidden",False):self.window.withdraw()
         self.window.title("Mongrel Scout — Race courses")
@@ -190,7 +192,8 @@ class RaceCourseDialog:
             self.course_inputs.append((w,"readonly" if opts else "normal",k))
         self.vars["layout"].trace_add("write",lambda *_:self.on_layout())
         self.vars["laps"].trace_add("write",lambda *_:self.update_summary())
-        self.vars["vehicle"].trace_add("write",lambda *_:self.update_summary())
+        self.vars["vehicle"].trace_add("write",lambda *_:self.vehicle_changed())
+        for k in ("name","notes"):self.vars[k].trace_add("write",lambda *_:self.schedule_summary())
         ttk.Label(frame,textvariable=self.summary,style="Scout.Dialog.TLabel",wraplength=720).pack(anchor="w",pady=4)
         table=ttk.Frame(frame,style="Scout.Dialog.TFrame");table.pack(fill="both",expand=True,pady=2)
         self.checkpoints=ttk.Treeview(table,columns=("index","name","lat","lon","radius","height","leg"),show="headings",height=5,selectmode="browse")
@@ -209,7 +212,7 @@ class RaceCourseDialog:
             w.grid(row=row,column=col+1,sticky="ew",padx=(0,6),pady=2);self.point_inputs.append((w,"readonly" if k=="altitudeDatum" else "normal"))
         bar=ttk.Frame(frame,style="Scout.Dialog.TFrame");bar.pack(fill="x")
         button(bar,"add","Add manual",self.add_manual)
-        button(bar,"capture","Capture current",self.capture)
+        button(bar,"capture","Capture checkpoint",self.capture)
         button(bar,"apply","Apply to selected",self.apply_point)
         button(bar,"up","Move up",lambda:self.move(-1))
         button(bar,"down","Move down",lambda:self.move(1))
@@ -220,6 +223,7 @@ class RaceCourseDialog:
         button(bottom,"abort","Abort practice",self.abort)
         ttk.Label(frame,textvariable=self.practice,style="Scout.Dialog.TLabel",wraplength=720).pack(anchor="w",pady=(2,4))
         ttk.Label(frame,textvariable=self.quality,style="Scout.Dialog.TLabel",wraplength=720).pack(anchor="w",pady=(0,4))
+        for v in self.point_vars.values():v.trace_add("write",lambda *_:self.schedule_summary())
         self.window.protocol("WM_DELETE_WINDOW",self.close)
         self.poll()
 
@@ -309,13 +313,36 @@ class RaceCourseDialog:
         if self.vars["layout"].get()=="Point-to-point":self.vars["laps"].set("1")
         self.buttons();self.update_summary()
 
+    def schedule_summary(self):
+        if self.closed or self._summary_pending:return
+        self._summary_pending=True
+        def update():
+            self._summary_pending=False
+            if not self.closed:self.update_summary();self.buttons()
+        self.window.after_idle(update)
+
+    def gate_radius(self):
+        return SHIP_GATE_RADIUS if self.vars["vehicle"].get()=="Ship" else DEFAULT_RADIUS
+
+    def vehicle_changed(self):
+        if hasattr(self,"point_vars") and self.point_index() is None and self.point_vars["radius"].get() in (str(DEFAULT_RADIUS),str(SHIP_GATE_RADIUS)):
+            self.point_vars["radius"].set(str(self.gate_radius()))
+        self.update_summary()
+
     def fields(self):
         laps=int(self.vars["laps"].get()) if self.vars["layout"].get()=="Circuit" else 1
         return {"name":self.vars["name"].get(),"vehicle":self.vars["vehicle"].get(),
                 "layout":self.vars["layout"].get(),"laps":laps,"notes":self.vars["notes"].get(),"checkpoints":deepcopy(self.points)}
 
+    def point_pending(self):
+        i=self.point_index()
+        if i is None:return False
+        try:return self.point(self.points[i]["id"])!=self.points[i]
+        except ERRORS:return True
+
     def dirty(self):
         if self.course is None:return False
+        if self.point_pending():return True
         if not self.course.get("id"):return True
         try:return normalize(self.fields())!={k:self.course[k] for k in FIELDS} or self.radius_evidence is not None
         except ERRORS:return True
@@ -374,7 +401,7 @@ class RaceCourseDialog:
         try:
             fix,reason=current_fix(self.app,self.scope)
             if fix is None:raise ValueError(reason)
-            self.load_course({**identity(fix),"name":"New course","vehicle":"Ship","layout":"Point-to-point","laps":1,"notes":"","checkpoints":[]})
+            self.load_course({**identity(fix),"name":"New course","vehicle":fix.get("vehicle","Ship"),"layout":"Point-to-point","laps":1,"notes":"","checkpoints":[]})
             self.status.set(("New course on current body. Add checkpoints, then save. "+report_age_text(fix)).strip())
         except ERRORS as exc:self.status.set(str(exc) if isinstance(exc,ValueError) else "Surface fix unavailable.")
 
@@ -413,7 +440,7 @@ class RaceCourseDialog:
         self.buttons()
 
     def clear_point(self):
-        for k,v in {"name":"","latitude":"","longitude":"","radius":str(DEFAULT_RADIUS),"altitude":"","altitudeDatum":"Not set"}.items():self.point_vars[k].set(v)
+        for k,v in {"name":"","latitude":"","longitude":"","radius":str(self.gate_radius()),"altitude":"","altitudeDatum":"Not set"}.items():self.point_vars[k].set(v)
 
     def point(self,ident=None):
         v=self.point_vars
@@ -451,7 +478,11 @@ class RaceCourseDialog:
                 if latest is None or not same_report(fix,latest):
                     raise ValueError(reason or "Reported position changed. Capture again at your intended position.")
                 fix=latest
-            p=capture_checkpoint(self.course,fix,self.point_vars["name"].get(),float(self.point_vars["radius"].get()))
+            name=self.point_vars["name"].get().strip()
+            selected=self.point_index()
+            if not name or (selected is not None and name==self.points[selected]["name"]):
+                name="Start" if not self.points else f"Checkpoint {len(self.points)+1}"
+            p=capture_checkpoint(self.course,fix,name,float(self.point_vars["radius"].get()))
             if self.course["planetRadius"] is None and fix["planetRadius"] is not None:self.radius_evidence=fix
             self.append_point(p)
             detail=report_age_text(fix)
@@ -463,8 +494,10 @@ class RaceCourseDialog:
 
     def append_point(self,p):
         if len(self.points)>=MAX_CHECKPOINTS:raise ValueError("Checkpoint limit reached.")
-        self.points.append(p);self.clear_point();self.render_points(p["id"])
-        self.status.set("Checkpoint added. Save course to keep changes.")
+        if self.points and angular_distance(self.points[-1],p)<=1e-12:
+            raise ValueError("This is the same position as the last checkpoint. Edit that checkpoint or capture at the next location.")
+        self.points.append(p);self.render_points(p["id"])
+        self.status.set(f"Checkpoint {len(self.points)} added. Fly/drive to the next location, or save course.")
 
     def apply_point(self):
         i=self.point_index()
@@ -477,6 +510,8 @@ class RaceCourseDialog:
     def move(self,delta):
         i=self.point_index()
         if not self.allowed() or i is None or not 0<=i+delta<len(self.points):return
+        if self.point_pending():
+            self.status.set("Apply checkpoint edits before reordering.");return
         p=self.points.pop(i);self.points.insert(i+delta,p);self.render_points(p["id"])
 
     def remove(self):
@@ -492,7 +527,11 @@ class RaceCourseDialog:
             leg=distance_text(legs[i-1]) if i and legs is not None else "—"
             height=f'{p["altitude"]:.0f} m {"AGL" if p["altitudeDatum"]=="terrain" else "radius"}' if "altitudeDatum" in p else "—"
             self.checkpoints.insert("","end",iid=p["id"],values=(i+1,p["name"] or f"Checkpoint {i+1}",f'{p["latitude"]:.6f}',f'{p["longitude"]:.6f}',distance_text(p["radius"]),height,leg))
-        if select and self.checkpoints.exists(select):self.checkpoints.selection_set(select);self.checkpoints.see(select)
+        if select and self.checkpoints.exists(select):
+            self.checkpoints.selection_set(select);self.checkpoints.see(select)
+            self._restore_selection=None;self.choose_point()
+            self._restore_selection=select
+        else:self._restore_selection=None
         self.buttons()
 
     def update_summary(self):
@@ -504,10 +543,16 @@ class RaceCourseDialog:
             # editable while requiring full validation at Save.
             r=self.course["planetRadius"] if self.radius_evidence is None else self.radius_evidence["planetRadius"]
             model=preview({**fields,"planetRadius":r})
-            text=f'{len(self.points)}/{MAX_CHECKPOINTS} checkpoints · '+("Course defined" if model["ready"] else f'Draft — needs {model["minimum"]} checkpoints')
+            try:
+                prepare_course({**identity(self.course),"planetRadius":r,**fields})
+                readiness="Ready for practice" if not self.dirty() else "Save to practice"
+            except ERRORS as exc:
+                readiness="Draft — "+(str(exc) if isinstance(exc,ValueError) else "finish course setup")
+            text=f'{len(self.points)}/{MAX_CHECKPOINTS} checkpoints · '+readiness
             text+=" · Approx. "+distance_text(model["totalDistance"])
             if model["overlapLegs"]:text+=" · Overlapping checkpoint ranges: "+", ".join(map(str,model["overlapLegs"]))
             if fields["vehicle"]=="Ship" and any("altitudeDatum" not in p for p in self.points):text+=" · Ship gates need height + reference"
+            if self.point_pending():text+=" · Unapplied checkpoint fields"
             self.summary.set(text)
             return model
         except ERRORS:self.summary.set("Enter a valid lap count.");return None
@@ -522,7 +567,11 @@ class RaceCourseDialog:
             enabled=(self.scope is not None if k=="refresh" else active if k=="new" else active and row is not None if k in ("open","delete")
                      else editing and len(self.points)<MAX_CHECKPOINTS if k in ("add","capture") else editing and i is not None and i>0 if k=="up"
                      else editing and i is not None and i+1<len(self.points) if k=="down" else editing and i is not None if k in ("apply","remove") else editing)
-            if k=="arm":enabled=editing and bool(self.course.get("id")) and not self.dirty()
+            if k=="arm":
+                enabled=editing and bool(self.course.get("id")) and not self.dirty()
+                if enabled:
+                    try:prepare_course(self.course)
+                    except ERRORS:enabled=False
             elif k=="abort":enabled=racing
             elif racing:enabled=False
             b.configure(state="normal" if enabled else "disabled")
@@ -533,6 +582,12 @@ class RaceCourseDialog:
     def save(self):
         if not self.allowed() or self.store is None or self.course is None:return
         try:
+            if self.point_pending():
+                course=self.course;scope=self.scope
+                if not messagebox.askyesno("Unapplied checkpoint edits",
+                        "The selected checkpoint fields have unapplied changes. Save the course without those changes?",
+                        parent=self.window):return
+                if not self.allowed() or self.course is not course or self.scope!=scope or self.store is None:return
             c=self.store.save(self.fields(),body_fix=self.course,ident=self.course.get("id"),revision=self.course.get("revision"),radius_evidence=self.radius_evidence)
             self.load_course(c);self.refresh()
             if self.library.exists(c["id"]):self.library.selection_set(c["id"])
@@ -565,9 +620,15 @@ class RaceCourseDialog:
         try:
             fresh=next((c for c in self.store.list() if c["id"]==self.course["id"] and c["revision"]==self.course["revision"]),None)
             if fresh is None:raise ValueError("Course changed. Reopen before practice.")
-            self.run=RaceRun(fresh,current_race_fix(self.app,self.scope));self.run_saved=False
+            live=current_race_fix(self.app,self.scope)
+            approach=None
+            if live is None:
+                approach,reason=current_fix(self.app,self.scope)
+                if approach is None:raise ValueError(reason)
+            self.run=RaceRun(fresh,live,approach=approach);self.run_saved=False
             self.publish_guidance()
             self.render_practice();self.buttons()
+            self.status.set("Practice armed. Enable the Surface Navigation HUD overlay; approach the start gate from behind.")
         except ERRORS as exc:self.status.set(str(exc) if isinstance(exc,ValueError) else "Practice could not be armed.")
 
     def abort(self):

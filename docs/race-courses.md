@@ -8,10 +8,16 @@ closing it explicitly aborts.
 
 ## Authoring
 
-Create a course on a qualified current surface body. Choose Ship or SRV,
-Point-to-point (one lap) or Circuit (1–50 laps). Capture checkpoints from
-the current position, or enter latitude/longitude and range (1–10,000 m).
-Select and apply changes, reorder, or remove; save explicitly. The complete
+Create a course on a qualified current surface body. The editor selects Ship
+or SRV based on the reported vehicle; change it if needed. Choose Point-to-point
+(one lap) or Circuit (1–50 laps). **Capture checkpoint** adds a new gate at the
+reported position, names it Start/Checkpoint N unless you enter a new name,
+and retains the previous gate range. Default range is 500 m for Ship (a
+forgiving first test), 50 m for SRV. You can also enter coordinates and range
+(1–10,000 m) manually. A consecutive duplicate is rejected immediately.
+Select and apply changes, reorder, or remove; save explicitly. Unapplied
+selected-checkpoint changes require confirmation before saving. The editor
+shows practice readiness and keeps Arm disabled for incomplete courses. The complete
 system address, full body and observed mean radius are immutable body
 identity; a later matching capture may fill a previously unavailable radius.
 
@@ -50,8 +56,14 @@ great-circle surface distance, not canyon following or 3D flight distance.
 1. Save/open a defined course with an observed radius; get into the matching
    live ship (not landed, supercruise, glide or docked) or SRV on its body.
 2. Choose **Arm practice**. The frozen course revision cannot be edited
-   during the session. Start by crossing the first checkpoint plane in the
-   forward direction; being inside a gate or reversing does not count.
+   during the session. A parked pilot can arm with the same-body authoring
+   report; the runtime then waits for a fresh, matching approach before giving
+   guidance or crediting any gates. A scope/vehicle change aborts. Enable
+   **Surface Navigation** in the active Advanced HUD profile. Approach the
+   start from behind, then cross the first checkpoint plane in the forward
+   direction; being inside a gate or reversing does not count. If the first
+   fresh sample arrives beyond the start, reapproach rather than credit an
+   unobserved crossing.
 3. Each gate points in the incoming leg direction (point-to-point start
    faces the next point; circuit start/finish faces the incoming final leg).
    Fly/drive in order; a miss does not automatically skip a checkpoint.
@@ -101,7 +113,10 @@ Revision checks prevent recording a
 time for a replaced course. Raw race samples never enter the normal HUD snapshot.
 
 Synthetic geometry, altitude, timestamp, mode, storage and native Windows
-UI tests qualify the implementation. Real gameplay remains outstanding.
+UI tests qualify the implementation. A simulated complete two-gate ship trial
+also exercises real Status.json file reads, stationary authoring, saved
+course reopen, queued arm, fresh approach, gate crossing, HUD receiver and
+persisted personal best. Real gameplay remains outstanding.
 The race practice engine and its personal best remain independent of the
 Advanced HUD display; physical ship/SRV testing is still required.
 
