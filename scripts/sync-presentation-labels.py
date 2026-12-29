@@ -45,7 +45,9 @@ def game_catalogs(root):
     # never import the HUD, initialize Qt, or execute Scout journal logic.
     labels_tree=_tree(root,"experiments/overlay-renderer/game_labels.py")
     ship=_literal(labels_tree,"SHIP_TYPES")
-    bodies=_catalog_values(_tree(root,"experiments/overlay-renderer/presentation_labels.py"),"BODY",list_arg=True)
+    presentation_tree=_tree(root,"experiments/overlay-renderer/presentation_labels.py")
+    bodies=_catalog_values(presentation_tree,"BODY",list_arg=True)
+    weapons=_literal(presentation_tree,"WEAPON_TYPES")
     governments=_catalog_values(labels_tree,"GOVERNMENTS")
     cargo_tree=_tree(root,"experiments/overlay-renderer/commodity_labels.py")
     cargo=dict(_literal(cargo_tree,"REFERENCE"))
@@ -59,7 +61,7 @@ def game_catalogs(root):
         return dict(sorted({**{catalog_key(k):v for k,v in entries.items()},
             **{catalog_key(v):v for v in entries.values()}}.items()))
     return {"ship":catalog(ship),"commodity":catalog(cargo),"body":catalog({v:v for v in bodies}),
-            "government":catalog({**{v:v for v in governments},"anarchy":"Criminal"}),
+            "government":catalog({**{v:v for v in governments},"anarchy":"Criminal"}),"weapon":catalog(weapons),
             "design":dict(sorted((catalog_key(k),k.replace("_"," ").title()) for k in designs))}
 
 def _block(content,start,end,body,path):
@@ -96,7 +98,7 @@ def sync(root=ROOT,write=False):
     if updated!=raw:
         changed.append(SOURCE)
         if write:source.write_text(updated,encoding="utf-8")
-    for path,subset in ((HUD_PY,{k:v for k,v in catalogs.items() if k!="government"}),(SCOUT_PY,{"ship":catalogs["ship"]})):
+    for path,subset in ((HUD_PY,{k:v for k,v in catalogs.items() if k not in ("government","weapon")}),(SCOUT_PY,{"ship":catalogs["ship"]})):
         native=root/path
         old=native.read_text(encoding="utf-8")
         new=_block(old,PY_START,PY_END,_native_block(subset),path)

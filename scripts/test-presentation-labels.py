@@ -40,6 +40,20 @@ for(const [field,original,expected] of [
   ["body","earthlike body","Earth-like Body"],
   ["body","class iii gas giant","Class III Gas Giant"],
   ["atmosphere","thin carbon dioxide atmosphere","Thin Carbon Dioxide Atmosphere"],
+  ["atmosphere","thinCarbonDioxide","Thin Carbon Dioxide Atmosphere"],
+  ["atmosphere","carbonDioxideRich","Carbon Dioxide-Rich Atmosphere"],
+  ["atmosphere","hot thick sulfur dioxide atmosphere","Hot Thick Sulphur Dioxide Atmosphere"],
+  ["atmosphere","metallicVapor","Metallic Vapour Atmosphere"],
+  ["atmosphere","none","No Atmosphere"],
+  ["atmosphere","ammonia and oxygen","Ammonia and Oxygen Atmosphere"],
+  ["weapon","Humanoid_EmptyHands","Unarmed"],
+  ["weapon","Humanoid","Unarmed"],
+  ["weapon","HumanoidUnarmed","Unarmed"],
+  ["weapon","$wpn_m_assaultrifle_laser_fauto_class3_name;","TK Aphelion"],
+  ["weapon","wpn_m_assaultrifle_kinetic_fauto","Karma AR-50"],
+  ["weapon","wpn_s_pistol_plasma_charged","Manticore Tormentor"],
+  ["weapon","wpn_unknown_equipment","Unknown Weapon / Tool"],
+  ["weapon","custom local display name","custom local display name"],
   ["state","$FactionState_CivilLiberty;","Civil Liberty"],
   ["station","fleet carrier","Fleet Carrier"],
   ["service","blackmarket","Black Market"],
@@ -88,12 +102,12 @@ assert.equal(squadronFeedFieldName("rewardMillions"),"Reward (M Cr)");
     # Check the native verifier against every known label and spelling variant;
     # the exact-match renderer guard remains active and independent.
     sys.path.insert(0,str(ROOT/"experiments/overlay-renderer"))
-    from presentation_labels import BODY,ATMOSPHERE,display_label
-    native={"body":BODY,"atmosphere":ATMOSPHERE}
+    from presentation_labels import BODY,ATMOSPHERE,WEAPON,WEAPON_TYPES,display_label
+    native={"body":BODY,"atmosphere":ATMOSPHERE,"weapon":WEAPON}
     probe=subprocess.run(["node","-"],input=src+"""
 const groups=mongrelPresentationCatalog.groups;
 const cases=[];
-for(const kind of ["body","atmosphere"]){
+for(const kind of ["body","atmosphere","weapon"]){
  for(const [key,canonical] of groups[kind]){
   for(const raw of [canonical,canonical.toLowerCase(),canonical.toUpperCase(),key,"$"+key+";"])
     cases.push([kind,raw,mongrelDisplayLabel(kind,raw)]);
@@ -101,12 +115,18 @@ for(const kind of ["body","atmosphere"]){
  for(const raw of ["Roche glacée","custom unknown class","  ","",null])
    cases.push([kind,raw,mongrelDisplayLabel(kind,raw)]);
 }
-console.log(JSON.stringify({body:Object.fromEntries(groups.body),atmosphere:Object.fromEntries(groups.atmosphere),cases}));
+console.log(JSON.stringify({body:Object.fromEntries(groups.body),atmosphere:Object.fromEntries(groups.atmosphere),weapon:Object.fromEntries(groups.weapon),cases}));
 """,text=True,encoding="utf-8",check=True,capture_output=True)
     result=json.loads(probe.stdout)
     assert all(result[k]==native[k] for k in native), "Native and template label catalogs diverged"
     assert all(display_label(kind,raw)==expected for kind,raw,expected in result["cases"])
-    print("Native independent body/atmosphere catalog and every known JS spelling passed.")
+    # Exact labels for every real weapon in the existing engineering catalogue.
+    sys.path.insert(0,str(ROOT/"standalone/scout"))
+    from engineering_catalogue import DATA
+    equipment={k:v["name"] for k,v in DATA["equipment"].items() if v["kind"]=="weapon"}
+    assert equipment=={k:v for k,v in WEAPON_TYPES.items() if k.startswith("wpn_")}
+    assert all(display_label("weapon",f"${k}_class5_name;")==v for k,v in equipment.items())
+    print("Native body, atmosphere, weapon catalogue, aliases and all engineering weapon names passed.")
     # Exact alias agreement across packages, not a special case for the
     # reported examples. Execute only the pure generated native blocks.
     from game_labels import SHIP_LABELS,GOVERNMENTS
@@ -121,7 +141,7 @@ console.log(JSON.stringify({body:Object.fromEntries(groups.body),atmosphere:Obje
         exec(compile(block,path,"exec"),scope)
         scopes[path]=scope
     probe=subprocess.run(["node","-"],input=src+"""
-const kinds=["ship","commodity","design","body","government"];
+const kinds=["ship","commodity","design","body","government","weapon"];
 const cases=[];
 for(const kind of kinds){
  for(const [key,expected] of mongrelPresentationCatalog.groups[kind]){

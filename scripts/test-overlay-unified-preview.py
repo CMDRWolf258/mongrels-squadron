@@ -800,8 +800,13 @@ with tempfile.TemporaryDirectory() as directory:
         foot_payload={**payload,"own":{"verifiedOnFoot":True,"telemetryMode":"ON FOOT","ship":{},"status":{},
             "foot":{"location":"Planet surface","health":.84,"oxygen":.42,"gravityG":.24,
                     "temperatureKelvin":218.5,"lowOxygen":True,"cold":True,"breathableAtmosphere":False}}}
+        foot_payload["own"]["foot"]["selectedWeapon"]="HumanoidUnarmed"
         send(foot_payload)
-        wait("own_frame",visible=True,state="ON FOOT",ghost=False,healthPercent="84%",oxygenPercent="42%")
+        wait("own_frame",visible=True,state="ON FOOT",ghost=False,healthPercent="84%",oxygenPercent="42%",footWeapon="Unarmed")
+        for code,shown in (("wpn_m_assaultrifle_laser_fauto","TK Aphelion"),("wpn_s_pistol_kinetic_sauto_class3","Karma P-15")):
+            foot_payload["own"]["foot"]["selectedWeapon"]=code
+            send(foot_payload)
+            wait("own_frame",visible=True,state="ON FOOT",ghost=False,footWeapon=shown)
         send({**foot_payload,"own":{**foot_payload["own"],"foot":{"location":"Planet surface","oxygen":0,"lowOxygen":True}}})
         wait("own_frame",visible=True,state="ON FOOT",ghost=False,healthPercent="—",oxygenPercent="0%")
         send(payload)
@@ -1191,6 +1196,11 @@ with tempfile.TemporaryDirectory() as directory:
         wait("bodyIntelligence_frame",visible=True,bodyGravity="0.42 g",bodySignals="3",bodyClass="High Metal Content Body")
         wait("discoveryAlerts_frame",visible=True,discoveryRows="HMC · BIO SIGNALS",discoveryTarget=body,discoveryGain="3 BIO SIGNALS")
         wait("discoveryLog_frame",visible=True,logCount="1 EVENTS")
+        burst=deepcopy(survey_payload)
+        for i,atmosphere,shown in ((1,"thinCarbonDioxide","Thin Carbon Dioxide Atmosphere"),(2,"hot sulfur dioxide atmosphere","Hot Sulphur Dioxide Atmosphere"),(3,"none","No Atmosphere")):
+            burst["survey"]["bodyIntel"].update(name=burst["survey"]["system"]+" Scan "+str(i),focus="last_observed",atmosphere=atmosphere)
+            send(burst)
+            wait("bodyIntelligence_frame",visible=True,bodyName=burst["survey"]["system"]+" Scan "+str(i),bodyFocus="LAST AVAILABLE SCAN",bodyAtmosphere=shown)
         dense=deepcopy(survey_payload)
         b=dense["survey"]["biology"]
         b.update(signals=6,species="Bacterium Alcyoneum",samples=2,baseEstimate=1658500,requiredMeters=500,nearestMeters=321.4,nearestBearing=270,rosterMore=2,roster=[

@@ -121,6 +121,33 @@ def expected(frame,kind):
         credits(totals.get("potentialFirstLoggedBonus")),credits(totals.get("confirmedVistaSales"),False),
         qty(totals["uncertainValues"])+" SPECIES WITH UNCERTAIN VALUE" if totals.get("uncertainValues",0)>0 else "",roster_text(bio))))
 
+def survey_display_scope(projected,kind):
+    """Presentation identity, not a telemetry cache or permission grant.
+
+    An FSS sequence replaces informational scan data within one system.
+    A panel explicitly marked LAST AVAILABLE SCAN may update atomically
+    without ghosting on every new body. Keep strict body/focus identity for
+    actual surface/destination guidance and all active sample information.
+    """
+    s=projected.get("survey")
+    if not s:return None
+    if kind=="discoveryAlerts":
+        major=s["discoveries"].get("banner")
+        return (s["system"],"bio" if major["kind"] in ("hmc_bio","bio_signals") else major["kind"],major["name"],major["timestamp"]) if major else None
+    e=s.get("expedition",{})
+    b=s.get("biology",{})
+    r=s.get("bodyIntel",{})
+    base=(s["system"],s["historicalOnly"],e.get("startedAt"))
+    if kind=="bodyIntelligence":
+        focus=r.get("focus")
+        return base+(focus,None if focus=="last_observed" else r.get("name"))
+    if kind=="exobiology":
+        focus=b.get("focus")
+        passive=focus=="last_observed" and not any(k in b for k in ("species","samples","requiredMeters","nearestMeters","nearestBearing"))
+        return base+(focus,None if passive else b.get("body"),None if passive else b.get("species"))
+    return base
+
+
 class SurveyInstrumentPanel(MiningPanel):
     def on_load(self,ok):
         if not ok:
@@ -187,16 +214,7 @@ class SurveyInstrumentPanel(MiningPanel):
         projected=projection(frame,self.kind)
         if self.kind=="discoveryAlerts" and not self.allowed(frame,self.kind):
             projected={"schema":1,"connected":False}
-        def scope_for(projected):
-            s=projected.get("survey")
-            if not s:return None
-            if self.kind=="discoveryAlerts":
-                major=s["discoveries"].get("banner")
-                return (s["system"],"bio" if major["kind"] in ("hmc_bio","bio_signals") else major["kind"],major["name"],major["timestamp"]) if major else None
-            e=s.get("expedition",{})
-            b=s.get("biology",{})
-            return (s["system"],s["historicalOnly"],e.get("startedAt"),b.get("body"),b.get("species"),(s.get("bodyIntel") or {}).get("name"))
-        scope=scope_for(projected)
+        scope=survey_display_scope(projected,self.kind)
         if self.kind=="exobiology" and not self.pending:self.configure_bio_scale()
         self.begin_presentation(frame,self.kind,scope!=self.body,strict=self.kind=="discoveryAlerts")
         if self.kind=="discoveryAlerts" and scope is None:
@@ -255,7 +273,7 @@ class SurveyInstrumentPanel(MiningPanel):
             if self.kind=="discoveryAlerts" and (scope is None or not same or not self.allowed(current,self.kind)):
                 self.hide()
             else:
-                self.finish_presentation(self.kind,same or scope is not None and scope_for(latest)==scope,scope)
+                self.finish_presentation(self.kind,same or scope is not None and survey_display_scope(latest,self.kind)==scope,scope)
             if self.kind=="exobiology":result["bioZoom"]=self.view.zoomFactor()
             self.report(event=self.kind+"_frame",visible=self.widget.isVisible(),**result)
             self.present_scan_completion()

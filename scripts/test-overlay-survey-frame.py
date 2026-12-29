@@ -180,6 +180,62 @@ for i in range(40):
     orbital["status"]["hasLatLong"]=bool(i%2)
     p=assert_focus(orbital,other_name,"destination")
     assert p["biology"]["signals"]==1 and "species" not in p["biology"]
+# FSS mode must show the latest actual scan, not alternate between the
+# approach destination and scan targets. The informational panel's scope
+# stays stable across a stream of names, but not across real body guidance.
+from qt_live_survey_instruments import survey_display_scope
+fss=deepcopy(orbital)
+fss["status"].update(association="current_journal_session",guiFocus=9,supercruise=True)
+fss["exploration"]["bodies"][1]["lastDataAcquiredAt"]="2026-12-14T23:59:10Z"
+fss["exploration"]["bodies"][0].pop("atmosphere")
+fss["exploration"]["bodies"][0]["atmosphereType"]="thinCarbonDioxide"
+a=assert_focus(fss,bio_body,"last_observed")
+assert expected(instrument_projection({**nav,"survey":a},"bodyIntelligence"),"bodyIntelligence")["bodyAtmosphere"]=="Thin Carbon Dioxide Atmosphere"
+sa=survey_display_scope(instrument_projection({**nav,"survey":a},"bodyIntelligence"),"bodyIntelligence")
+fss["exploration"]["bodies"][1]["lastDataAcquiredAt"]="2026-12-14T23:59:45Z"
+b=assert_focus(fss,other_name,"last_observed")
+sb=survey_display_scope(instrument_projection({**nav,"survey":b},"bodyIntelligence"),"bodyIntelligence")
+assert sa==sb and a["bodyIntel"]["name"]!=b["bodyIntel"]["name"]
+fss["status"]["guiFocus"]=0
+c=assert_focus(fss,other_name,"destination")
+assert survey_display_scope(instrument_projection({**nav,"survey":c},"bodyIntelligence"),"bodyIntelligence")!=sb
+assert survey_display_scope({"schema":1,"connected":False},"bodyIntelligence") is None
+fss["status"].update(guiFocus=9,association="unverified")
+assert_focus(fss,other_name,"destination")
+# Passive FSS biology keeps its frame while informational bodies change;
+# a specimen with sample guidance, a destination, or a new system does not.
+def passive_scope(body,**extra):
+    return survey_display_scope({"survey":{"system":name,"historicalOnly":False,
+        "biology":{"body":body,"focus":"last_observed",**extra}}},"exobiology")
+assert passive_scope(bio_body)==passive_scope(other_name)
+assert passive_scope(bio_body,species="Stratum",samples=1)!=passive_scope(other_name,species="Stratum",samples=1)
+# Exercise the actual shared native presentation gate without a Qt window.
+from types import SimpleNamespace
+from qt_live_mining import MiningPanel
+actions=[]
+panel=SimpleNamespace(widget=SimpleNamespace(isVisible=lambda:True),presentation_allowed=True,
+    last=a,body=sa,ghost=False,_focus_opacity=1.,base_opacity=1.,
+    allowed=MiningPanel.allowed,dim=lambda:actions.append("dim"),hide=lambda:actions.append("hide"))
+ready={"connected":True,"presentationPanels":["bodyIntelligence"]}
+MiningPanel.begin_presentation(panel,ready,"bodyIntelligence",sb!=panel.body)
+assert not actions
+MiningPanel.begin_presentation(panel,ready,"bodyIntelligence",True)
+assert actions==["dim"]
+MiningPanel.begin_presentation(panel,{"connected":False},"bodyIntelligence",True)
+assert actions==["dim","hide"]
+# Explicit FSS operation keeps exploration emphasis when a route is active.
+from activity_focus import candidates
+focus_frame={**nav,"presentationPanels":["explorationSummary","bodyIntelligence","exobiology","discoveryLog"],
+             "connected":True,"navigation":{"active":True},"survey":{"historicalOnly":False}}
+focus_snapshot={"source":"standalone-scout-hud-compatibility","system":system,
+    "supportedCapabilities":["combatTarget"],"target":None,
+    "status":{"association":"current_journal_session","systemAddress":system["address"],
+        "timestamp":NOW.isoformat(),"inDanger":False,"supercruise":True,"guiFocus":0}}
+modes={k:"intelligent" for k in focus_frame["presentationPanels"]}
+assert "bodyIntelligence" in candidates(focus_frame,focus_snapshot,modes,0,now=NOW)
+focus_snapshot["status"]["guiFocus"]=9
+assert not set(candidates(focus_frame,focus_snapshot,modes,0,now=NOW)).intersection(modes)
+print("FSS: verified scan focus, compact atmosphere, stable informational scope and strict guidance transitions passed")
 # Normal powered flight must also respect an explicit target.
 orbital["status"].update(supercruise=False,hasLatLong=True)
 assert_focus(orbital,other_name,"destination")

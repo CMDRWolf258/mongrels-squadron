@@ -201,6 +201,18 @@ def _body_focus(survey,snapshot,system,historical,now,surface=None):
     if local and grounded and (not modern or
             reason in ("surface_fields_missing","status_read_gap")):
         return choose(current,"surface")
+    # Frontier Status.json GuiFocus=9 is FSS. In this explicit mode the
+    # selected flight destination and transient Status body are not evidence
+    # of which body the scanner just resolved. Keep the latest personal scan
+    # labelled LAST AVAILABLE SCAN, not a surface or flight destination.
+    fss=(fresh_status and cruising and not grounded
+         and status.get("association")=="current_journal_session"
+         and address(status.get("systemAddress"))==address(system.get("address"))
+         and type(status.get("guiFocus")) is int and status["guiFocus"]==9)
+    if fss:
+        if not scoped:return None
+        r=max(scoped,key=lambda x:(x[1],x[0]["name"].casefold()))[0]
+        return choose(label(r.get("name")),"last_observed",body_id(r.get("bodyId")))
     dest=mapping(status.get("destination"));dn=label(dest.get("name"));did=body_id(dest.get("bodyId"))
     if fresh_status and dn and did is not None and address(dest.get("systemAddress"))==address(system.get("address")):
         return choose(dn,"destination",did)
@@ -242,6 +254,10 @@ def _body_intel(selection):
     name,focus,r,_=selection
     if r is None:return {"name":name,"focus":focus}
     out={**r,"focus":focus}
+    # Compact AtmosphereType is useful when a descriptive Atmosphere is
+    # absent. Do not guess pressure/thickness from composition.
+    if not label(out.get("atmosphere")) and label(r.get("atmosphereType")):
+        out["atmosphere"]=r["atmosphereType"]
     # Scout omits personallyMapped entirely until a personal DSS completes.
     # Its computed mappingStatus distinguishes that absence from a mapped
     # record; mirror the existing ledger's own ownership interpretation.
