@@ -1007,6 +1007,8 @@ def _body_view(body: dict[str, Any]) -> dict[str, Any]:
     extra_min = max(0, mapped_min - scan) if owned_scan and not owned_map and mapped_min is not None and scan is not None else None
     extra_max = max(0, mapped_max - scan) if owned_scan and not owned_map and mapped_max is not None and scan is not None else None
     result = dict(body)
+    result.pop("cartoEmptyBaseline",None)
+    result.pop("cartoNamedBaseline",None)
     result.update({
         "currentValue": current,
         "mappedValue": mapped,
@@ -1240,6 +1242,32 @@ class Surveyor:
                     total INTEGER NOT NULL, timestamp TEXT NOT NULL,
                     PRIMARY KEY(commander, digest)
                 );
+                CREATE TABLE IF NOT EXISTS carto_sale_audit (
+                    commander TEXT NOT NULL, digest TEXT NOT NULL,
+                    timestamp TEXT NOT NULL, batch_key TEXT NOT NULL,
+                    scope TEXT NOT NULL, model TEXT NOT NULL,
+                    estimate INTEGER, base INTEGER, bonus INTEGER, paid INTEGER,
+                    known_systems INTEGER NOT NULL, reported_systems INTEGER NOT NULL,
+                    prior_unattributed INTEGER NOT NULL,
+                    PRIMARY KEY(commander, digest)
+                );
+                CREATE INDEX IF NOT EXISTS ix_carto_audit_latest
+                    ON carto_sale_audit(commander,timestamp);
+                CREATE INDEX IF NOT EXISTS ix_carto_audit_batch
+                    ON carto_sale_audit(commander,batch_key);
+                -- Append-only user-attested empty-portfolio checkpoints. No
+                -- synthetic sale receipts or edits to historical credits.
+                CREATE TABLE IF NOT EXISTS carto_checkpoints (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT, commander TEXT NOT NULL,
+                    confirmed_at TEXT NOT NULL, capture_id TEXT NOT NULL,
+                    dock_key TEXT NOT NULL, model TEXT NOT NULL,
+                    estimate INTEGER, base INTEGER, bonus INTEGER, paid INTEGER,
+                    receipts INTEGER NOT NULL, unpriced INTEGER NOT NULL,
+                    qualification TEXT NOT NULL, sale_cursor INTEGER NOT NULL,
+                    audit_cursor INTEGER NOT NULL
+                );
+                CREATE INDEX IF NOT EXISTS ix_carto_checkpoints
+                    ON carto_checkpoints(commander,id);
                 CREATE TABLE IF NOT EXISTS expeditions (
                     id INTEGER PRIMARY KEY AUTOINCREMENT,
                     commander TEXT NOT NULL,
@@ -1352,23 +1380,152 @@ class Surveyor:
                 (cmdr, address, body_id, encoded),
             )
 
+    @staticmethod
+    def _carto_checkpoint(conn, commander):
+        return conn.execute("SELECT * FROM carto_checkpoints WHERE commander=? ORDER BY id DESC LIMIT 1",
+                            (commander,)).fetchone()
+
+    @staticmethod
+    def _carto_increment(raw, viewed, cutoff, named=False):
+        """Newly acquired personal scan/DSS value since a verified empty point.
+
+        Repeat scans and changes to already sold model metadata do not make
+        a body payable again. Mapping an earlier scan earns only its increment.
+        None means new unpriced data, not zero. False means no new data.
+        """
+        if not _countable_fss_body(raw) or _text(raw.get("lastDataAcquiredAt")) <= cutoff:
+            return False
+        baseline = raw.get("cartoEmptyBaseline")
+        named_baseline = raw.get("cartoNamedBaseline")
+        if named and isinstance(named_baseline,dict) and _text(named_baseline.get("at"))>cutoff:
+            baseline=named_baseline
+        baseline = baseline if isinstance(baseline, dict) else {}
+        scan, mapped = bool(raw.get("personallyScanned")), bool(raw.get("personallyMapped"))
+        if not (scan and not baseline.get("scan") or mapped and not baseline.get("mapped")):
+            return False
+        value = viewed.get("currentValue")
+        previous = baseline.get("value")
+        if type(value) is not int or (baseline.get("scan") or baseline.get("mapped")) and type(previous) is not int:
+            return None
+        # Unknown probe efficiency is an upper-bound mapping estimate. It
+        # remains useful for display but cannot qualify a calibration interval.
+        return max(0, value - (previous if type(previous) is int else 0))
+
+    def confirm_carto_empty(self, commander, capture_id, dock_key):
+        """Commit only after the native owner confirms an observed empty UC
+        portfolio in the same qualified dock context. A first or interrupted
+        checkpoint establishes a baseline, not a calibration sample.
+        """
+        if not commander or not isinstance(capture_id,str) or not capture_id or not isinstance(dock_key,str) or not dock_key:
+            raise ValueError("carto_checkpoint_context")
+        with self.lock, self._connect() as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            previous = self._carto_checkpoint(conn,commander)
+            now = self._utc_now()
+            sale_cursor = conn.execute("SELECT COALESCE(MAX(rowid),0) FROM sales WHERE commander=?", (commander,)).fetchone()[0]
+            audit_cursor = conn.execute("SELECT COALESCE(MAX(rowid),0) FROM carto_sale_audit WHERE commander=?", (commander,)).fetchone()[0]
+            # A repeated confirmation in the same dock without new sale receipts
+            # is harmless/idempotent. Restarting capture can still re-establish
+            # a baseline after a genuine coverage break.
+            if previous is not None and previous["capture_id"]==capture_id and previous["dock_key"]==dock_key and previous["sale_cursor"]==sale_cursor and previous["audit_cursor"]==audit_cursor:
+                return dict(previous)
+            if previous is not None and now <= previous["confirmed_at"]:
+                raise ValueError("carto_checkpoint_time")
+            estimate=0
+            unpriced=0
+            # Keep only a latest body baseline, not a duplicate full ledger per
+            # trip. Historical bodies and their original flags remain intact.
+            for row in conn.execute("SELECT address,body_id,info FROM bodies WHERE commander=?", (commander,)):
+                raw=json.loads(row["info"])
+                viewed=_body_view(raw)
+                if previous is not None:
+                    increment=self._carto_increment(raw,viewed,previous["confirmed_at"])
+                    if increment is None or (increment is not False and raw.get("personallyMapped") and raw.get("mappingEfficiency") is None):
+                        unpriced+=1
+                    if type(increment) is int:
+                        estimate+=increment
+                baseline={"scan":bool(raw.get("personallyScanned")), "mapped":bool(raw.get("personallyMapped")),
+                          "value":viewed.get("currentValue")}
+                if (baseline!=raw.get("cartoEmptyBaseline") and (baseline["scan"] or baseline["mapped"])) or "cartoNamedBaseline" in raw:
+                    raw.pop("cartoNamedBaseline",None)
+                    raw["cartoEmptyBaseline"]=baseline
+                    self._save(conn,"bodies",commander,row["address"],raw,row["body_id"])
+            base=bonus=paid=None
+            receipts=0
+            status="baseline"
+            if previous is not None:
+                # Match every receipt in this interval against the prospective
+                # audit. Neither a historical sale nor a missing amount can be
+                # promoted into a calibration sample. Row boundaries also catch
+                # another receipt with the same timestamp as the checkpoint.
+                rows=conn.execute(
+                    "SELECT a.*,s.total AS authoritative,s.rowid AS sale_row FROM carto_sale_audit a "
+                    "LEFT JOIN sales s ON s.commander=a.commander AND s.digest=a.digest "
+                    "WHERE a.commander=? AND a.rowid>? ORDER BY a.rowid",
+                    (commander,previous["audit_cursor"])).fetchall()
+                count=conn.execute("SELECT COUNT(*) FROM sales WHERE commander=? AND rowid>?",
+                                   (commander,previous["sale_cursor"])).fetchone()[0]
+                receipts=len(rows)
+                complete=(receipts==count and all(
+                    r["sale_row"] is not None and r["sale_row"]>previous["sale_cursor"]
+                    and r["timestamp"]>=previous["confirmed_at"] and r["timestamp"]<=now
+                    and r["model"]==MODEL and r["base"] is not None and r["bonus"] is not None
+                    and r["paid"] is not None and r["paid"]==r["authoritative"] for r in rows))
+                if complete and rows:
+                    base=sum(r["base"] for r in rows);bonus=sum(r["bonus"] for r in rows);paid=sum(r["paid"] for r in rows)
+                if previous["capture_id"]!=capture_id or previous["model"]!=MODEL:
+                    status="coverage_gap"
+                elif not complete or not rows:
+                    status="incomplete_receipts" if count or rows or estimate else "no_activity"
+                elif unpriced:
+                    status="unpriced_data"
+                elif any(self._carto_amount(v) is None for v in (estimate,base,bonus,paid,base+bonus)):
+                    status="incomplete_receipts"
+                    base=bonus=paid=None
+                elif estimate<1000000 or base+bonus<1000000:
+                    status="small_sample"
+                else:
+                    status="qualified"
+            conn.execute("INSERT INTO carto_checkpoints(commander,confirmed_at,capture_id,dock_key,model,estimate,base,bonus,paid,receipts,unpriced,qualification,sale_cursor,audit_cursor) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                         (commander,now,capture_id,dock_key,MODEL,self._carto_amount(estimate) if previous is not None else None,
+                          self._carto_amount(base),self._carto_amount(bonus),self._carto_amount(paid),receipts,unpriced,status,sale_cursor,audit_cursor))
+            # Derived unsold balance only. Do not delete discoveries, touch
+            # lifetime payments or alter expedition/biology accounting.
+            for row in conn.execute("SELECT address,info FROM systems WHERE commander=?", (commander,)):
+                info=json.loads(row["info"])
+                if info.get("estimatedOutstanding")!=0 or info.get("valueCoverage")!=0 or info.get("cartoUncertainOutstanding",0)!=0:
+                    info["estimatedOutstanding"]=0
+                    info["valueCoverage"]=0
+                    info["cartoUncertainOutstanding"]=0
+                    self._save(conn,"systems",commander,row["address"],info)
+            return dict(self._carto_checkpoint(conn,commander))
+
     def _revalue_system(self, conn: sqlite3.Connection, commander: str, address: str) -> None:
         info = self._load(conn, "systems", commander, address)
-        sold_at = _text(info.get("lastKnownSaleAt"))
+        checkpoint = self._carto_checkpoint(conn,commander)
+        cutoff = checkpoint["confirmed_at"] if checkpoint is not None else ""
+        sold_at = max(_text(info.get("lastKnownSaleAt")),cutoff)
         total = 0
         counted = 0
+        uncertain = 0
         for row in conn.execute(
             "SELECT info FROM bodies WHERE commander=? AND address=?", (commander, address)
         ):
-            body = _body_view(json.loads(row["info"]))
+            raw = json.loads(row["info"])
+            body = _body_view(raw)
             acquired_at = _text(body.get("lastDataAcquiredAt"))
             if sold_at and acquired_at and acquired_at <= sold_at:
                 continue
-            if body["currentValue"] is not None:
-                total += body["currentValue"]
+            value = self._carto_increment(raw,body,cutoff,named=True) if checkpoint is not None else body["currentValue"]
+            if checkpoint is not None and (value is None or (value is not False and raw.get("personallyMapped") and raw.get("mappingEfficiency") is None)):
+                uncertain += 1
+            if type(value) is int:
+                total += value
                 counted += 1
         info["estimatedOutstanding"] = total
         info["valueCoverage"] = counted
+        if checkpoint is not None:
+            info["cartoUncertainOutstanding"] = uncertain
         self._save(conn, "systems", commander, address, info)
 
     @staticmethod
@@ -1405,7 +1562,9 @@ class Surveyor:
         except (ValueError, AttributeError):
             return
         system = self._load(conn, "systems", commander, address)
-        sold_at = _text(system.get("lastKnownSaleAt"))
+        checkpoint = self._carto_checkpoint(conn,commander)
+        cutoff = checkpoint["confirmed_at"] if checkpoint is not None else ""
+        sold_at = max(_text(system.get("lastKnownSaleAt")),cutoff)
         for row in conn.execute(
             "SELECT body_id,info FROM bodies WHERE commander=? AND address=?",
             (commander, address),
@@ -1413,7 +1572,7 @@ class Surveyor:
             raw = json.loads(row["info"])
             viewed = _body_view(raw)
             acquired = _text(raw.get("lastDataAcquiredAt"))
-            amount = _int(viewed.get("currentValue"))
+            amount = self._carto_increment(raw,viewed,cutoff,named=True) if checkpoint is not None else _int(viewed.get("currentValue"))
             if not viewed.get("personallyScanned") or amount is None or amount <= 0:
                 continue
             if not acquired or (sold_at and acquired <= sold_at):
@@ -1663,9 +1822,94 @@ class Surveyor:
             self._capture_prestart_candidates(conn, commander, session, active)
         return {"applied": True}
 
+    @staticmethod
+    def _carto_amount(value: Any) -> int | None:
+        # Journal amounts must be explicit. Missing fields aren't zero credits.
+        return value if type(value) is int and 0 <= value <= 10**15 else None
+
+    def _audit_carto_sale(self, conn, commander, digest, event, address, dock):
+        """Freeze prospective diagnostic evidence before any sale reconciliation.
+
+        Never infer the set of sold systems from MultiSell.Discovered, or use
+        an earlier portfolio estimate as if it described a single page.
+        These rows do not change credits, valuation formulas or outstanding data.
+        """
+        timestamp = event.get("timestamp")
+        try:
+            sold = datetime.fromisoformat(timestamp.replace("Z", "+00:00"))
+            if sold.tzinfo is None:
+                return
+        except (AttributeError, TypeError, ValueError):
+            return
+        names = event.get("Systems") if event.get("event") == "SellExplorationData" else None
+        named = isinstance(names, list) and 0 < len(names) <= 1000
+        requested = []
+        if named:
+            requested = [_text(item.get("SystemName") if isinstance(item, Mapping) else item).casefold()
+                         if isinstance(item, (str, Mapping)) else "" for item in names]
+        scope = "named_partial" if named else "portfolio"
+        batch = "receipt:" + digest
+        checkpoint = self._carto_checkpoint(conn,commander)
+        if not named and isinstance(dock, Mapping):
+            market = dock.get("marketId")
+            try:
+                docked = datetime.fromisoformat(dock.get("timestamp", "").replace("Z", "+00:00"))
+                if (isinstance(market, str) and market.isascii() and market.isdigit()
+                        and 0 < int(market) < 2**64 and docked.tzinfo is not None and docked <= sold):
+                    parts = [address, market, docked.isoformat(), MODEL]
+                    if checkpoint is not None:
+                        parts.append(checkpoint["id"])
+                    material = json.dumps(parts, separators=(",", ":"))
+                    batch = "dock:" + hashlib.sha256(material.encode()).hexdigest()
+            except (AttributeError, TypeError, ValueError, OverflowError):
+                pass
+        earlier = conn.execute(
+            "SELECT estimate,known_systems,reported_systems,prior_unattributed "
+            "FROM carto_sale_audit WHERE commander=? AND batch_key=? "
+            "ORDER BY rowid LIMIT 1", (commander, batch)).fetchone()
+        if earlier is not None:
+            estimate, known, reported, prior = tuple(earlier)
+        else:
+            prior = int(conn.execute(
+                "SELECT EXISTS(SELECT 1 FROM sales s LEFT JOIN carto_sale_audit a "
+                "ON a.commander=s.commander AND a.digest=s.digest WHERE s.commander=? "
+                "AND s.rowid>? AND (a.digest IS NULL OR (a.scope!='named' AND a.batch_key!=?)))",
+                (commander, checkpoint["sale_cursor"] if checkpoint is not None else 0,batch)).fetchone()[0])
+            # One pass over the same stored estimates used by the unsold balance,
+            # only at the first receipt in a sale group, never on HUD polling.
+            values = {}
+            portfolio = covered = 0
+            for row in conn.execute("SELECT info FROM systems WHERE commander=?", (commander,)):
+                info = json.loads(row["info"])
+                value = self._carto_amount(info.get("estimatedOutstanding"))
+                coverage = self._carto_amount(info.get("valueCoverage"))
+                if named:
+                    name = _text(info.get("name")).casefold()
+                    if name in requested:
+                        values.setdefault(name, []).append(value if coverage and value is not None else None)
+                elif coverage and value is not None:
+                    portfolio += value
+                    covered += 1
+            if named:
+                matched = [values[name][0] for name in set(requested) if name
+                           and len(values.get(name, [])) == 1 and values[name][0] is not None]
+                known, reported = len(matched), len(requested)
+                estimate = self._carto_amount(sum(matched)) if matched else None
+                if known == reported:
+                    scope = "named"
+            else:
+                known, reported = covered, 0
+                estimate = self._carto_amount(portfolio) if covered else None
+        conn.execute("INSERT INTO carto_sale_audit VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                     (commander, digest, timestamp, batch, scope, MODEL, estimate,
+                      self._carto_amount(event.get("BaseValue")),
+                      self._carto_amount(event.get("Bonus")),
+                      self._carto_amount(event.get("TotalEarnings")), known, reported, prior))
+
     def apply(self, commander: str, event: Mapping[str, Any], fallback_system: str = "",
               fallback_address: Any = None, *, historic: bool = False,
-              position: Any = None, defer_snapshot: bool = False) -> dict[str, Any] | None:
+              position: Any = None, defer_snapshot: bool = False,
+              carto_dock: Mapping[str, Any] | None = None) -> dict[str, Any] | None:
         """Apply journal truth; batch callers may request one snapshot after the drain.
 
         Deferral affects only readback, not live alerts, accounting or commits.
@@ -1764,6 +2008,15 @@ class Surveyor:
                     detail=f"{count} reported bodies" if count is not None and count>=0 else "")
             revalue_systems = set()
             if kind in {"SellExplorationData", "MultiSellExplorationData"}:
+                if not historic:
+                    # Diagnostic failures must never block the authoritative payout.
+                    conn.execute("SAVEPOINT carto_accuracy")
+                    try:
+                        self._audit_carto_sale(conn, commander, digest, event, address, carto_dock)
+                    except (ValueError, TypeError, OverflowError, sqlite3.Error, RecursionError):
+                        conn.execute("ROLLBACK TO carto_accuracy")
+                    finally:
+                        conn.execute("RELEASE carto_accuracy")
                 amount = _int(event.get("TotalEarnings"))
                 if amount is not None and amount >= 0:
                     conn.execute(
@@ -1783,6 +2036,16 @@ class Surveyor:
                         if previous.get("name", "").casefold() == sale_name.casefold():
                             previous["lastKnownSaleAt"] = max(timestamp, _text(previous.get("lastKnownSaleAt")))
                             previous["salesPartiallyReconciled"] = True
+                            checkpoint = self._carto_checkpoint(conn,commander)
+                            if checkpoint is not None and timestamp>checkpoint["confirmed_at"] and not historic:
+                                for b in conn.execute("SELECT body_id,info FROM bodies WHERE commander=? AND address=?",
+                                                      (commander,record["address"])):
+                                    raw=json.loads(b["info"])
+                                    if (_text(raw.get("lastDataAcquiredAt"))<=timestamp and
+                                            (raw.get("personallyScanned") or raw.get("personallyMapped"))):
+                                        raw["cartoNamedBaseline"]={"at":timestamp,"scan":bool(raw.get("personallyScanned")),
+                                                                    "mapped":bool(raw.get("personallyMapped")),"value":_body_view(raw)["currentValue"]}
+                                        self._save(conn,"bodies",commander,record["address"],raw,b["body_id"])
                             self._save(conn, "systems", commander, record["address"], previous)
                             revalue_systems.add(record["address"])
                             if record["address"] == address:
@@ -1838,13 +2101,15 @@ class Surveyor:
                             body["genusSource"] = "Frontier Scan"
                         if body["scanType"] not in {"NavBeaconDetail", "External"}:
                             body["personallyScanned"] = True
-                            body["lastDataAcquiredAt"] = max(timestamp, _text(body.get("lastDataAcquiredAt")))
+                            if not prior.get("personallyScanned") or not body.get("lastDataAcquiredAt") or self._carto_checkpoint(conn,commander) is None:
+                                body["lastDataAcquiredAt"] = max(timestamp, _text(body.get("lastDataAcquiredAt")))
                     elif kind == "SAAScanComplete":
                         body["personallyMapped"] = True
                         used, target = _int(event.get("ProbesUsed")), _int(event.get("EfficiencyTarget"))
                         if used is not None and target is not None:
                             body["mappingEfficiency"] = used <= target
-                        body["lastDataAcquiredAt"] = max(timestamp, _text(body.get("lastDataAcquiredAt")))
+                        if not prior.get("personallyMapped") or not body.get("lastDataAcquiredAt") or self._carto_checkpoint(conn,commander) is None:
+                            body["lastDataAcquiredAt"] = max(timestamp, _text(body.get("lastDataAcquiredAt")))
                     elif kind == "Disembark":
                         if event.get("OnPlanet") is True:
                             if event.get("FirstFootfall") is True:
@@ -2130,14 +2395,18 @@ class Surveyor:
             discovery = "new_body_candidates"
         else:
             discovery = "unknown"
-        unsold = covered = 0
+        unsold = covered = uncertain = 0
         for row in conn.execute("SELECT info FROM systems WHERE commander=?", (commander,)):
             estimate = json.loads(row["info"])
             unsold += max(0, _int(estimate.get("estimatedOutstanding")) or 0)
             covered += max(0, _int(estimate.get("valueCoverage")) or 0)
+            uncertain += max(0,_int(estimate.get("cartoUncertainOutstanding")) or 0)
         sale_total = conn.execute(
             "SELECT COALESCE(SUM(total),0) AS total FROM sales WHERE commander=?", (commander,)
         ).fetchone()["total"]
+        checkpoint = self._carto_checkpoint(conn,commander)
+        pending_sale = bool(conn.execute("SELECT 1 FROM sales WHERE commander=? AND rowid>? LIMIT 1",
+                           (commander,checkpoint["sale_cursor"])).fetchone()) if checkpoint is not None else bool(sale_total)
         comparisons = conn.execute(
             "SELECT address,observed_actual,model_estimate FROM carto_reference WHERE commander=?",
             (commander,),
@@ -2225,11 +2494,12 @@ class Surveyor:
             "targetDirector": _target_director(countable_bodies, director_advisor, bio_rows),
             "confirmedSalesLifetime": sale_total,
             "confirmedSalesBasis": "Frontier journal TotalEarnings; may include bonuses",
-            "unsoldEstimate": unsold if covered else None,
+            "unsoldEstimate": unsold if covered or checkpoint is not None and not uncertain else None,
             "unsoldValueCoverage": covered,
             "unsoldEstimateStatus": (
-                "incomplete_sale_reconciliation" if sale_total else
-                "estimated_from_scanned_journal_bodies"
+                "incomplete_sale_reconciliation" if pending_sale else
+                "incomplete_valuation" if checkpoint is not None and uncertain else
+                "estimated_from_confirmed_empty_checkpoint" if checkpoint is not None else "estimated_from_scanned_journal_bodies"
             ),
             "cartographicEstimateExcludes": [
                 "system_completion_bonuses", "powerplay_or_station_modifiers",

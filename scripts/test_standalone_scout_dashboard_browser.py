@@ -1167,6 +1167,54 @@ def verify_expedition(page, data):
     assert page.locator("#journal-payouts").evaluate("e=>e.childElementCount")==0
     assert page.locator("#journal-refresh").is_enabled()
     assert page.locator("#journal-title").inner_text()=="Expedition journal"
+    # Accuracy is visible without an active expedition, never presented as
+    # a proven model error for anonymous/paginated or previously unresolved sales.
+    audit={"time":"2026-10-02T12:04:00Z","scope":"named","pages":1,
+           "knownSystems":2,"reportedSystems":2,"priorUnattributed":False,"grouped":False,
+           "estimate":2500000,"base":1000000,"bonus":500000,"paid":1700000}
+    checked=copy.deepcopy(data)
+    checked["expeditionJournal"]=project_expedition({**checked["expeditionJournal"],"cartoAudit":audit})
+    render(page,checked)
+    assert not page.locator("#journal-carto-audit").is_visible()
+    page.locator("#journal-carto-tab").click()
+    expect(page.locator("#journal-carto-audit")).to_be_visible()
+    expect(page.locator("#journal-carto-audit-result")).to_contain_text("Review recommended")
+    expect(page.locator("#journal-carto-audit-values")).to_contain_text("1,700,000 Cr")
+    assert page.locator("#journal-carto-audit").get_attribute("data-review")=="true"
+    assert not page.locator("#journal-timeline-pane").is_visible()
+    assert not page.locator("#journal-values-pane").is_visible()
+    page.locator("#journal-timeline-tab").click()
+    assert not page.locator("#journal-carto-audit").is_visible()
+    # Another observed sale is a different diagnostic scope; existing expedition
+    # records are not required to display it.
+    checked["expeditionJournal"]=project_expedition({"status":"no_expeditions","revision":13,
+        "cartoAudit":{**audit,"scope":"portfolio","reportedSystems":0,"pages":3,"grouped":True,"priorUnattributed":True}})
+    render(page,checked)
+    expect(page.locator("#journal-carto-audit")).to_be_visible()
+    expect(page.locator("#journal-carto-audit-result")).to_contain_text("Unverified scope")
+    expect(page.locator("#journal-carto-audit-coverage")).to_contain_text("Earlier sales")
+    expect(page.locator("#journal-carto-audit-date")).to_contain_text("3 receipts")
+    assert page.locator("#journal-carto-audit").get_attribute("data-review")=="false"
+    assert not page.locator("#journal-content").is_visible()
+    learning={"model":"example-model","samples":5,"state":"adjusted_preview","medianRatio":.75,"factor":.875,
+              "history":[{"at":"2026-10-02T12:10:00Z","qualification":"qualified","estimate":2000000,
+                          "base":1500000,"bonus":0,"paid":1500000,"receipts":3,"unpriced":0}]}
+    checked["expeditionJournal"]=project_expedition({**checked["expeditionJournal"],"cartoLearning":learning,
+        "cartoControls":{"canConfirm":True,"status":"idle","rawForecast":10000000,"forecastModel":"example-model"}})
+    render(page,checked)
+    expect(page.locator("#journal-carto-forecast")).to_contain_text("8,750,000 Cr")
+    expect(page.locator("#journal-carto-learning-status")).to_contain_text("5 qualified periods")
+    page.evaluate("window.testRequests=[]")
+    page.locator("#journal-carto-confirm").click()
+    assert page.evaluate("window.testRequests")==["carto_confirm_empty"]
+    checked["expeditionJournal"]["cartoControls"].update(canConfirm=False,status="pending",forecastModel="different-model")
+    render(page,checked)
+    expect(page.locator("#journal-carto-feedback")).to_contain_text("Recording confirmed")
+    assert page.locator("#journal-carto-confirm").is_disabled()
+    assert page.locator("#journal-carto-forecast").evaluate("e=>e.childElementCount")==0
+    render(page,other)
+    assert not page.locator("#journal-carto-audit").is_visible()
+    assert page.locator("#journal-carto-audit-values").evaluate("e=>e.childElementCount")==0
 
 
 def journal_timeout_setup(page,data):
