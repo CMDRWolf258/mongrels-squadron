@@ -98,6 +98,10 @@ jobs:
           python3 scripts/test_standalone_scout_snapshot_contract.py
           python3 scripts/test-scout-route-clipboard.py
           node --experimental-default-type=module scripts/smoke-hud-feed.mjs
+          node --experimental-default-type=module scripts/test-order-progress-web.mjs
+          python3 scripts/test-order-progress-coverage.py
+          python3 scripts/test-overlay-operations-layout.py
+          python3 scripts/test-overlay-operations-frame.py
           node --experimental-default-type=module scripts/smoke-hud-manifest.mjs
           python3 scripts/smoke-mongrel-hud.py
           python3 scripts/test_multi_system_mining.py

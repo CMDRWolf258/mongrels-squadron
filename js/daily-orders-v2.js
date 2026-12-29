@@ -14,6 +14,7 @@
   let cycleTimer=null;
   let cycleReloadKey='';
   let ordersPayloadCache=null;
+  let loadSequence=0;
   let reportsPayloadCache=null;
   let frontierPayloadCache=null;
 
@@ -117,6 +118,18 @@
   }
   function updateCycleTimers(){
     let expiredKey='';
+    document.querySelectorAll('[data-progress-observed-at]').forEach(node=>{
+      const age=Date.now()-Date.parse(node.dataset.progressObservedAt);
+      if(!Number.isFinite(age)||age>600000||age<-5000){
+        node.removeAttribute('data-progress-observed-at');
+        const head=node.querySelector('.mc-report-head');
+        if(head){head.querySelector('strong').textContent='PROGRESS READ EXPIRED';head.querySelector('b').textContent='Refresh to update';}
+        node.querySelector('.mc-progress-track')?.remove();
+        const line=node.querySelector('.mc-progress-coverage');
+        if(line){line.textContent='Progress read expired · refresh Mission Control';line.classList.add('is-incomplete');}
+        node.querySelectorAll('.mc-progress-sources span').forEach(el=>{el.textContent='Source read expired';});
+      }
+    });
     document.querySelectorAll('[data-cycle-target]').forEach(node=>{
       const target=node.dataset.cycleTarget||'';
       node.textContent=countdown(target);
@@ -258,18 +271,21 @@
   }
 
   async function load(){
+    const sequence=++loadSequence;
     try{
       const ordersRes=await fetch('/api/operations/orders?_='+Date.now(),{credentials:'same-origin',cache:'no-store',headers:{Accept:'application/json'}});
       if(!ordersRes.ok)return;
       const ordersPayload=await ordersRes.json();
-      ordersPayloadCache=ordersPayload;
       const [reportsRes,frontierRes]=await Promise.all([
-        fetch('/api/operations/order-reports?_='+Date.now(),{credentials:'same-origin',cache:'no-store',headers:{Accept:'application/json'}}),
-        fetch('/api/frontier/status?_='+Date.now(),{credentials:'same-origin',cache:'no-store',headers:{Accept:'application/json'}}),
+        fetch('/api/operations/order-reports?coverage=1&_='+Date.now(),{credentials:'same-origin',cache:'no-store',headers:{Accept:'application/json'}}).catch(()=>null),
+        fetch('/api/frontier/status?_='+Date.now(),{credentials:'same-origin',cache:'no-store',headers:{Accept:'application/json'}}).catch(()=>null),
       ]);
-      if(!reportsRes.ok)return;
-      const reportsPayload=await reportsRes.json();
-      const frontierPayload=frontierRes.ok?await frontierRes.json():null;
+      const rawReports=reportsRes?.ok?await reportsRes.json().catch(()=>null):null;
+      const reportsPayload=rawReports&&typeof rawReports==='object'?rawReports:{summaries:{},reports:[],progressCoverage:null};
+      const frontierPayload=frontierRes?.ok?await frontierRes.json().catch(()=>null):null;
+      if(sequence!==loadSequence)return;
+      ordersPayloadCache=ordersPayload;
+      if(reportsPayload.cycleId!==ordersPayload.cycleId){reportsPayload.summaries={};reportsPayload.verifiedSummaries={};reportsPayload.reports=[];reportsPayload.progressCoverage=null;}
       reportsPayloadCache=reportsPayload;
       frontierPayloadCache=frontierPayload;
       render(ordersPayload,reportsPayload,frontierPayload);
@@ -277,11 +293,13 @@
   }
 
   function applyReportMutation(data){
-    if(!ordersPayloadCache||!data||typeof data!=='object')return false;
+    if(!ordersPayloadCache||!data||typeof data!=='object'||data.cycleId!==ordersPayloadCache.cycleId)return false;
+    ++loadSequence;
     reportsPayloadCache={
       ...(reportsPayloadCache||{}),
       ...data,
       summaries:data.summaries||reportsPayloadCache?.summaries||{},
+      progressCoverage:{...(reportsPayloadCache?.progressCoverage||{}),manual:data.manualCoverage||null},
       reports:Array.isArray(data.reports)?data.reports:(reportsPayloadCache?.reports||[]),
     };
     render(ordersPayloadCache,reportsPayloadCache,frontierPayloadCache);
@@ -334,7 +352,10 @@
         if(spec(order).type){
           const verified=(Array.isArray(frontierPayload?.verifiedOrders)?frontierPayload.verifiedOrders:[]).find(item=>String(item.orderId)===String(order.id));
           const verifiedSquad=reportPayload?.verifiedSummaries?.[order.id]||null;
-          pair.append(reportBlock(order,reportPayload.summaries?.[order.id],reportPayload.reports||[],verified,verifiedSquad));
+          const summary=reportPayload.summaries?.[order.id];
+          const relevant=summary?.workCycleId===(cycleFor(order)?.cycleId||payload.cycleId)
+            &&summary?.revision===Math.max(1,Math.floor(Number(order.revision)||1));
+          pair.append(reportBlock(order,relevant?summary:null,relevant?reportPayload.reports||[]:[],verified,relevant?verifiedSquad:null,relevant?reportPayload.progressCoverage:null));
         }
         else{const empty=document.createElement('div');empty.className='mc-no-report';empty.innerHTML='<span>REPORTING</span><strong>No report requested</strong><p>Complete this order as briefed.</p>';pair.append(empty);}
         pairs.append(pair);
@@ -354,14 +375,24 @@
     return el;
   }
 
-  function reportBlock(order,summary,reports=[],verified=null,verifiedSquad=null){
+  function reportBlock(order,summary,reports=[],verified=null,verifiedSquad=null,coverage=null){
     const s=spec(order),squad=summary?.squad||{},viewer=summary?.viewer||{},manualScore=n(squad.score),mine=n(viewer.score),target=s.target;
     const scoutScore=n(verifiedSquad?.contribution);
     const trackedScore=manualScore+scoutScore;
-    const host=document.createElement('section');host.className='mc-report-block';host.dataset.orderId=order.id;
+    const age=Date.now()-Date.parse(coverage?.observedAt||'');
+    const fresh=Number.isFinite(age)&&age>=-5000&&age<=600000;
+    const manual=fresh?coverage?.manual?.state||'unavailable':'unavailable',scout=fresh?coverage?.verified?.state||'unavailable':'unavailable';
+    const complete=['complete','no_sources'].includes(manual)&&scout==='complete';
+    const known=manual==='complete'||manual==='partial'||scout==='complete'||scout==='partial';
+    const qualification=complete?'All known stores read · not full journal coverage':
+      scout==='no_sources'?'No linked Scout sources':known?'Incomplete source coverage':'Progress unavailable';
+    const stateText=complete?'TRACKED ':known?'RECORDED SUBTOTAL ':'PROGRESS UNAVAILABLE';
+    const sourceTime=coverage?.observedAt?localStamp(coverage.observedAt):'';
+
+    const host=document.createElement('section');host.className='mc-report-block';host.dataset.orderId=order.id;if(fresh)host.dataset.progressObservedAt=coverage.observedAt;
     if(s.blitz)host.classList.add('is-blitz');
     const progress=target&&target>0?Math.max(0,Math.min(100,(trackedScore/target)*100)):0;
-    const status=s.blitz?'OPEN · CONTINUE PUSHING':target!==null&&trackedScore>=target?'TARGET MET':target!==null?fmt(Math.max(0,target-trackedScore))+' remaining':'Reporting open';
+    const status=!complete?qualification:s.blitz?'OPEN · CONTINUE PUSHING':target!==null&&trackedScore>=target?'TARGET MET':target!==null?fmt(Math.max(0,target-trackedScore))+' remaining':'Reporting open';
     const verifiedLine=verified
       ? '<div class="mc-verified-progress"><span>YOUR SCOUT VERIFIED</span><strong>'+esc(fmt(verified.contribution)+' '+(verified.unit||''))+'</strong>'+(verified.rewardEligible?'<small>Reward preview '+esc(fmt(verified.entitlementMillions))+'M / '+esc(fmt(verified.capMillions))+'M Cr cap · preview only</small>':'<small>Verified contribution · reward rule not active</small>')+'</div>'
       : '';
@@ -369,8 +400,9 @@
     const manualSummary=mineReports.length
       ? mineReports.length+' YOUR REPORT'+(mineReports.length===1?'':'S')
       : 'OPEN IF NEEDED';
-    const sourceMeta='<div class="mc-progress-meta mc-progress-sources"><span>Scout verified squad <b>'+fmt(scoutScore)+' '+label(s.type)+'</b> · '+n(verifiedSquad?.commanderCount)+' linked CMDR'+(n(verifiedSquad?.commanderCount)===1?'':'s')+'</span><span>Manual fallback <b>'+fmt(manualScore)+' '+label(s.type)+'</b> · '+n(squad.reportCount)+' reports</span></div>';
-    host.innerHTML='<div class="mc-report-head"><strong>TRACKED '+fmt(trackedScore)+(target!==null?' / '+fmt(target):'')+' '+label(s.type)+'</strong><b>'+status+'</b></div>'+(target!==null?'<div class="mc-progress-track"><i style="width:'+progress+'%"></i></div>':'')+sourceMeta+verifiedLine+'<details class="mc-manual-report"><summary><span><strong>MANUAL REPORTING</strong><small>Only report work Scout did not capture</small></span><b>'+esc(manualSummary)+' <i aria-hidden="true">▾</i></b></summary><div class="mc-manual-report-body"><div class="mc-report-form"></div><div class="mc-report-status" aria-live="polite"></div></div></details>';
+    const sourceMeta='<div class="mc-progress-meta mc-progress-sources"><span>Scout verified squad <b>'+(['complete','partial'].includes(scout)?fmt(scoutScore)+' '+label(s.type):'—')+'</b> · '+esc(scout==='no_sources'?'No linked sources':scout==='partial'?'Partial read':scout==='complete'?'Known stores read':'Unavailable')+'</span><span>Manual fallback <b>'+(['complete','partial','no_sources'].includes(manual)?fmt(manualScore)+' '+label(s.type):'—')+'</b> · '+esc(manual==='partial'?'Partial read':manual==='unavailable'?'Unavailable':n(squad.reportCount)+' reports')+'</span></div>';
+    const coverageLine='<small class="mc-progress-coverage'+(complete?'':' is-incomplete')+'">'+esc(qualification+(sourceTime?' · '+(coverage?.cacheStatus==='hit'?'Cached Scout read ':'Scout read ')+sourceTime:''))+'</small>';
+    host.innerHTML='<div class="mc-report-head"><strong>'+stateText+((complete||known)?fmt(trackedScore)+(target!==null?' / '+fmt(target):'')+' '+label(s.type):'')+'</strong><b>'+esc(status)+'</b></div>'+(complete&&target!==null?'<div class="mc-progress-track"><i style="width:'+progress+'%"></i></div>':'')+coverageLine+sourceMeta+verifiedLine+'<details class="mc-manual-report"><summary><span><strong>MANUAL REPORTING</strong><small>Only report work Scout did not capture</small></span><b>'+esc(manualSummary)+' <i aria-hidden="true">▾</i></b></summary><div class="mc-manual-report-body"><div class="mc-report-form"></div><div class="mc-report-status" aria-live="polite"></div></div></details>';
     const form=host.querySelector('.mc-report-form');
     let editor=null;
     if(s.type==='cz')editor=czForm(order);

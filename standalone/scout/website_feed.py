@@ -44,6 +44,30 @@ def mapping(value):
     return value if isinstance(value,dict) else {}
 
 
+PROGRESS_STATES={"complete","partial","unavailable","no_sources","stale"}
+PROGRESS_LABELS={"complete":"Known stores read","partial":"Incomplete source coverage",
+                 "unavailable":"Progress unavailable","no_sources":"No linked Scout sources","stale":"Progress read expired"}
+
+def progress_fields(raw,now=None):
+    """Explicit coverage is required; fresh feed time does not qualify an older read."""
+    p=mapping(raw)
+    state=p.get("coverageState")
+    state=state if isinstance(state,str) and state in PROGRESS_STATES else "unavailable"
+    at=date(p.get("observedAt"))
+    if at is None:
+        state="unavailable"
+    elif now is not None and not -5<=(now-stamp(at)).total_seconds()<=600:
+        state="stale"
+    known=p.get("recordedSubtotal")
+    if type(known) not in (int,float) or not math.isfinite(known) or abs(known)>10**15:
+        known=None
+    return {"coverageState":state,"observedAt":at,
+            "recordedSubtotal":known if state in ("partial","no_sources") else None,
+            "current":number(p.get("current")) if state=="complete" else None,
+            "percent":number(p.get("percent"),100) if state=="complete" else None,
+            "met":p.get("met") if state=="complete" and type(p.get("met")) is bool else None}
+
+
 def project(data,owner,commander,now=None):
     now=now or datetime.now(timezone.utc)
     viewer=mapping(data.get("viewer"))
@@ -69,10 +93,13 @@ def project(data,owner,commander,now=None):
                 return result("invalid_response")
             if name=="Mission Control":
                 progress=mapping(raw.get("progress"))
+                qualified=progress_fields(progress,now)
                 clean.append({"system":text(raw.get("system")),"faction":text(raw.get("faction")),
                     "task":text(raw.get("task")),"priority":text(raw.get("priority"),40),
-                    "status":text(raw.get("status"),40),"current":number(progress.get("current")),
-                    "target":number(progress.get("target")),"unit":text(progress.get("unit"),20)})
+                    "status":text(raw.get("status"),40),"current":qualified["current"],
+                    "target":number(progress.get("target")),"unit":text(progress.get("unit"),20),
+                    "coverage":PROGRESS_LABELS[qualified["coverageState"]]+(" · cached read" if progress.get("cacheStatus")=="hit" else ""),
+                    "recordedSubtotal":qualified["recordedSubtotal"],"observedAt":qualified["observedAt"]})
             elif name=="Trade":
                 clean.append({"title":text(raw.get("title")),"commodity":text(raw.get("commodity")),
                     "origin":text(raw.get("originSystem")),"destination":text(raw.get("destinationSystem")),
@@ -135,7 +162,7 @@ def display(value):
 
 FIELD_LABELS={"profitPerTon":"Profit (Cr/t, est.)","loopProfit":"Loop Profit (Cr, est.)",
               "rewardMillions":"Reward (M Cr)","claimMine":"Assigned to Me","current":"Progress",
-              "target":"Target","updatedAt":"Updated","latestScoutAt":"Last Scouted",
+              "target":"Target","recordedSubtotal":"Recorded subtotal (not total)","observedAt":"Progress read at","updatedAt":"Updated","latestScoutAt":"Last Scouted",
               "createdAt":"Created","callsign":"Callsign"}
 
 
@@ -162,6 +189,6 @@ def lines(feed,section):
             "Returned rows displayed: "+display(len(rows))+" · Additional returned rows omitted: "+display(feed["omitted"][section]),
             "Website snapshot: "+display_time(feed["generatedAt"]),""]
     for row in rows:
-        output.extend(f"{field_label(key)}: {display_time(value) if key in ('updatedAt','latestScoutAt','createdAt') else display(value)}" for key,value in row.items())
+        output.extend(f"{field_label(key)}: {display_time(value) if key in ('updatedAt','latestScoutAt','createdAt','observedAt') else display(value)}" for key,value in row.items())
         output.append("")
     return output

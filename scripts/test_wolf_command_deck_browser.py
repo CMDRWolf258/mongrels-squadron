@@ -156,7 +156,7 @@ class Scenario:
             if path=="/api/operations/wolf-bgs":
                 route.fulfill(json=data);return
             if path=="/api/operations/order-reports":
-                route.fulfill(json={"ok":True,"canManageReports":True,"reports":[],"cycleId":"synthetic-cycle"});return
+                route.fulfill(json={"ok":True,"canManageReports":True,"reports":[],"cycleId":"synthetic-cycle","progressCoverage":{"manual":{"state":"no_sources"}}});return
             if path=="/api/operations/orders":
                 route.fulfill(json={"ok":True,"configured":True,"cycleId":"synthetic-cycle","orders":[],"viewer":data["viewer"]});return
             if path=="/api/operations/order-change-review":

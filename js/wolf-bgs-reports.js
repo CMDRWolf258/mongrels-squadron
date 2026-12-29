@@ -34,10 +34,11 @@
     const status=p.querySelector('[data-report-status]');
     status.textContent='Loading current-cycle reports…';status.dataset.state='';
     try{
-      const response=await fetch(API+'?admin=1&_='+Date.now(),{credentials:'same-origin',cache:'no-store',headers:{Accept:'application/json'}});
+      const response=await fetch(API+'?admin=1&coverage=1&_='+Date.now(),{credentials:'same-origin',cache:'no-store',headers:{Accept:'application/json'}});
       const data=await response.json().catch(()=>({}));
-      if(response.status===403||!data.canManageReports){p.hidden=true;return;}
+      if(response.status===403||response.status===401){p.hidden=true;return;}
       if(!response.ok)throw new Error(data.error||'report_load_failed');
+      if(!data.canManageReports){p.hidden=true;return;}
       p.hidden=false;
       loadedAt=Date.now();
       render(data);
@@ -50,13 +51,14 @@
   function render(data){
     const p=ensurePanel();
     const reports=Array.isArray(data.reports)?data.reports:[];
-    p.querySelector('[data-report-count]').textContent=reports.length+' REPORT'+(reports.length===1?'':'S');
+    const complete=!data.cycleId||['complete','no_sources'].includes(data.progressCoverage?.manual?.state);
+    p.querySelector('[data-report-count]').textContent=complete?reports.length+' REPORT'+(reports.length===1?'':'S'):reports.length+' RETURNED · INCOMPLETE';
     p.querySelector('[data-report-cycle]').textContent=data.cycleId?'Cycle '+shortId(data.cycleId):'No active cycle';
     const status=p.querySelector('[data-report-status]');
-    status.textContent=reports.length?'Current cycle · officer controls affect squad totals immediately.':'No reports submitted in the current cycle yet.';
-    status.dataset.state='';
+    status.textContent=!complete?'Manual report coverage incomplete. Only returned records are shown; other submissions may exist.':reports.length?'Current cycle · officer controls affect squad totals immediately.':'No reports submitted in the current cycle yet.';
+    status.dataset.state=complete?'':'error';
     const list=p.querySelector('[data-admin-report-list]');
-    if(!reports.length){list.innerHTML='<div class="wolf-admin-report-empty">No submitted reports yet.</div>';return;}
+    if(!reports.length){list.innerHTML='<div class="wolf-admin-report-empty">'+(complete?'No submitted reports yet.':'Report list unavailable or incomplete. Refresh to try again.')+'</div>';return;}
 
     const ordered=reports.slice().sort((a,b)=>{
       const system=String(a.system||'').localeCompare(String(b.system||''));

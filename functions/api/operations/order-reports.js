@@ -2,7 +2,7 @@ import { json, readSession } from '../../../lib/auth.js';
 import { HUD_SIGNAL_MISSION_PROGRESS, readHudSignal, touchHudSignal } from '../../../lib/hud-change-signals.js';
 import { invalidateKeyListCache, listKeysCached } from '../../../lib/kv-list-cache.js';
 import { aggregateVerifiedOrderTotals, matchVerifiedActivity, readCurrentOrderCycle } from '../../../lib/order-activity.js';
-import { getEvents, listFrontierAccounts } from '../../../lib/frontier.js';
+import { getEvents, listFrontierAccountsForProgress } from '../../../lib/frontier.js';
 import { orderWorkCycleId, workCycleForTimestamp } from '../../../lib/daily-order-cycle.js';
 
 const ALLOWED_ACCESS = new Set(['member', 'officer', 'site_admin']);
@@ -17,7 +17,8 @@ const WING_RESULT_WINDOW_MS = 3 * 60 * 1000;
 const SOLO_DOUBLE_TAP_WINDOW_MS = 45 * 1000;
 const REPORT_TYPES = new Set(['cz', 'inf', 'bounties', 'trade', 'exploration']);
 const CREDIT_TYPES = new Set(['bounties', 'trade', 'exploration']);
-const PROGRESS_CACHE_VERSION=1;
+const PROGRESS_CACHE_VERSION=2;
+const PROGRESS_RETRY_MS=60*1000;
 const PROGRESS_CACHE_PREFIX='order-progress-cache-v1:';
 const PROGRESS_CACHE_MAX_AGE_MS=10*60*1000;
 const PROGRESS_CACHE_TTL_SECONDS=30*24*60*60;
@@ -30,10 +31,15 @@ export async function onRequestGet({ request, env }) {
   if (!current) return reply({ ok:true, cycleId:null, summaries:{}, verifiedSummaries:{}, reports:[], canManageReports:canManage });
 
   const progress=await readOrderProgressSnapshot(env,current);
+  const query=new URL(request.url).searchParams;
+  const acceptsCoverage=query.get('coverage')==='1';
+  const wantsAdmin=query.get('admin')==='1';
+  const required=wantsAdmin&&canManage?[progress.coverage.manual.state]:[progress.coverage.manual.state,progress.coverage.verified.state];
+  if(!acceptsCoverage&&!required.every(state=>state==='complete'||state==='no_sources'))
+    return reply({ok:false,error:'progress_coverage_unavailable',progressCoverage:progress.coverage},503);
   const records=progress.records;
   const verifiedSummaries=progress.verifiedSummaries;
   const summaries = summarizeCurrent(current, records, auth.session.sub);
-  const wantsAdmin = new URL(request.url).searchParams.get('admin') === '1';
   const visible = wantsAdmin && canManage
     ? records
     : records.filter(record => recordIncludesUser(record,auth.session.sub));
@@ -43,6 +49,7 @@ export async function onRequestGet({ request, env }) {
     cycleId:cycleId(current),
     summaries,
     verifiedSummaries,
+    progressCoverage:progress.coverage,
     reports:visible.map(record => reportView(record, canManage || String(record.ownerId) === String(auth.session.sub))),
     canManageReports:canManage,
   });
@@ -181,11 +188,13 @@ export async function onRequestDelete({ request, env }) {
   await env.DAILY_ORDERS.delete(found.key);
   await touchHudSignal(env,HUD_SIGNAL_MISSION_PROGRESS);
   await invalidateKeyListCache(env,reportListCacheKey(found.storageKind==='legacy'?'legacy':'submissions',cycleId(current)));
-  const records = (await listCurrentRecords(env, current))
+  const manual=await listCurrentRecords(env,current,{withCoverage:true});
+  const records = manual.records
     .filter(record => String(record.reportId || '') !== String(found.reportId || ''));
   return reply({
     ok:true,
     action:'deleted',
+    manualCoverage:manual.coverage,
     cycleId:cycleId(current),
     summaries:summarizeCurrent(current, records, auth.session.sub),
     reports:records
@@ -195,23 +204,30 @@ export async function onRequestDelete({ request, env }) {
   });
 }
 
+// Coverage describes reads of the known stored sources, not complete Elite
+// journal coverage or proof that an unreported action did not happen.
+function coverageState(read,expected,listed){
+  if(listed&&expected===0)return 'no_sources';
+  if(listed&&read===expected)return 'complete';
+  return read>0?'partial':'unavailable';
+}
 async function summarizeVerifiedCurrent(env,current){
   try{
-    const accounts=await listFrontierAccounts(env);
-    if(!accounts.length)return {};
-    const members=await Promise.all(accounts.map(async row=>{
+    const {rows,expected,complete}=await listFrontierAccountsForProgress(env);
+    const members=await Promise.all(rows.map(async row=>{
       try{
-        const events=await getEvents(env,row.userId);
+        const events=await getEvents(env,row.userId,{requireAvailable:true});
         return {userId:row.userId,matched:matchVerifiedActivity(events,current)};
-      }catch(error){
-        console.error('Could not read one member Scout activity for Daily Orders',error);
+      }catch{
         return null;
       }
     }));
-    return aggregateVerifiedOrderTotals(members.filter(Boolean));
+    const successful=members.filter(Boolean);
+    return {verifiedSummaries:aggregateVerifiedOrderTotals(successful),
+      verified:{state:coverageState(successful.length,expected,complete),read:successful.length,expected,listed:complete}};
   }catch(error){
     console.error('Could not aggregate squad Scout progress for Daily Orders',error);
-    return {};
+    return {verifiedSummaries:{},verified:{state:'unavailable',read:0,expected:null,listed:false}};
   }
 }
 
@@ -221,21 +237,26 @@ export async function buildOrderProgressForHud(env,current,viewerId='') {
   return{
     summaries:summarizeCurrent(current,progress.records,viewerId),
     verifiedSummaries:progress.verifiedSummaries,
+    progressCoverage:progress.coverage,
   };
 }
 
 export async function readOrderProgressSnapshot(env,current,{now=new Date()}={}) {
   if(!current)return{records:[],verifiedSummaries:{},cacheStatus:'empty'};
+  const nowMs=now instanceof Date?now.getTime():new Date(now).getTime();
+  const generatedAt=new Date(Number.isFinite(nowMs)?nowMs:Date.now()).toISOString();
   const build=async()=>{
-    const [records,verifiedSummaries]=await Promise.all([
-      listCurrentRecords(env,current),
+    const [manual,scout]=await Promise.all([
+      listCurrentRecords(env,current,{withCoverage:true}),
       summarizeVerifiedCurrent(env,current),
     ]);
-    return{records,verifiedSummaries};
+    return{records:manual.records,verifiedSummaries:scout.verifiedSummaries,
+      coverage:{observedAt:generatedAt,manual:manual.coverage,verified:scout.verified}};
   };
   const kv=env?.DAILY_ORDERS;
+  const replySnapshot=(value,cacheStatus)=>({...value,coverage:{...value.coverage,cacheStatus},cacheStatus});
   if(!kv||typeof kv.get!=='function'||typeof kv.put!=='function'){
-    return{...(await build()),cacheStatus:'bypass'};
+    return replySnapshot(await build(),'bypass');
   }
 
   const currentCycle=cycleId(current);
@@ -243,28 +264,28 @@ export async function readOrderProgressSnapshot(env,current,{now=new Date()}={})
   const signal=await readHudSignal(env,HUD_SIGNAL_MISSION_PROGRESS);
   const signalToken=clean(signal?.token);
   const key=progressCacheKey(currentCycle);
-  const nowMs=now instanceof Date?now.getTime():new Date(now).getTime();
+  const qualified=value=>['complete','no_sources'].includes(value?.state);
+  const complete=value=>qualified(value?.manual)&&qualified(value?.verified);
+  const validCoverage=value=>value&&['complete','no_sources','partial','unavailable'].includes(value.manual?.state)
+    &&['complete','no_sources','partial','unavailable'].includes(value.verified?.state);
 
   try{
     const cached=await kv.get(key,{type:'json'});
     const generatedMs=Date.parse(cached?.generatedAt||'');
-    const age=Number.isFinite(nowMs)&&Number.isFinite(generatedMs)?Math.max(0,nowMs-generatedMs):Infinity;
+    const age=Number.isFinite(nowMs)&&Number.isFinite(generatedMs)?nowMs-generatedMs:Infinity;
     if(
       cached?.version===PROGRESS_CACHE_VERSION
       && cached?.cycleId===currentCycle
       && cached?.fingerprint===fingerprint
       && clean(cached?.signalToken)===signalToken
-      && age<=PROGRESS_CACHE_MAX_AGE_MS
+      && age>=0 && age<(complete(cached?.coverage)?PROGRESS_CACHE_MAX_AGE_MS:PROGRESS_RETRY_MS)
       && Array.isArray(cached?.records)
       && cached?.verifiedSummaries
       && typeof cached.verifiedSummaries==='object'
       && !Array.isArray(cached.verifiedSummaries)
+      && validCoverage(cached.coverage)&&cached.coverage.observedAt===cached.generatedAt
     ){
-      return{
-        records:cached.records,
-        verifiedSummaries:cached.verifiedSummaries,
-        cacheStatus:'hit',
-      };
+      return replySnapshot({records:cached.records,verifiedSummaries:cached.verifiedSummaries,coverage:cached.coverage},'hit');
     }
   }catch(error){
     console.error('Could not read Daily Order progress cache',error);
@@ -272,19 +293,22 @@ export async function readOrderProgressSnapshot(env,current,{now=new Date()}={})
 
   const built=await build();
   try{
+    // Keep a short explicitly degraded cache to avoid retry storms from each
+    // dashboard/HUD poll; healthy snapshots retain the original pacing.
     await kv.put(key,JSON.stringify({
       version:PROGRESS_CACHE_VERSION,
       cycleId:currentCycle,
       fingerprint,
       signalToken,
-      generatedAt:new Date(Number.isFinite(nowMs)?nowMs:Date.now()).toISOString(),
+      generatedAt,
       records:built.records,
       verifiedSummaries:built.verifiedSummaries,
+      coverage:built.coverage,
     }),{expirationTtl:PROGRESS_CACHE_TTL_SECONDS});
   }catch(error){
     console.error('Could not write Daily Order progress cache',error);
   }
-  return{...built,cacheStatus:'miss'};
+  return replySnapshot(built,'miss');
 }
 
 function progressCacheKey(currentCycle){
@@ -316,13 +340,15 @@ export function orderProgressFingerprint(current){
 }
 
 async function mutationReply(env, current, session, record, action) {
-  const listed = await listCurrentRecords(env, current);
+  const manual=await listCurrentRecords(env,current,{withCoverage:true});
+  const listed=manual.records;
   const reportId = String(record?.reportId || '');
   const records = listed.filter(item => String(item?.reportId || '') !== reportId);
   records.push(record);
   return reply({
     ok:true,
     action,
+    manualCoverage:manual.coverage,
     cycleId:cycleId(current),
     report:reportView(record, true),
     summaries:summarizeCurrent(current, records, session.sub),
@@ -429,13 +455,13 @@ async function readReportById(env, current, reportId) {
   return { key, reportId:id, storageKind:'submission', record:{...value, reportId:id, storageKind:'submission'} };
 }
 
-async function listCurrentRecords(env, current) {
+async function listCurrentRecords(env, current, {withCoverage=false}={}) {
   const cycle = cycleId(current);
   const [submissions,legacy] = await Promise.all([
-    listRecords(env,submissionPrefix(cycle),reportListCacheKey('submissions',cycle)),
-    listRecords(env,legacyCyclePrefix(cycle),reportListCacheKey('legacy',cycle)),
+    listRecords(env,submissionPrefix(cycle),reportListCacheKey('submissions',cycle),withCoverage),
+    listRecords(env,legacyCyclePrefix(cycle),reportListCacheKey('legacy',cycle),withCoverage),
   ]);
-  const newRecords = submissions.map(record => ({
+  const newRecords = (withCoverage?submissions.records:submissions).map(record => ({
     ...record,
     reportId:clean(record.reportId),
     storageKind:'submission',
@@ -443,7 +469,7 @@ async function listCurrentRecords(env, current) {
   })).filter(record => record.reportId);
 
   const currentOrderIds=new Set((Array.isArray(current.orders)?current.orders:[]).map(order=>String(order?.id||'')).filter(Boolean));
-  const legacyRecords = legacy
+  const legacyRecords = (withCoverage?legacy.records:legacy)
     .filter(record=>currentOrderIds.has(String(record?.orderId||'')))
     .map(record => ({
       ...record,
@@ -452,7 +478,13 @@ async function listCurrentRecords(env, current) {
       createdAt:record.createdAt || record.updatedAt || null,
     }));
 
-  return [...legacyRecords, ...newRecords].filter(record=>recordBelongsToCurrentWorkCycle(record,current));
+  const records=[...legacyRecords,...newRecords].filter(record=>recordBelongsToCurrentWorkCycle(record,current));
+  if(!withCoverage)return records;
+  const read=submissions.read+legacy.read;
+  const listed=submissions.listed&&legacy.listed;
+  const expected=submissions.expected===null||legacy.expected===null?null:submissions.expected+legacy.expected;
+  return {records,coverage:{state:coverageState(read,expected,listed),read,expected,listed}};
+
 }
 
 function recordBelongsToCurrentWorkCycle(record,current) {
@@ -465,7 +497,20 @@ function recordBelongsToCurrentWorkCycle(record,current) {
   return Boolean(inferred?.cycleId&&inferred.cycleId===currentId);
 }
 
-async function listRecords(env, prefix, cacheKey) {
+async function listRecords(env, prefix, cacheKey, withCoverage=false) {
+  if(withCoverage){
+    try{
+      const {keys,complete}=await listKeysCached(env,{prefix,cacheKey,maxAgeSeconds:21600,maxKeys:5000,withCoverage:true});
+      const rows=await Promise.all(keys.map(async key=>{
+        try{
+          const row=await env.DAILY_ORDERS.get(key,{type:'json'});
+          return row&&typeof row==='object'&&!Array.isArray(row)&&row.orderId?row:null;
+        }catch{return null;}
+      }));
+      const records=rows.filter(Boolean);
+      return {records,read:records.length,expected:keys.length,listed:complete};
+    }catch{return {records:[],read:0,expected:null,listed:false};}
+  }
   if (!env.DAILY_ORDERS || typeof env.DAILY_ORDERS.list !== 'function') return [];
   const keys=await listKeysCached(env,{
     prefix,
@@ -482,7 +527,7 @@ function summarizeCurrent(current, records, viewerId) {
   for (const order of Array.isArray(current.orders) ? current.orders : []) {
     const spec=reportSpec(order);
     if (!spec.type) continue;
-    out[order.id]=summarize(order, spec, records.filter(record => String(record.orderId) === String(order.id)), viewerId);
+    out[order.id]={...summarize(order, spec, records.filter(record => String(record.orderId) === String(order.id)), viewerId),workCycleId:orderWorkCycleId(order,cycleId(current)),revision:Math.max(1,Math.floor(Number(order.revision)||1))};
   }
   return out;
 }

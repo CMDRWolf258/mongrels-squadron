@@ -414,7 +414,7 @@ from datetime import datetime,timezone
 now=datetime.now(timezone.utc)
 payload={"ok":True,"generatedAt":now.isoformat(),
          "viewer":{"userId":"owner","commander":"Pilot","access":"site_admin"},
-         "mission":{"orderCount":1,"orders":[{"system":"Diaba","task":"Trade","progress":{"current":5,"target":10,"unit":"M Cr"}}]},
+         "mission":{"orderCount":1,"orders":[{"system":"Diaba","task":"Trade","progress":{"coverageState":"complete","observedAt":now.isoformat(),"current":5,"target":10,"unit":"M Cr"}}]},
          "trade":{"activeCount":1,"routes":[{"title":"Trade A","profitPerTon":4000}]},
          "scout":{"summary":{"available":51},"jobs":[{"system":str(i),"rewardMillions":2} for i in range(51)]},
          "carriers":[{"name":"Carrier","callsign":"ABC-123","ownerId":"private"}],

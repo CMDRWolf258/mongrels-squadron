@@ -85,6 +85,6 @@ assert(reportUi.includes("details?.addEventListener('toggle'"),'report manager s
 assert(!/function start\(\)\s*\{\s*ensurePanel\(\);\s*load\(\);/s.test(reportUi),'report manager must not enumerate reports on every control-page load');
 
 const page=fs.readFileSync('wolf-bgs/index.html','utf8');
-assert(page.includes('wolf-bgs-reports.js?v=2'));
+assert(page.includes('wolf-bgs-reports.js?v=3'));
 
 console.log('KV list efficiency smoke checks passed.');

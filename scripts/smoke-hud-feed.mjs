@@ -8,7 +8,7 @@ assert.equal(alertId('faction','retreat','Diaba','Retreat active'),'faction:retr
 const mission=summarizeMission(
   {meta:{attentionCount:1},systems:[{name:'Diaba',attention:true,priority:true,influence:51.2,alerts:['Conflict active/pending'],objective:'Hold control',dataCondition:'current'}]},
   {title:'Daily Orders',updatedAt:'2026-10-03T20:00:00Z',orders:[{id:'o1',system:'Diaba',faction:'Regiment of Imperial Mongrels',task:'Win CZs',status:'active',revision:2,reporting:{type:'cz',target:20}}]},
-  {summaries:{o1:{squad:{score:6}}},verifiedSummaries:{o1:{contribution:4}}},
+  {summaries:{o1:{squad:{score:6}}},verifiedSummaries:{o1:{contribution:4}},progressCoverage:{manual:{state:'complete'},verified:{state:'complete'},observedAt:'2026-10-03T20:00:00Z'}},
 );
 assert.equal(mission.orders.length,1);
 assert.deepEqual(mission.systems,['Diaba']);

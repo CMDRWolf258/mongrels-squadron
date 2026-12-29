@@ -15,7 +15,7 @@ def count(v,limit=1000000):
 def text_fields(row,keys):
     return {k:v for k in keys.split() if (v:=display_label(row.get(k))) is not None}
 
-def order(row,current):
+def order(row,current,now=None):
     row=mapping(row)
     result=text_fields(row,"system task priority faction")
     if "task" not in result: return None
@@ -25,10 +25,21 @@ def order(row,current):
         target=number(p.get("target"),0,MAX)
         done=number(p.get("current"),0,MAX)
         percent=number(p.get("percent"),0,100)
-        if target and done is not None:
+        status=p.get("coverageState")
+        if status not in ("complete","partial","unavailable","no_sources","stale"): status="unavailable"
+        observed=observed_time(p.get("observedAt"))
+        if observed is None: status="unavailable"
+        elif now is not None and not -5<=(now-observed).total_seconds()<=600: status="stale"
+        if status=="complete" and target and done is not None:
             result["progress"]={"target":target,"current":done,"percent":percent,
                 "met":p.get("met") if type(p.get("met")) is bool else None,
-                **text_fields(p,"unit")}
+                "coverageState":status,**text_fields(p,"unit observedAt cacheStatus")}
+        elif target is not None or p.get("coverageState"):
+            result["progress"]={"coverageState":status,**text_fields(p,"unit observedAt cacheStatus")}
+            subtotal=number(p.get("recordedSubtotal"),-MAX,MAX)
+            if status in ("partial","no_sources") and subtotal is not None:
+                result["progress"]["recordedSubtotal"]=subtotal
+            if target is not None: result["progress"]["target"]=target
     return result
 
 def route(row,current):
@@ -59,7 +70,7 @@ def route(row,current):
     result["legsOmitted"]=max(0,len(legs)-3)+(prior or 0)
     return result
 
-def sanitize(value,connected,kind):
+def sanitize(value,connected,kind,now=None):
     row=mapping(value)
     state=row.get("state")
     if state not in STATES or (state=="CURRENT" and connected is not True): return None
@@ -69,7 +80,7 @@ def sanitize(value,connected,kind):
     if not isinstance(raw,list): return None
     items=[]
     for item in raw[:limit]:
-        clean=fn(item,state=="CURRENT")
+        clean=fn(item,state=="CURRENT",now) if kind=="mission" else fn(item,state=="CURRENT")
         if clean is None: return None
         items.append(clean)
     omitted=count(row.get("omitted"))
@@ -80,9 +91,9 @@ def sanitize(value,connected,kind):
     result.update(text_fields(row,"generatedAt filter"))
     return result
 
-def sanitize_mission(value,connected):
+def sanitize_mission(value,connected,now=None):
     if mapping(value).get("mode")=="FOOT":return sanitize_foot_missions(value,connected)
-    return sanitize(value,connected,"mission")
+    return sanitize(value,connected,"mission",now)
 def sanitize_trade(value,connected): return sanitize(value,connected,"trade")
 
 def operations_frame(snapshot,*,connected,age,mission_filter="all",trade_selection=None,now=None):
@@ -108,7 +119,7 @@ def operations_frame(snapshot,*,connected,age,mission_filter="all",trade_selecti
     else:
         saved=mapping(state.get("savedSquadron"))
         value={"state":"SAVED / UNVERIFIED","orders":saved.get("orders"),"generatedAt":saved.get("generatedAt")} if saved.get("readOnly") is True else None
-    projected=sanitize_mission(value,available)
+    projected=sanitize_mission(value,available,now)
     if projected is not None: frame["mission"]=projected
     trade=mapping(feed.get("trade"))
     raw=trade.get("routes")

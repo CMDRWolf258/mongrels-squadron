@@ -116,6 +116,7 @@ body{font-family:var(--chrome-font);font-variant-numeric:tabular-nums}
 .progress-percent{color:var(--ink);font-weight:700}
 .progress-figures.met .progress-percent{color:var(--green)}
 .progress-met{color:var(--green);font-weight:700;margin-top:2px}
+.progress-coverage{color:#f3c66b;font-weight:600}
 .profit-row{margin-top:2px}
 .profit-label,.quote-label{font-size:var(--chrome-label);color:var(--muted)}
 .profit-value{font-size:14px;font-weight:650;color:var(--cyan)}
@@ -339,7 +340,8 @@ function renderOperations(f){
  put("routeCount",t?countLabel(t.total,"ROUTE"):"—");put("tradeFilter",t?.filter==="selected"?"SELECTED ROUTES":t?.filter==="all"?"ALL ROUTES":"—");
  const orders=$("orders");orders.replaceChildren();
  for(const o of m?.orders||[]){const e=cell(orders,"entry"),h=cell(e,"line");cell(h,"system",o.system);priority(h,o.priority);cell(e,"task",o.task);if(o.faction)cell(e,"detail",o.faction);
-  const p=m.state==="CURRENT"?o.progress:null;if(p&&num(p.current)&&num(p.target)){if(num(p.percent)){const b=cell(e,"track"),i=document.createElement("i");i.style.width=Math.max(0,Math.min(100,p.percent))+"%";if(p.met)i.style.background="var(--green)";b.append(i)}const figures=cell(e,"progress-figures detail "+(p.met?"met":""));cell(figures,"progress-amount",fmt(p.current)+" / "+fmt(p.target)+(p.unit?" "+p.unit:""));if(num(p.percent))cell(figures,"progress-percent",fmt(p.percent)+"%");if(p.met)cell(e,"progress-met detail","TARGET MET")}}
+  const p=m.state==="CURRENT"?o.progress:null;if(p&&p.coverageState==="complete"&&num(p.current)&&num(p.target)){if(num(p.percent)){const b=cell(e,"track"),i=document.createElement("i");i.style.width=Math.max(0,Math.min(100,p.percent))+"%";if(p.met)i.style.background="var(--green)";b.append(i)}const figures=cell(e,"progress-figures detail "+(p.met?"met":""));cell(figures,"progress-amount",fmt(p.current)+" / "+fmt(p.target)+(p.unit?" "+p.unit:"")+(p.cacheStatus==="hit"?" · cached":""));if(num(p.percent))cell(figures,"progress-percent",fmt(p.percent)+"%");if(p.met)cell(e,"progress-met detail","TARGET MET")}
+  else if(p){const labels={partial:"INCOMPLETE PROGRESS",unavailable:"PROGRESS UNAVAILABLE",no_sources:"NO LINKED SCOUT SOURCES",stale:"PROGRESS READ EXPIRED"};const l=labels[p.coverageState];if(l){cell(e,"progress-coverage detail",l);if(num(p.recordedSubtotal))cell(e,"detail","Recorded subtotal: "+fmt(p.recordedSubtotal)+(p.unit?" "+p.unit:""));}}}
  const routes=$("routes");routes.replaceChildren();
  for(const r of t?.routes||[]){const e=cell(routes,"entry"),h=cell(e,"line");cell(h,"task",r.title);priority(h,r.priority);if(r.state)cell(e,"detail",mongrelDisplayLabel("status",r.state));if(t.state==="CURRENT"){profit(e,r.loopProfit,"Loop profit");profit(e,r.profitPerTon,"Profit / t")}
   for(const [i,l] of (r.legs||[]).entries()){const leg=cell(e,"leg");cell(leg,"system","LEG "+(i+1)+(l.commodity?" · "+mongrelDisplayLabel("commodity",l.commodity):""));if(t.state==="CURRENT"){profit(leg,l.tripProfit,"Trip profit");if(num(l.buyPrice)||num(l.sellPrice)){quote(leg,l.buyPrice,"Buy");quote(leg,l.sellPrice,"Sell")}}
@@ -348,6 +350,6 @@ function renderOperations(f){
  put("missionNote",notice(m));put("tradeNote",notice(t));
 }
 window.renderOperations=renderOperations;
-window.operationsFixture={schema:1,connected:true,mission:{state:"CURRENT",total:2,filter:"Diaba",omitted:0,orders:[{system:"Diaba",priority:"HIGH",task:"Build faction influence",progress:{current:18,target:30,percent:60,unit:"INF",met:false}},{system:"Diaba",priority:"NORMAL",task:"Redeem bounty vouchers",progress:{current:25000000,target:30000000,percent:83.33,unit:"Cr",met:false}}]},trade:{state:"CURRENT",total:1,filter:"all",omitted:0,routes:[{title:"Industrial supply loop",state:"active",loopProfit:16500000,profitPerTon:13371,legs:[{commodity:"Tritium",sourceSystem:"Example A",sourceStation:"Industrial port",destinationSystem:"Example B",destinationStation:"Refinery port",tripProfit:8250000},{commodity:"Steel",sourceSystem:"Example B",sourceStation:"Refinery port",destinationSystem:"Example A",destinationStation:"Industrial port",tripProfit:8250000}]}]}};
+window.operationsFixture={schema:1,connected:true,mission:{state:"CURRENT",total:2,filter:"Diaba",omitted:0,orders:[{system:"Diaba",priority:"HIGH",task:"Build faction influence",progress:{coverageState:"complete",current:18,target:30,percent:60,unit:"INF",met:false}},{system:"Diaba",priority:"NORMAL",task:"Redeem bounty vouchers",progress:{coverageState:"complete",current:25000000,target:30000000,percent:83.33,unit:"Cr",met:false}}]},trade:{state:"CURRENT",total:1,filter:"all",omitted:0,routes:[{title:"Industrial supply loop",state:"active",loopProfit:16500000,profitPerTon:13371,legs:[{commodity:"Tritium",sourceSystem:"Example A",sourceStation:"Industrial port",destinationSystem:"Example B",destinationStation:"Refinery port",tripProfit:8250000},{commodity:"Steel",sourceSystem:"Example B",sourceStation:"Refinery port",destinationSystem:"Example A",destinationStation:"Industrial port",tripProfit:8250000}]}]}};
 renderOperations(window.operationsFixture);
 </script></body></html>

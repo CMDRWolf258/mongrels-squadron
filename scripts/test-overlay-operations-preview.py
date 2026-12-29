@@ -17,7 +17,7 @@ nav=fixtures()[0][0]
 now=datetime.now(timezone.utc)
 stamp=(now-timedelta(seconds=1)).isoformat()
 orders=[{"system":"Diaba","task":"Build influence","priority":"HIGH",
-         "progress":{"current":18,"target":30,"percent":60,"unit":"INF","met":False}},
+         "progress":{"coverageState":"complete","observedAt":stamp,"current":18,"target":30,"percent":60,"unit":"INF","met":False}},
         {"system":"Other","task":"Trade profit"}]
 routes=[{"id":"one","title":"Supply loop","loopProfit":16500000,"profitPerTon":13371,
          "legs":[{"commodity":"Steel","sourceSystem":"Diaba","sourceStation":"Port",
