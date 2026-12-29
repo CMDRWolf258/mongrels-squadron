@@ -99,20 +99,50 @@ assert '["Race courses","race_courses"]' in deck and '"race_courses":None' in ac
 assert '"surface_destinations","personal_bookmarks","exit_scout","race_courses"' in actions
 print("Race courses: exact-body capture, revision fences, geometry, draft and capacity checks passed.")
 
+# These checks require no Tk window or active Elite game.
+from types import SimpleNamespace
+from unittest.mock import patch
+from race_course_ui import current_fix,capture_unavailable
+class App:
+    closed=False;deck_hidden=False;generation=0
+    last_snapshot={"status":"observed","unread":False,
+        "observation":{"commander":"Pilot","system":"Test","system_timestamp":now.isoformat(),
+                       "system_source":"FSDJump","shutdown_observed":False},
+        "navigationObservation":{"system":{"name":"Test","address":"18446744073709551615",
+                "coordinates":[1,2,3],"observedAt":now.isoformat(),"source":"FSDJump"}}}
+    def deck_journal_scope(self):
+        return (self.generation,self.last_snapshot["observation"]["commander"]) if self.last_snapshot else None
+app=App()
+app.last_snapshot=deepcopy(app.last_snapshot)
+live=deepcopy(state)
+live["surfaceMining"]["surfaceObservedAt"]=datetime.now(timezone.utc).isoformat()
+app.hud_bridge=SimpleNamespace(read_state=lambda:(live,0))
+scope=app.deck_journal_scope()
+# No motion or change in coordinates is required for a fresh capture.
+for _ in range(3):
+    capture,reason=current_fix(app,scope)
+    assert capture==fix and reason is None
+app.last_snapshot["dashboard"]={"status":"observed","Flags":1<<25,"timestamp":datetime.now(timezone.utc).isoformat()}
+capture,reason=current_fix(app,scope)
+assert capture is None and "fighter" in reason
+del app.last_snapshot["dashboard"]
+live["surfaceMining"]["surfaceObservedAt"]=(datetime.now(timezone.utc)-timedelta(seconds=10)).isoformat()
+capture,reason=current_fix(app,scope)
+assert capture is None and "over 5 seconds old" in reason
+live["surfaceMining"]=None
+for detail,phrase in (("status_read_gap","unreadable"),("body_not_current","does not match"),
+                      ("surface_fields_missing","latitude/longitude"),("small_clock_lead","ahead"),
+                      ("journal_scope_unavailable","journal context")):
+    live["surfaceRead"]={"state":"scope_unavailable","reason":detail}
+    capture,reason=current_fix(app,scope)
+    assert capture is None and phrase in reason,(capture,reason)
+app.last_snapshot=None
+assert "commander journal" in capture_unavailable(app,scope)
+print("Race capture: stationary fresh fix, fighter rejection, stale timestamp and specific rejection diagnostics passed.")
+
 if "--ui" in sys.argv:
     import tkinter as tk
-    from types import SimpleNamespace
-    from unittest.mock import patch
     from race_course_ui import RaceCourseDialog
-    class App:
-        closed=False;deck_hidden=False;generation=0
-        last_snapshot={"status":"observed","unread":False,
-            "observation":{"commander":"Pilot","system":"Test","system_timestamp":now.isoformat(),
-                           "system_source":"FSDJump","shutdown_observed":False},
-            "navigationObservation":{"system":{"name":"Test","address":"18446744073709551615",
-                    "coordinates":[1,2,3],"observedAt":now.isoformat(),"source":"FSDJump"}}}
-        def deck_journal_scope(self):
-            return (self.generation,self.last_snapshot["observation"]["commander"]) if self.last_snapshot else None
     with TemporaryDirectory() as root:
         app=App();app.preferences_root=Path(root);app.root=tk.Tk();app.root.withdraw()
         live=deepcopy(state);live["surfaceMining"]["surfaceObservedAt"]=datetime.now(timezone.utc).isoformat()
@@ -124,6 +154,24 @@ if "--ui" in sys.argv:
             dialog.new();assert dialog.course["body"]=="Test 1 A"
             dialog.vars["name"].set("Race course")
             dialog.capture();assert len(dialog.points)==1
+            # A transient unverified journal must hide, not discard, the
+            # private in-memory edit. Preserve un-applied point text too.
+            app.root.update_idletasks()
+            dialog.vars["notes"].set("Unfinished test")
+            dialog.point_vars["name"].set("Unapplied checkpoint text")
+            dialog.point_vars["radius"].set("500")
+            old_snapshot=app.last_snapshot
+            captured=deepcopy(dialog.points)
+            app.last_snapshot=None;dialog.poll()
+            assert dialog.course is None and not dialog.points and not dialog.courses
+            assert dialog.vars["name"].get()=="" and dialog.point_vars["name"].get()==""
+            assert dialog.paused_edit is not None and str(dialog.controls["capture"].cget("state"))=="disabled"
+            dialog.poll();assert dialog.paused_edit is not None
+            app.last_snapshot=old_snapshot;dialog.poll();app.root.update_idletasks()
+            assert dialog.paused_edit is None and dialog.points==captured
+            assert dialog.vars["name"].get()=="Race course" and dialog.vars["notes"].get()=="Unfinished test"
+            assert dialog.point_vars["name"].get()=="Unapplied checkpoint text" and dialog.point_vars["radius"].get()=="500"
+            assert "Course restored" in dialog.status.get()
             dialog.point_vars["name"].set("Finish");dialog.point_vars["latitude"].set("0");dialog.point_vars["longitude"].set("-179.9")
             dialog.add_manual();assert len(dialog.points)==2
             dialog.move(-1);assert dialog.points[0]["name"]=="Finish"
@@ -145,6 +193,12 @@ if "--ui" in sys.argv:
             app.hud_bridge=SimpleNamespace(race_observation=lambda:dict(sample),read_state=lambda:(live,0))
             dialog.arm();assert dialog.run.active and str(dialog.controls["save"].cget("state"))=="disabled"
             assert "waiting for a new observable fix" in dialog.quality.get()
+            app.last_snapshot=None;dialog.poll()
+            assert dialog.run is None and dialog.paused_edit["aborted"] is True
+            app.last_snapshot=old_snapshot;dialog.poll()
+            assert dialog.course["id"]==sprint["id"] and dialog.run is None
+            assert "Practice stopped" in dialog.status.get()
+            dialog.arm();assert dialog.run.active
             sample.update(longitude=degrees(200),sourceTime=1001.,sampleTime=at+1)
             with patch("race_course_ui.time.monotonic",return_value=at+1):dialog.poll()
             assert dialog.run.phase=="finished" and dialog.best is not None and abs(dialog.best-1/3)<.001
@@ -158,10 +212,16 @@ if "--ui" in sys.argv:
             assert dialog.quality.get()==""
             # Edit draft cleared on commander transition; old course retained.
             dialog.vars["name"].set("Unsaved")
+            app.last_snapshot=None;dialog.poll()
+            assert dialog.paused_edit is not None
             app.generation+=1;app.last_snapshot={"status":"observed","unread":False,"observation":{"commander":"Other"}}
             dialog.poll()
-            assert dialog.course is None and not dialog.points and not dialog.courses and dialog.vars["name"].get()==""
+            assert dialog.course is None and not dialog.points and not dialog.courses and dialog.vars["name"].get()=="" and dialog.paused_edit is None
             assert RaceCourseStore(root,"Pilot").list()[0]["name"]=="Race course"
+            # Even returning to the former owner after a real generation
+            # change cannot expose the old in-memory draft.
+            app.last_snapshot=old_snapshot;dialog.poll()
+            assert dialog.course is None and dialog.paused_edit is None
             app.last_snapshot=None;dialog.poll();assert dialog.store is None
         finally:
             # A failed test must not block CI on a native confirmation modal.

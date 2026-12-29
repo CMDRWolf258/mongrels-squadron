@@ -82,8 +82,15 @@ Private per-commander SQLite under preferences/race-courses, version 2
 the newer schema rather than overwrite it). 100 courses, 64 checkpoints per
 course. One bounded best full-course time per saved revision. Real course
 edits invalidate that revision's PB; saving an unchanged course preserves it.
-No session history or cross-PC sync. Commander/journal context changes clear
-private lists and terminate practice. Revision checks prevent recording a
+No session history or cross-PC sync. If journal verification temporarily
+drops out, the editor hides its private data, disables editing and retains
+one detached unsaved draft in memory. Only the same verified commander and
+unchanged journal generation may restore it, including captured checkpoints
+and un-applied field text. A different commander or explicit journal
+generation change discards the paused edit. Any active practice stops and
+must be re-armed after recovery. Save explicitly to retain changes on disk
+before closing; a paused unsaved draft is not a saved course.
+Revision checks prevent recording a
 time for a replaced course. Raw race samples never enter the normal HUD snapshot.
 
 Synthetic geometry, altitude, timestamp, mode, storage and native Windows
