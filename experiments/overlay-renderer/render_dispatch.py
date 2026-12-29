@@ -8,6 +8,7 @@ Unknown future instruments are always dispatched until explicitly supported.
 COMMON=("schema","connected","currentSystem","presentationPanels")
 PANEL_INPUTS={
     "navigation":("navigation","savedNavigation"),
+    "surfaceNavigation":("coordinateNavigation",),
     "miningCompass":("mining","miningNavigation","miningPresentation"),
     "dss":("survey",),
     "cargo":("cargo","logisticsFlight"),

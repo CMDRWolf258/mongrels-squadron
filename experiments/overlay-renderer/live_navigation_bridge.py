@@ -220,6 +220,7 @@ def capture_panels(app, surface, *, combat=False, carrier=False, logistics=False
     show_loadout=master and want("targetLoadout",False)
     show_rank=master and want("miningIntel",False)
     show_itinerary=master and want("routeItinerary",False)
+    show_coordinates=master and want("surfaceNavigation",False)
     show_notes=master and want("notes",False)
     notes_reader=getattr(app,"notes_text",None)
     notes=sanitize_notes(notes_reader()) if show_notes and callable(notes_reader) else None
@@ -257,7 +258,7 @@ def capture_panels(app, surface, *, combat=False, carrier=False, logistics=False
         if mapping(app.target_scan_status).get("phase")=="capturing":
             if focus_latch is not None: focus_latch.reset()
             return dict(OFFLINE)
-        frame = capture_navigation(app,itinerary=show_itinerary,coordinates=not unified or "navigation" in selected)
+        frame = capture_navigation(app,itinerary=show_itinerary,coordinates=show_coordinates)
         stamp=getattr(app,"last_scout_success_monotonic",None)
         age=time.monotonic()-stamp if type(stamp) in (int,float) else None
         discovery_queue=getattr(app,"_advanced_discovery_queue",None)
@@ -352,7 +353,7 @@ def capture_panels(app, surface, *, combat=False, carrier=False, logistics=False
                             (cart.get("mode","continuous")=="continuous" or
                              cart.get("mode")=="automatic" and cart.get("autoVisible") is True))
             frame["presentationPanels"]=[key for key,enabled in (
-                ("navigation",want("navigation",False)),("mining",show_mining),
+                ("navigation",want("navigation",False)),("surfaceNavigation",show_coordinates),("mining",show_mining),
                 ("survey",show_survey),("own",show_own),("target",show_target),
                 ("carrier",show_carrier),("logistics",logistics_idle),("cargo",show_cargo),
                 ("miningSession",show_session),("mission",show_mission),("trade",show_trade),

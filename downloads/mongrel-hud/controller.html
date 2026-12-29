@@ -1177,11 +1177,12 @@ main.intel-wide>#intelTab{min-height:0;flex:1;overflow-y:auto;overflow-x:hidden;
   </details>
 
 
-  <section id="navigationPanel" class="hidden">
+  <details class="overlay-options" id="coordinateNavigationOptions">
+    <summary class="overlay-options-button"><span><span class="overlay-options-title">SURFACE NAVIGATION</span><span class="overlay-options-subtitle">Coordinate target · Bearing · Distance</span></span></summary>
+    <div class="overlay-options-content">
   <div class="card" id="coordinateNavigationCard">
-    <h2>SURFACE NAVIGATION</h2>
     <div class="status" id="coordinateBody">Waiting for a verified surface position.</div>
-    <div class="layout-hint">Choose a coordinate on your current body. The Advanced Navigation overlay provides bearing, direction and surface distance. Targets are local to this HUD session.</div>
+    <div class="layout-hint">Choose a coordinate on your current body. The dedicated Surface Navigation overlay provides bearing, direction and surface distance. Targets are local to this HUD session.</div>
     <label for="coordinateName">Destination name (optional)</label><input id="coordinateName" type="text" maxlength="80" placeholder="Landing site, canyon, point of interest">
     <div class="ship-route-settings">
       <div><label for="coordinateLat">Latitude (−90 to 90)</label><input id="coordinateLat" type="number" min="-90" max="90" step="any" inputmode="decimal" placeholder="0.0000"></div>
@@ -1192,6 +1193,11 @@ main.intel-wide>#intelTab{min-height:0;flex:1;overflow-y:auto;overflow-x:hidden;
     <div class="status" id="coordinateTarget">No surface target selected.</div>
     <div class="layout-hint" id="coordinateNotice" role="status"></div>
   </div>
+    </div>
+  </details>
+  <!-- SURFACE_NAVIGATION_CARD_END -->
+
+  <section id="navigationPanel" class="hidden">
   <p class="layout-hint">Copy a system name on your PC (Ctrl+C), then tap PASTE FROM PC beside a route field. The paired HUD reads the Windows clipboard only when tapped.</p>
   <div class="card">
     <h2>PLOT A ROUTE</h2>
@@ -6163,7 +6169,7 @@ el("coordinateSet").onclick=async function(){
   try{
     const result=await api("/api/surface-coordinate-target",{action:"set",context:coordinateContext,name:el("coordinateName").value,latitude,longitude,arrivalRadius});
     if(!result.ok)throw new Error("Target not confirmed");
-    resetCoordinateForm();el("coordinateNotice").textContent="Surface target set. Enable Route Director in Overlay Studio to see the compass.";
+    resetCoordinateForm();el("coordinateNotice").textContent="Surface target set. Enable Surface Navigation in Overlay Studio for this profile to see the compass.";
     await load(true);
   }catch(e){el("coordinateNotice").textContent="Target not set · "+e.message}
   finally{coordinateBusy=false;renderCoordinateNavigation()}

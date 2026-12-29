@@ -11,7 +11,7 @@ function harness(){
   };
   return {nodes,el};
 }
-test('surface display mode, shortest turn, arrival, and route restoration using actual render function',()=>{
+test('surface display mode, shortest turn, arrival, and safe standalone standby using actual render function',()=>{
   const {el}=harness(),src=read('experiments/overlay-renderer/navigation.html');
   const ctx=vm.createContext({$:el,put:(id,v)=>el(id).textContent=v,label:v=>v||'—'});
   vm.runInContext(src.slice(src.indexOf('let surfaceIdentity=null'),src.indexOf('function renderOverlay(frame)'))+';this.renderSurface=renderSurface;',ctx);
@@ -33,8 +33,11 @@ test('surface display mode, shortest turn, arrival, and route restoration using 
   assert.equal(el('surfaceCheck').hidden,false);
   assert.equal(el('surfacePointer').style.visibility,'hidden');
   ctx.renderSurface({...frame,currentSystem:'Other'});
-  assert.equal(el('surfaceFace').hidden,true);
-  assert.equal(el('routeFace').hidden,false);
+  assert.equal(el('surfaceFace').hidden,false);
+  assert.equal(el('routeFace').hidden,true);
+  assert.equal(el('state').textContent,'STANDBY');
+  assert.equal(el('surfaceDistance').textContent,'—');
+  assert.equal(el('surfacePointer').style.visibility,'hidden');
 });
 test('controller draft cannot silently switch body; valid set and clear use local endpoint',async()=>{
   const {el}=harness(),src=read('downloads/mongrel-hud/controller.html'),sent=[];

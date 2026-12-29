@@ -5,6 +5,7 @@ from studio_layout import PANELS
 
 TEMPLATES={
  "navigation":("navigation.html","Navigation overlay preview"),
+ "surfaceNavigation":("navigation.html","Surface coordinate navigation preview"),
  "miningCompass":("flagship-showcase.html","Surface navigation preview"),
  "dss":("flagship-showcase.html","Exploration target director preview"),
  "bodyIntelligence":("survey-instruments.html","Body intelligence preview"),
@@ -37,7 +38,11 @@ def preview_html(root,key,panel,*,profile=None):
     filename,section=({"cargo":("onfoot-backpack.html","Backpack preview"),
                        "mission":("onfoot-missions.html","On-foot missions preview")}.get(key,TEMPLATES[key])
                       if profile=="onfoot" else TEMPLATES[key])
-    html=(root/"experiments/overlay-renderer"/filename).read_text(encoding="utf-8")
+    if key=="surfaceNavigation":
+        from surface_navigation_template import surface_html
+        html=surface_html(root,preview=True)
+    else:
+        html=(root/"experiments/overlay-renderer"/filename).read_text(encoding="utf-8")
     pattern=r'<section\b[^>]*\baria-label="([^"]+)"[^>]*>'
     labels=re.findall(pattern,html)
     if labels.count(section)!=1: raise ValueError("missing instrument section")

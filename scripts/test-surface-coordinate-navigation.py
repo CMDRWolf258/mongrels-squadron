@@ -15,7 +15,10 @@ sys.path[:0] = [str(ROOT/"downloads/mongrel-hud"), str(ROOT/"experiments/overlay
 from mongrel_hud import (SurfaceCoordinateNavigation, surface_coordinate_solution,
                          surface_coordinate_fix, MongrelHudApp)
 from frame_transport import encode, decode
-from live_navigation_bridge import capture_navigation
+from live_navigation_bridge import capture_navigation, capture_panels
+from qt_live_surface_navigation import projection,verified,scope_for
+from render_dispatch import inputs
+from surface_navigation_template import surface_html
 
 now = datetime(2026, 12, 28, 12, tzinfo=timezone.utc).timestamp()
 def stamp(offset=0):
@@ -45,7 +48,7 @@ assert raw==data
 frame={"schema":1,"connected":True,"currentSystem":"Test","coordinateNavigation":g}
 assert decode(encode(frame))==frame
 assert "PRIVATE" not in json.dumps(frame) and "latitude" not in json.dumps(frame)
-for bad in [{"currentSystem":"Elsewhere"},{"connected":False},{"presentationPanels":["mining"]}]:
+for bad in [{"currentSystem":"Elsewhere"},{"connected":False},{"presentationPanels":["mining"]},{"presentationPanels":["navigation"]}]:
     assert "coordinateNavigation" not in decode(encode({**frame,**bad}))
 for bad in [{"body":"Other A 1"},{"id":"unsafe"},{"state":"arbitrary"},{"system":"Another"}]:
     assert "coordinateNavigation" not in decode(encode({**frame,"coordinateNavigation":{**g,**bad}}))
@@ -77,6 +80,40 @@ app.snapshot=SimpleNamespace(connected=True,data={**data,"surfaceDisplay":{**dat
 app.last_scout_success_monotonic=time.monotonic()
 assert capture_navigation(app)["coordinateNavigation"]["id"]==g["id"]
 assert "coordinateNavigation" not in capture_navigation(app,coordinates=False)
+# The producer and receiver independently require the new Studio selection,
+# not the old Route Director. Native dispatch signatures ignore the other
+# instrument's position and route changes respectively.
+app.target_scan_status={}
+app.store=SimpleNamespace(lock=RLock(),data={"profile":"surface"})
+app.layout_snapshot=lambda:{"masterVisible":True,"panels":{}}
+projected=capture_panels(app,None,selected=("surfaceNavigation",))
+assert "surfaceNavigation" in projected["presentationPanels"] and projected["coordinateNavigation"]["id"]==g["id"]
+assert "coordinateNavigation" not in capture_panels(app,None,selected=("navigation",))
+both=capture_panels(app,None,selected=("navigation","surfaceNavigation"))
+wire=decode(encode(both))
+assert wire["coordinateNavigation"]["id"]==g["id"] and set(wire["presentationPanels"])=={"navigation","surfaceNavigation"}
+model=projection(wire)
+assert set(model)=={"schema","connected","currentSystem","coordinateNavigation"}
+assert "coordinateNavigation" not in projection({**wire,"presentationPanels":["navigation"]})
+changed={**wire,"coordinateNavigation":{**g,"relative":-179}}
+assert inputs("navigation",wire)==inputs("navigation",changed)
+assert inputs("surfaceNavigation",wire)!=inputs("surfaceNavigation",changed)
+assert inputs("surfaceNavigation",wire)==inputs("surfaceNavigation",{**wire,"savedNavigation":{"destination":"X","nextSystem":"Y"}})
+live_model=projection({**frame,"presentationPanels":["surfaceNavigation"]})
+observed={"status":"ACTIVE","name":"Canyon","body":"Test A 1","distance":"3.49 km","bearing":"090°",
+          "surface":True,"route":False,"check":False,"pointer":True,"fits":True}
+assert verified(live_model,observed)
+for bad in ({"body":"Wrong"},{"bearing":"000°"},{"distance":"300 m"},{"pointer":False},{"route":True}):
+    assert not verified(live_model,{**observed,**bad})
+assert scope_for(live_model)!=scope_for(projection({**frame,"presentationPanels":["surfaceNavigation"],
+       "coordinateNavigation":{**g,"state":"held"}}))
+standby=projection({"schema":1,"connected":True,"currentSystem":"Test","presentationPanels":["surfaceNavigation"]})
+assert verified(standby,{"status":"STANDBY","name":"No verified surface target","body":"—","distance":"—","bearing":"—",
+       "surface":True,"route":False,"check":False,"pointer":False,"fits":True})
+app.layout_snapshot=lambda:{"masterVisible":False,"panels":{}}
+assert "coordinateNavigation" not in capture_panels(app,None,selected=("surfaceNavigation",))
+print("Independent surface selection, receiver scope, dispatch, native DOM verification and master visibility passed.")
+
 other={**data,"sessionId":"NEW_SESSION"}
 assert view(other)["target"] is None and view()["target"] is None
 set_target();nav.control({"action":"clear"},data,False,None,now)
@@ -113,8 +150,15 @@ if "--browser" in sys.argv:
             "routeType":"galaxy_exact_jumps","navigationTargetCount":2,"completedTargets":0,"remainingTargets":2}}
         def render(f):
             page.evaluate("(f)=>window.renderOverlay(f)",f)
-        render(route)
+        render({**route,"coordinateNavigation":g})
         assert page.locator("#state").inner_text()=="ROUTE ACTIVE"
+        assert page.locator("#routeFace").is_visible() and not page.locator("#surfaceFace").is_visible()
+        route_page=page
+        page=browser.new_page(viewport={"width":440,"height":340})
+        page.on("pageerror",lambda e:errors.append(str(e)))
+        page.set_content(surface_html(ROOT,preview=True))
+        def render(f):
+            page.evaluate("(f)=>window.renderSurface(f)",f)
         for width in (280,340,440):
             page.set_viewport_size({"width":width,"height":340})
             render({**route,"coordinateNavigation":g})
@@ -131,16 +175,20 @@ if "--browser" in sys.argv:
         render({**route,"coordinateNavigation":{**g,"state":"arrived","relative":None,"bearing":None,"distance":0}})
         assert page.locator("#surfaceCheck").is_visible() and page.locator("#state").inner_text()=="ARRIVED"
         render(route)
-        assert not page.locator("#surfaceFace").is_visible() and page.locator("#state").inner_text()=="ROUTE ACTIVE"
+        assert page.locator("#surfaceFace").is_visible() and not page.locator("#routeFace").is_visible()
+        assert page.locator("#state").inner_text()=="STANDBY"
+        assert page.locator("#surfaceDistance").inner_text()=="—"
+        assert route_page.locator("#state").inner_text()=="ROUTE ACTIVE"
 
         # Exercise the actual Controller card and its embedded handlers with a
         # fake HTTP endpoint, including a body change in the middle of entry.
         src=(ROOT/"downloads/mongrel-hud/controller.html").read_text()
-        card=src[src.index('<div class="card" id="coordinateNavigationCard">'):src.index('<p class="layout-hint">Copy a system name on your PC')]
+        card=src[src.index('<details class="overlay-options" id="coordinateNavigationOptions">'):src.index('<!-- SURFACE_NAVIGATION_CARD_END -->')]
         js=src[src.index('var coordinateContext=null'):src.index('el("routePlot").onclick=')]
         page=browser.new_page(viewport={"width":440,"height":800})
         page.on("pageerror",lambda e:errors.append(str(e)))
         page.set_content(card)
+        page.locator("#coordinateNavigationOptions summary").click()
         page.evaluate("""() => {
           window.el=id=>document.getElementById(id);window.sent=[];
           window.state={coordinateNavigation:{context:"bodyA",body:"Test A 1",target:null}};
@@ -167,4 +215,4 @@ if "--browser" in sys.argv:
         assert page.evaluate("sent[1].body.action")=="clear"
         assert not errors,errors
         browser.close()
-    print("Browser: surface display, three widths, shortest turn, held/arrived, route restoration, body-change form fence, set and clear passed.")
+    print("Browser: surface display, three widths, shortest turn, held/arrived, independent route, standby, body-change form fence, set and clear passed.")

@@ -246,11 +246,20 @@ let surfaceIdentity=null,surfaceAngle=null;
 function renderSurface(f){
   const c=f.coordinateNavigation;
   const visible=f.connected===true&&c&&c.system===f.currentSystem&&["active","held","arrived"].includes(c.state);
-  $("surfaceFace").hidden=!visible;$("routeFace").hidden=!!visible;
-  put("navigationTitle",visible?"SURFACE NAVIGATION":"ROUTE DIRECTOR");
-  if(!visible){surfaceIdentity=null;surfaceAngle=null;return}
+  $("surfaceFace").hidden=false;$("routeFace").hidden=true;
+  put("navigationTitle","SURFACE NAVIGATION");
+  if(!visible){
+    surfaceIdentity=null;surfaceAngle=null;
+    $("panel").dataset.state="surface-standby";
+    put("state",f.connected===true?"STANDBY":"OFFLINE");
+    put("surfaceName","No verified surface target");put("surfaceBody","—");
+    put("surfaceDistance","—");put("surfaceBearing","—");
+    $("surfacePointer").style.visibility="hidden";$("surfaceCheck").hidden=true;
+    put("surfaceNotice",f.connected===true?"Set a target in HUD Controller or return to its body.":"Waiting for Scout telemetry.");
+    return;
+  }
   $("panel").dataset.state="surface-"+c.state;
-  put("state",c.state==="arrived"?"ARRIVED":c.state==="held"?"POSITION HELD":"SURFACE TARGET");
+  put("state",c.state==="arrived"?"ARRIVED":c.state==="held"?"POSITION HELD":"ACTIVE");
   $("state").dataset.tone=c.state==="arrived"?"positive":c.state==="held"?"attention":"live";
   put("surfaceName",label(c.name));put("surfaceBody",label(c.body));
   const d=c.distance,b=c.bearing,r=c.relative;
@@ -297,12 +306,15 @@ function renderOverlay(frame){
   put("jumps",jumps===null?"—":(nav.routeType==="galaxy_exact_jumps"?"":"~")+jumps);
   put("jumpLabel",nav.routeType==="galaxy_exact_jumps"&&active?"PLANNED JUMPS":"EST. JUMPS");
   put("notice",{active:"",refuel:"Hold route · verify refueling before the next jump.",arrived:"",saved:"Progress frozen · verify active route when online.",standby:"No active route reported.",offline:"Live route unavailable · no guidance."}[mode]);
-  renderSurface(f);
+  $("surfaceFace").hidden=true;$("routeFace").hidden=false;
+  put("navigationTitle","ROUTE DIRECTOR");
 }
 if(document.getElementById("mongrel-route-director")){
   $("icon-fallback").style.display="none";
   $("icon-shared").style.display="";
 }
 window.renderOverlay=renderOverlay;
+window.renderSurface=renderSurface;
+/* MONGREL_NAVIGATION_FIXTURE */
 renderOverlay({schema:1,connected:true,currentSystem:"NGC 2546 Sector UZ-G d10-16",navigation:{active:true,nextSystem:"Synuefe EN-H d11-96",destination:"Diaba",navigationTargetCount:8,completedTargets:3,remainingTargets:5,estimatedRemainingJumps:9,routeType:"neutron_replot_waypoints"}});
 </script></body></html>

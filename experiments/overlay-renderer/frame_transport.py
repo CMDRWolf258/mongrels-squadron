@@ -64,7 +64,7 @@ def sanitize(frame):
     state={"system":{"name":frame.get("currentSystem")},"navigation":nav,
            "savedNavigation":frame.get("savedNavigation")}
     result = navigation_frame(state,connected=frame["connected"],age=0)
-    if "presentationPanels" not in frame or (isinstance(frame["presentationPanels"],list) and "navigation" in frame["presentationPanels"]):
+    if "presentationPanels" not in frame or (isinstance(frame["presentationPanels"],list) and "surfaceNavigation" in frame["presentationPanels"]):
         coordinates=sanitize_coordinate_navigation(frame.get("coordinateNavigation"),result)
         if coordinates is not None: result["coordinateNavigation"]=coordinates
     mining = sanitize_mining(frame.get("mining"), result)
@@ -126,7 +126,7 @@ def sanitize(frame):
     # preview clients omit it and retain their existing hide-on-idle behavior.
     allowed=frame.get("presentationPanels")
     if result["connected"] and isinstance(allowed,list):
-        keys=("navigation","mining","survey","own","target","carrier","logistics","cargo",
+        keys=("navigation","surfaceNavigation","mining","survey","own","target","carrier","logistics","cargo",
               "miningSession","mission","trade","scoutBoard","scoutNearby","localIntel",
               "factionAlerts","orderAlerts","bounties","explorationSummary","exobiology","bodyIntelligence","discoveryAlerts","discoveryLog","targetLoadout","miningIntel","routeItinerary","notes")
         result["presentationPanels"]=[k for k in keys if k in allowed]

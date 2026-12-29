@@ -720,7 +720,7 @@ with tempfile.TemporaryDirectory() as directory:
         result=json.loads(report.read_text(encoding="utf-8"))
         assert check.returncode==0 and result["ok"] and result["packaged"],result
         assert set(result["templates"])==set(PANELS)
-        assert result["rendered"]==["navigation","factionAlerts","bounties","miningCompass","logistics","own","carrier","dss","explorationSummary","exobiology","bodyIntelligence","discoveryAlerts","discoveryLog","targetLoadout","miningIntel","notes","routeItinerary","cargo","miningSession","mission","trade","scoutBoard","scoutNearby","localIntel","orderAlerts","target"]
+        assert result["rendered"]==["navigation","surfaceNavigation","factionAlerts","bounties","miningCompass","logistics","own","carrier","dss","explorationSummary","exobiology","bodyIntelligence","discoveryAlerts","discoveryLog","targetLoadout","miningIntel","notes","routeItinerary","cargo","miningSession","mission","trade","scoutBoard","scoutNearby","localIntel","orderAlerts","target"]
         assert set(result["statusChrome"])==set(PANELS) and all(row["ok"] and row["within"] for row in result["statusChrome"].values())
         assert result["issuerBountyPreview"] and result["targetAlertPreview"] and result["targetAlertLive"]
         assert all(result[key] and all(result[key].values()) for key in ("bountiesMotion","logisticsMotion","miningCompassMotion","logisticsMotionLive","ownMotion","navigationMotion","carrierMotion","dssMotion","explorationSummaryMotion","exobiologyMotion","bodyIntelligenceMotion","discoveryAlertsMotion","discoveryLogMotion"))
@@ -1066,6 +1066,46 @@ with tempfile.TemporaryDirectory() as directory:
         wait("routeItinerary_frame",visible=False,state="STANDBY",rowCount=0)
         send(OFFLINE)
         wait("notes_frame",visible=False,state="LOCAL",rowCount=0)
+        proc.stdin.close();wait("exit",reason="stream_closed",visible=False)
+        assert proc.wait(timeout=10)==0
+    finally:
+        if proc.poll() is None:proc.kill();proc.wait(timeout=10)
+        if not proc.stdin.closed:proc.stdin.close()
+    # Independent surface and galaxy navigation can be active together. A
+    # position gap/arrival must not change the route or leave a stale arrow.
+    cfg=defaults();cfg["enabled"]=True
+    for i,key in enumerate(("navigation","surfaceNavigation")):
+        cfg=replace_panel(cfg,"surface",key,{"visible":True,"x":.03+i*.48,"y":.07,"width":.43,"height":.46,"scale":.75})
+    save(path,cfg)
+    proc=subprocess.Popen(command+["--diagnostic","--unified","--studio-layout",str(path),"--studio-profile","surface"],
+        stdin=subprocess.PIPE,stdout=subprocess.PIPE,cwd=cwd,env=env)
+    events=Queue();backlog=[]
+    Thread(target=read,daemon=True).start()
+    try:
+        placements_seen=wait("studio_layout",profile="surface")["placements"]
+        assert set(placements_seen)=={"navigation","surfaceNavigation"}
+        assert placements_seen["navigation"]["rect"]!=placements_seen["surfaceNavigation"]["rect"]
+        wait("surfaceNavigation_ready",visible=False)
+        wait("frame",state="OFFLINE",visible=False)
+        wait("surfaceNavigation_frame",state="OFFLINE",visible=False,pointer=False,check=False)
+        coord={"id":"a"*32,"name":"Test canyon","system":name,"body":name+" A 1",
+               "state":"active","distance":3490,"bearing":90,"relative":42}
+        packet={**nav,"presentationPanels":["navigation","surfaceNavigation"],"coordinateNavigation":coord}
+        send(packet)
+        wait("frame",state="ROUTE ACTIVE",visible=True)
+        wait("surfaceNavigation_frame",state="ACTIVE",visible=True,pointer=True,check=False)
+        send({**packet,"coordinateNavigation":{**coord,"state":"held"}})
+        wait("surfaceNavigation_frame",state="POSITION HELD",visible=True,pointer=True,check=False)
+        send({**packet,"coordinateNavigation":{**coord,"state":"arrived","distance":0,"bearing":None,"relative":None}})
+        wait("surfaceNavigation_frame",state="ARRIVED",visible=True,pointer=False,check=True)
+        send({**packet,"coordinateNavigation":{**coord,"state":"active","system":"Wrong system"}})
+        wait("surfaceNavigation_frame",state="STANDBY",visible=True,pointer=False,check=False)
+        send({**packet,"navigation":{**packet["navigation"],"refuelPending":True}})
+        wait("frame",state="REFUEL REQUIRED",visible=True)
+        wait("surfaceNavigation_frame",state="ACTIVE",visible=True,pointer=True,check=False)
+        send(OFFLINE)
+        wait("surfaceNavigation_frame",state="OFFLINE",visible=False,pointer=False,check=False)
+        wait("frame",state="OFFLINE",visible=False)
         proc.stdin.close();wait("exit",reason="stream_closed",visible=False)
         assert proc.wait(timeout=10)==0
     finally:

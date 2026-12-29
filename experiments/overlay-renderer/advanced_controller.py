@@ -76,7 +76,7 @@ def attach_profile_dashboard(state, *, now=None):
 # Stable explicit categorization; every Studio key is represented once.
 GROUPS={
     "Ship & combat":("own","target","targetLoadout","bounties","cargo"),
-    "Navigation":("navigation","routeItinerary","carrier"),
+    "Navigation":("navigation","surfaceNavigation","routeItinerary","carrier"),
     "Surface mining":("miningCompass","miningIntel","miningSession"),
     "Exploration":("explorationSummary","dss","bodyIntelligence","exobiology","discoveryAlerts","discoveryLog"),
     "Squadron & logistics":("logistics","trade","mission","scoutBoard","scoutNearby","localIntel","factionAlerts","orderAlerts"),
