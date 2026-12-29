@@ -24,6 +24,7 @@ jobs:
       - run: python scripts/test_standalone_scout_lifecycle.py
       - run: python scripts/test_standalone_scout_desktop.py
       - run: python scripts/test_standalone_scout_personal_bookmarks.py --ui
+      - run: python scripts/test_standalone_scout_squad_bookmarks.py --ui
       - run: python scripts/test_standalone_scout_race_courses.py --ui
       - run: python scripts/test_standalone_scout_race_runtime.py --bridge
       - run: python scripts/test_standalone_scout_personal_bookmark_map.py

@@ -10,14 +10,14 @@ const exact=(o,keys)=>o!==null&&typeof o==='object'&&!Array.isArray(o)&&Object.k
 const keyOK=k=>typeof k==='string'&&/^[a-f0-9]{64}$/.test(k);
 const revisionOK=n=>Number.isSafeInteger(n)&&n>=0;
 const categories=['General','Mining','Exploration','Exobiology','Colonization','Scenic','Canyon','Racing','Engineering','Other'];
-const textOK=(s,max,required=false,multiline=false)=>typeof s==='string'&&(!required||s.length>0)&&
+export const textOK=(s,max,required=false,multiline=false)=>typeof s==='string'&&(!required||s.length>0)&&
   [...s].length<=max&&s.trim()===s&&![...s].some(c=>c!==' '&&!(multiline&&c==='\n')&&/[\p{C}\p{Z}]/u.test(c))&&
   !/mscout_[A-Za-z0-9_-]{43}/.test(s);
 const reply=(data,status=200)=>json(data,{status,headers:{'X-Content-Type-Options':'nosniff'}});
 const fail=(error,status=400)=>reply({ok:false,error},status);
 function equal(a,b){if(a.length!==b.length)return false;let d=0;for(let i=0;i<a.length;i++)d|=a.charCodeAt(i)^b.charCodeAt(i);return d===0;}
 async function digest(s){return [...new Uint8Array(await crypto.subtle.digest('SHA-256',encoder.encode(s)))].map(n=>n.toString(16).padStart(2,'0')).join('');}
-async function authenticate(request,env){
+export async function authenticate(request,env){
   const token=(request.headers.get('Authorization')||'').match(/^Bearer (mscout_[A-Za-z0-9_-]{43})$/);
   if(!token)return null;
   const hash=await digest(token[1]), state=await env.DAILY_ORDERS.get(TOKEN_KEY,{type:'json'});
@@ -26,20 +26,20 @@ async function authenticate(request,env){
   const row=matches[0];
   return textOK(row.ownerId,128,true)&&textOK(row.ownerCommander,160,true)?{ownerId:row.ownerId,commander:row.ownerCommander}:null;
 }
-async function boundedJson(request){
+export async function boundedJson(request,limit=MAX_REQUEST){
   if(request.headers.get('Content-Type')?.split(';')[0].trim().toLowerCase()!=='application/json'||!request.body)throw Error('body');
   const length=request.headers.get('Content-Length');
-  if(length!==null&&(!/^\d+$/.test(length)||Number(length)>MAX_REQUEST))throw Error('size');
+  if(length!==null&&(!/^\d+$/.test(length)||Number(length)>limit))throw Error('size');
   const reader=request.body.getReader();
   let size=0;const chunks=[];
-  try{for(;;){const {done,value}=await reader.read();if(done)break;size+=value.byteLength;if(size>MAX_REQUEST){await reader.cancel();throw Error('size')}chunks.push(value)}}
+  try{for(;;){const {done,value}=await reader.read();if(done)break;size+=value.byteLength;if(size>limit){await reader.cancel();throw Error('size')}chunks.push(value)}}
   finally{reader.releaseLock()}
   const raw=new Uint8Array(size);let at=0;for(const chunk of chunks){raw.set(chunk,at);at+=chunk.byteLength}
   return JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(raw));
 }
 const addressOK=s=>typeof s==='string'&&/^[1-9][0-9]{0,19}$/.test(s)&&BigInt(s)<2n**64n;
 const bodyIdOK=s=>typeof s==='string'&&/^(0|[1-9][0-9]{0,9})$/.test(s)&&Number(s)<2**31;
-function rowOK(r){
+export function rowOK(r){
   if(!exact(r,['system','body','name','category','notes','favorite','address','bodyId','coordinates']))return false;
   if(!textOK(r.system,160,true)||!textOK(r.body,160)||!textOK(r.name,160,true)||!textOK(r.category,40,true)||
     !textOK(r.notes,1000,false,true)||typeof r.favorite!=='boolean'||bookmarkCasefold(r.category)==='all categories')return false;

@@ -35,6 +35,7 @@ class BookmarkDialog:
         self.sync_service=getattr(app,"bookmark_sync",None)
         self.sync_serial=None
         self.conflict_window=None
+        self.squad_window=None
         self.window=tk.Toplevel(app.root)
         if getattr(app,"deck_hidden",False):self.window.withdraw()
         self.window.title("Mongrel Scout — Personal bookmarks")
@@ -83,6 +84,9 @@ class BookmarkDialog:
         button(sync_bar,"sync_toggle","Enable private sync",self.toggle_sync)
         button(sync_bar,"sync_now","Sync now",self.sync_now)
         button(sync_bar,"sync_review","Review conflicts",self.review_conflicts)
+        squad_bar=ttk.Frame(frame,style="Scout.Dialog.TFrame");squad_bar.pack(fill="x")
+        button(squad_bar,"squad_browse","Squad bookmarks",self.open_squad)
+        button(squad_bar,"squad_share","Share selected with squad",lambda:self.open_squad(share=True))
         self.sync_status=tk.StringVar(value="Cross-PC sync disabled")
         ttk.Label(frame,textvariable=self.sync_status,style="Scout.Dialog.TLabel",wraplength=760).pack(anchor="w")
         ttk.Label(frame,textvariable=self.detail,style="Scout.Dialog.TLabel",wraplength=760).pack(anchor="w",pady=(2,4))
@@ -128,6 +132,7 @@ class BookmarkDialog:
     def sync(self):
         scope=scope_for(self.app)
         if scope!=self.scope:
+            self.close_squad()
             self.close_conflicts()
             self.sync_serial=None
             self.scope=scope
@@ -219,7 +224,7 @@ class BookmarkDialog:
                 enabled=sync_enabled and service.conflict_count>0
                 v.configure(text=f"Review conflicts ({service.conflict_count})" if sync_enabled and service.conflict_count else "Review conflicts")
             else:
-                enabled=(self.scope is not None if k=="refresh" else active and (row is not None if k in ("edit","delete","copy_system") else bool(row and row["body"]) if k=="copy_body" else True))
+                enabled=(self.scope is not None if k=="refresh" else active and (row is not None if k in ("edit","delete","copy_system","squad_share") else bool(row and row["body"]) if k=="copy_body" else True))
             v.configure(state="normal" if enabled else "disabled")
         for widget,state in self.inputs:
             widget.configure(state=state if active else "disabled")
@@ -387,8 +392,21 @@ class BookmarkDialog:
         ttk.Button(controls,text="Close",style="Scout.TButton",command=self.close_conflicts).pack(side="right")
         choices.bind("<<ListboxSelect>>",display);choices.selection_set(0);display()
 
+    def open_squad(self,share=False):
+        if not self.allowed() or self.store is None:return
+        draft=self.row() if share else None
+        if share and draft is None:return
+        from squad_bookmark_ui import SquadBookmarkDialog
+        self.close_squad()
+        self.squad_window=SquadBookmarkDialog(self,draft)
+
+    def close_squad(self):
+        if self.squad_window is not None:
+            self.squad_window.close();self.squad_window=None
+
     def close(self):
         self.closed=True
+        self.close_squad()
         self.close_conflicts()
         self.window.destroy()
 
