@@ -433,3 +433,91 @@ dirty={**full,"director":{**full["director"],"mappingCount":99}}
 assert "director" not in decode(encode({**nav,"survey":dirty}))["survey"]
 assert decode(encode({**nav,"survey":dirty}))["survey"]["targets"]==full["targets"]
 print("Director modes, independent counts, ranking, cross-marks, data scope and backward-compatible receiver PASSED")
+
+# Nomad/main-ship sampling flight: the high-rate surface display is scoped by
+# Scout's current journal/session fence. General Status can briefly be missing
+# its body name and coordinates even while the same body's display lease holds.
+nomad=deepcopy(orbital)
+nomad["status"].update(supercruise=False,onFootOnPlanet=False,inSrv=False,landed=False,hasLatLong=True)
+nomad["status"].pop("destination",None)
+nomad_bio=nomad["exploration"]["exobiology"]["biologicalBodies"][0]
+nomad_bio["activeSpeciesId"]=None
+nomad_bio["sampledSpecies"]=[{**sample,"samples":3,"completed":True}]
+nomad["surfaceDisplay"]={"bodyName":bio_body,"systemAddress":system["address"],
+                         "hasLatLong":True,"surfaceObservedAt":"2026-12-14T23:59:59Z",
+                         "latitude":0,"longitude":.01,"planetRadius":1e6}
+stable=deepcopy(nomad)
+stable["surfaceRead"]={"state":"live"}
+expected_bio=project(stable)["survey"]["biology"]
+assert expected_bio["focus"]=="surface" and expected_bio["samples"]==3
+for i in range(80):
+    moving=deepcopy(nomad)
+    moving["surfaceRead"]={"state":"brief_surface_gap" if i%2 else "live"}
+    if i%2:
+        moving["status"].pop("bodyName",None)
+        moving["status"].update(hasLatLong=False)
+        moving["status"].pop("latitude",None)
+        moving["status"].pop("longitude",None)
+    view=project(moving)["survey"]
+    assert view["bodyIntel"]["name"]==view["biology"]["body"]==bio_body
+    assert view["bodyIntel"]["focus"]==view["biology"]["focus"]=="surface",view
+    assert view["biology"]["samples"]==3,view
+print("Nomad surface focus and completed samples remain stable across 80 alternating Status gaps")
+
+# Real acquisition and movement: distance is measured against only a direct
+# qualified local fix, not a held coordinate, a raw split poll, or a future
+# display-only reading. The segmented count is independent of coordinate truth.
+moving=deepcopy(stable)
+active=moving["exploration"]["exobiology"]["biologicalBodies"][0]
+active["activeSpeciesId"]=sample["speciesId"];active["sampledSpecies"]=[sample]
+moving["status"].update(destination=target)
+moving["status"].pop("bodyName",None)
+moving["status"].update(hasLatLong=False)
+for i in range(100):
+    moving["surfaceRead"]={"state":"live" if i%2==0 else "brief_surface_gap"}
+    moving["surfaceDisplay"]["longitude"]=.01+i*.0001
+    q=project(moving)["survey"]
+    assert q["bodyIntel"]["focus"]==q["biology"]["focus"]=="surface"
+    assert q["bodyIntel"]["name"]==q["biology"]["body"]==bio_body
+    assert q["biology"]["samples"]==2 and q["biology"]["requiredMeters"]==500
+    assert ("nearestMeters" in q["biology"])==(i%2==0),q
+    assert ("nearestBearing" in q["biology"])==(i%2==0),q
+    clean=decode(encode({**nav,"survey":q}))["survey"]
+    assert clean["biology"]["samples"]==2 and "latitude" not in str(clean["biology"])
+# Fast verified surface data supports body identity even if general status was
+# briefly entirely unavailable, but a held fix never supplies distance.
+no_status={**moving,"status":None,"surfaceRead":{"state":"brief_surface_gap","reason":"status_read_gap"}}
+p=project(no_status)["survey"]
+assert p["bodyIntel"]["name"]==p["biology"]["body"]==bio_body and p["biology"]["samples"]==2 and "nearestMeters" not in p["biology"]
+# Normal flight target changes on leaving the atmosphere; don't keep the old
+# world or sample when there is an explicit transition or loss of scope.
+for override in (
+    {"surfaceDisplay":None,"surfaceRead":{"state":"surface_unavailable","reason":"surface_mode_changed"}},
+    {"surfaceDisplay":{**moving["surfaceDisplay"],"systemAddress":"123"}},
+    {"surfaceDisplay":{**moving["surfaceDisplay"],"surfaceObservedAt":"2026-12-14T23:58:00Z"}},
+    {"surfaceDisplay":{**moving["surfaceDisplay"],"bodyName":"Foreign 3"}},
+    {"status":{**moving["status"],"supercruise":True}},
+    {"status":{**moving["status"],"flags":1<<30}},
+    {"status":{**moving["status"],"docked":True}},
+    {"status":{**moving["status"],"systemAddress":"123"}},
+    {"status":{**moving["status"],"timestamp":"2026-12-15T00:00:00Z","bodyName":other_name}},
+):
+    p=project({**moving,**override})["survey"]
+    assert p["bodyIntel"]["name"]==p["biology"]["body"]==other_name and p["biology"]["focus"]=="destination"
+    assert "samples" not in p["biology"] and "nearestMeters" not in p["biology"],p
+# A bounded clock lead permits surface identity only.
+lead={**moving,"surfaceRead":{"state":"clock_lead_display_only"},
+      "surfaceDisplay":{**moving["surfaceDisplay"],"surfaceObservedAt":"2026-12-15T00:00:01Z"}}
+p=project(lead)["survey"]
+assert p["biology"]["focus"]=="surface" and p["biology"]["samples"]==2 and "nearestMeters" not in p["biology"]
+# Completed specimens can be retained with the honest last-observed label
+# after the surface lease expires, but not substituted for a new destination.
+lost=deepcopy(stable)
+lost["surfaceDisplay"]=None;lost["surfaceRead"]={"state":"surface_unavailable"}
+lost["status"].pop("bodyName",None);lost["status"]["hasLatLong"]=False
+p=project(lost)["survey"]
+assert p["biology"]["body"]==bio_body and p["biology"]["focus"]=="last_observed" and p["biology"]["samples"]==3
+lost["status"]["destination"]=target
+p=project(lost)["survey"]
+assert p["biology"]["body"]==other_name and "samples" not in p["biology"]
+print("Nomad active/completed samples, scoped fix loss, target/vehicle transitions, foreign scopes, direct distance, and wire isolation passed")
