@@ -1,9 +1,9 @@
 {
   "schema": 1,
-  "reviewedRevision": "de5fdbad76aebd4eadb3981fe609fd5f68662144",
-  "scopeSHA256": "d194f10b7893b7fac4e945690848824f9f9f2b2a13d776ae60bd7adaeaf51748",
+  "reviewedRevision": "96309b1dd1f7e6c876938321ac0071b9ccb90ff5",
+  "scopeSHA256": "2511c07e412316e2f678c887e6e160e3d0490efaeec9a68df8539354198bb145",
   "reviewer": "ChatGPT technical package review for CMDRWolf258; established owner-authorized routine coordinated qualified release workflow and reviewed unsigned channel",
-  "reviewRecord": "docs/advanced-hud-release-review-2026-12-29-squad-bookmarks-controller.md",
+  "reviewRecord": "docs/advanced-hud-release-review-2026-12-29-fss-body-weapon-labels.md",
   "sourceCorrespondenceVerified": true,
   "noticesVerified": true,
   "replacementInstructionsVerified": true,
