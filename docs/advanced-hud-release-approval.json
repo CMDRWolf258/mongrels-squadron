@@ -1,9 +1,9 @@
 {
   "schema": 1,
-  "reviewedRevision": "fc10ccdef7339c25dff8393b66f27f97698a22e1",
-  "scopeSHA256": "c30944d8a7f79444ee592189397447618ac3d790c9bea2bfbb4fcd1876b70aba",
-  "reviewer": "ChatGPT technical package review for CMDRWolf258; verified unsigned channel authorized 2026-12-18 and release authorized 2026-12-28",
-  "reviewRecord": "docs/advanced-hud-release-review-2026-12-28-integration-mining.md",
+  "reviewedRevision": "40e790b473eadb752cc03e6ff634edeb61a2f86e",
+  "scopeSHA256": "6ed57e8f2d19b747fbd93ed72ba6304b30e4b7d135dff11773ae28aaf05c19ef",
+  "reviewer": "ChatGPT technical package review for CMDRWolf258; verified unsigned channel authorized 2026-12-18 and coordinated release authorized 2026-12-28",
+  "reviewRecord": "docs/advanced-hud-release-review-2026-12-28-logistics-and-motion.md",
   "sourceCorrespondenceVerified": true,
   "noticesVerified": true,
   "replacementInstructionsVerified": true,
