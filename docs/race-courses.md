@@ -128,7 +128,22 @@ watchdog if the pipe stalls; the existing practice engine independently
 enforces continuity and alone credits a crossing. Display animation never
 changes or predicts race timing or position.
 
-The next milestone is actual in-game canyon/SRV acceptance: report observed
-update gaps and verify how the guidance behaves at speed. A true
+The next milestone is actual in-game canyon/SRV acceptance. The Scout course
+window includes an in-memory **Telemetry quality** readout during and after
+practice. It distinguishes distinct accepted fix intervals (mean/max local
+receipt gap) from changes to position or same-reference altitude. Maximum
+motion-update gap can include stationary time; rejected jumps, duplicate
+polls and unobserved gaps are not accepted sample intervals. Approach
+reacquisitions are counted separately. For each accepted crossing, the
+diagnostic measures the original segment time and endpoint span (radial
+3D when both samples use radius-relative altitude; horizontal otherwise).
+It counts crossings whose sample span exceeds the gate diameter as an
+interpolation warning, not a timing error or evidence of a missed gate.
+No raw observations, new background reads, stored history or telemetry
+exports are introduced. Capture the readout after a slow wide-gate run and
+again at desired race speed; compare the gaps and spans, together with the
+visual behavior. The readout is not renderer FPS or an estimate of the
+unobserved flight path. It clears when the course or commander changes.
+A true
 world-anchored ring would require independently qualified full camera pose /
 projection data and is not claimed by this release.

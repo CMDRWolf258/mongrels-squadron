@@ -144,14 +144,18 @@ if "--ui" in sys.argv:
                     "altitude":100,"altitudeDatum":"radius","scopeToken":"race","sourceTime":1000.,"sampleTime":at}
             app.hud_bridge=SimpleNamespace(race_observation=lambda:dict(sample),read_state=lambda:(live,0))
             dialog.arm();assert dialog.run.active and str(dialog.controls["save"].cget("state"))=="disabled"
+            assert "waiting for a new observable fix" in dialog.quality.get()
             sample.update(longitude=degrees(200),sourceTime=1001.,sampleTime=at+1)
             with patch("race_course_ui.time.monotonic",return_value=at+1):dialog.poll()
             assert dialog.run.phase=="finished" and dialog.best is not None and abs(dialog.best-1/3)<.001
+            assert "1 fix interval ·" in dialog.quality.get() and "Gate crossings 2" in dialog.quality.get()
+            assert "2 wider than gate diameter" in dialog.quality.get()
             assert dialog.store.best(sprint["id"],sprint["revision"])==dialog.best
             # Explicit capture includes the first-class signed datum, not a display lease.
             sample.update(altitude=-20)
             dialog.capture();assert dialog.points[-1]["altitude"]==-20 and dialog.points[-1]["altitudeDatum"]=="radius"
             dialog.load_course(dialog.courses[0])
+            assert dialog.quality.get()==""
             # Edit draft cleared on commander transition; old course retained.
             dialog.vars["name"].set("Unsaved")
             app.generation+=1;app.last_snapshot={"status":"observed","unread":False,"observation":{"commander":"Other"}}

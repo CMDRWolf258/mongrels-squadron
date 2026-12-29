@@ -53,6 +53,24 @@ def distance_text(m):
     return "—" if m is None else f"{m/1000:.2f} km" if m>=1000 else f"{m:.0f} m"
 
 
+def telemetry_quality_text(quality):
+    def seconds(t):return "—" if t is None else f"{t:.2f} s"
+    if not quality["segments"]:
+        return "Telemetry quality · waiting for a new observable fix."
+    text=(f'Telemetry quality · {quality["segments"]} fix interval{"s" if quality["segments"]!=1 else ""} · '
+          f'mean {seconds(quality["meanFixGap"])} / max {seconds(quality["maxFixGap"])} · '
+          f'{quality["movingSegments"]} position changes · max span {distance_text(quality["maxPositionSpan"])}')
+    if quality["maxMotionGap"] is not None:
+        text+=f' · max motion gap {seconds(quality["maxMotionGap"])} (includes stops)'
+    if quality["reacquisitions"]:
+        text+=f' · {quality["reacquisitions"]} approach reacquisitions'
+    if quality["crossings"]:
+        text+=(f'\nGate crossings {quality["crossings"]} · largest crossing gap {seconds(quality["maxCrossingGap"])} · '
+               f'sample span {distance_text(quality["maxCrossingSpan"])} · '
+               f'{quality["wideCrossings"]} wider than gate diameter (interpolated)')
+    return text
+
+
 class RaceCourseDialog:
     def __init__(self,app):
         self.app=app;self.closed=False;self.scope=None;self.store=None
@@ -62,12 +80,13 @@ class RaceCourseDialog:
         if getattr(app,"deck_hidden",False):self.window.withdraw()
         self.window.title("Mongrel Scout — Race courses")
         self.window.geometry(f"{min(1000,int(self.window.winfo_screenwidth()*.94))}x{min(780,int(self.window.winfo_screenheight()*.9))}")
-        self.window.minsize(760,630);style_dialog(self.window)
+        self.window.minsize(760,670);style_dialog(self.window)
         frame=ttk.Frame(self.window,style="Scout.Dialog.TFrame",padding=10);frame.pack(fill="both",expand=True)
         self.status=tk.StringVar(value="Waiting for commander journal")
         self.body=tk.StringVar(value="No course open")
         self.summary=tk.StringVar(value="")
         self.practice=tk.StringVar(value="Open a saved course to practice.")
+        self.quality=tk.StringVar(value="")
         self.controls={};self.course_inputs=[];self.point_inputs=[]
         def label(parent,title):return ttk.Label(parent,text=title,style="Scout.Dialog.TLabel")
         def button(parent,key,title,cmd):
@@ -129,6 +148,7 @@ class RaceCourseDialog:
         button(bottom,"arm","Arm practice",self.arm)
         button(bottom,"abort","Abort practice",self.abort)
         ttk.Label(frame,textvariable=self.practice,style="Scout.Dialog.TLabel",wraplength=720).pack(anchor="w",pady=(2,4))
+        ttk.Label(frame,textvariable=self.quality,style="Scout.Dialog.TLabel",wraplength=720).pack(anchor="w",pady=(0,4))
         self.window.protocol("WM_DELETE_WINDOW",self.close)
         self.poll()
 
@@ -378,6 +398,7 @@ class RaceCourseDialog:
         if not self.run:
             self.practice.set(("Saved-course practice · keep this window open (minimize is fine)" if self.course and self.course.get("id")
                                else "Open a saved course to practice.")+best)
+            self.quality.set("")
             return
         r=self.run
         elapsed=f" · {r.elapsed:.2f} s" if r.elapsed is not None else ""
@@ -391,6 +412,7 @@ class RaceCourseDialog:
                 next_gate+=f' · Live {fix["altitude"]:.0f} m {DATUM_LABELS[fix["altitudeDatum"]]}'
         estimate=" · Terrain-relative gates (estimated)" if any(p.get("altitudeDatum")=="terrain" for p in r.course["checkpoints"]) and r.course["vehicle"]=="Ship" else ""
         self.practice.set(f"{r.phase.title()} · Lap {r.lap}/{r.course['laps']}{elapsed}{next_gate}{last_lap}{best}{estimate} · {r.reason}")
+        self.quality.set(telemetry_quality_text(r.telemetry_quality()))
 
     def arm(self):
         if not self.allowed() or self.store is None or self.course is None or self.dirty():return

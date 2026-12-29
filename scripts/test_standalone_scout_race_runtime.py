@@ -37,6 +37,38 @@ r.update(fix(250,t=1),1)
 assert r.phase=="running" and r.next_index==1 and abs(r.started-.5)<1e-8
 r.update(fix(1250,t=3),3)
 assert r.phase=="finished" and abs(r.elapsed-2)<1e-8
+# Diagnostics observe accepted receipts separately from position changes;
+# a segment crossing multiple consecutive gates counts only once for cadence.
+q=r.telemetry_quality()
+assert (q["segments"],q["movingSegments"],q["crossings"],q["wideCrossings"])==(2,2,3,3)
+assert q["meanFixGap"]==1.5 and q["maxFixGap"]==2 and q["maxCrossingGap"]==2
+assert abs(q["maxPositionSpan"]-1000.1)<.001 and q["maxCrossingSpan"]==q["maxPositionSpan"]
+assert not set(q)&{"latitude","longitude","altitude","system","body","scopeToken"}
+before=q.copy();r.update(fix(1500,t=4),4);assert r.telemetry_quality()==before
+r=RaceRun(c,fix(-250))
+assert r.telemetry_quality()["meanFixGap"] is None
+r.update(fix(-250),.1) # duplicate polled frame
+r.update(fix(-250,t=.5),.5) # new timestamp but unchanged coordinates
+r.update(fix(-250,t=1),1)
+r.update(fix(250,t=1.25),1.25)
+q=r.telemetry_quality()
+assert q["segments"]==3 and q["movingSegments"]==1 and q["crossings"]==1
+assert q["maxFixGap"]==.5 and q["maxMotionGap"]==1.25 and q["maxCrossingGap"]==.25
+r.update(fix(25000,t=1.5),1.5)
+assert r.phase=="aborted" and r.telemetry_quality()==q # rejected jump is not a sample
+r=RaceRun(c,fix(-250))
+r.update(None,10);r.update(fix(-200,t=10),10)
+assert r.telemetry_quality()["reacquisitions"]==1 and r.telemetry_quality()["segments"]==0
+r.update(fix(200,t=10.5),10.5)
+assert r.telemetry_quality()["maxMotionGap"]==.5 and r.phase=="running"
+# Small, densely sampled gate crossings are reported without a wider-span warning.
+r=RaceRun(c,fix(-10));r.update(fix(10,t=.25),.25)
+assert r.telemetry_quality()["crossings"]==1 and r.telemetry_quality()["wideCrossings"]==0
+# AGL altitude can change with stable coordinates; the span is horizontal.
+r=RaceRun(course(p(0,datum="terrain"),p(100,datum="terrain")),fix(-15,datum="terrain"))
+r.update(fix(-15,t=.2,alt=120,datum="terrain"),.2)
+assert r.telemetry_quality()["movingSegments"]==1 and r.telemetry_quality()["maxPositionSpan"]==0
+print("Run-local telemetry measurements: receipt cadence, motion cadence, crossing span, rejection and privacy passed.")
 # Fast segment may cross start and finish, but no reverse or stationary credit.
 r=RaceRun(course(p(0),p(100)),fix(-100));r.update(fix(200,t=1),1)
 assert r.phase=="finished" and abs(r.elapsed-1/3)<1e-8
