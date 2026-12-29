@@ -40,6 +40,7 @@ from mining_archive import read_archive,write_archive,personal_sync,PERSONAL_SYN
 from hud_alerts import acknowledge,normalize as normalize_alert_ack,known_ids
 from community_lookup import CommunityLookup,ACTIONS as COMMUNITY_ACTIONS
 from bookmark_controller import BookmarkController
+from race_courses import qualified_fix
 
 PORT=43857
 MAX_AGE=5
@@ -51,6 +52,33 @@ SURFACE_CLOCK_LEAD=2.0  # Presentation only; never authorizes a save.
 SURFACE_READ_GAPS=("changing","invalid","unavailable","missing")
 SURFACE_UNSAFE_FLAGS=(1<<0)|(1<<4)|(1<<30)
 SURFACE_SRV_FLAG=1<<26
+ALTITUDE_FROM_RADIUS=1<<29
+RACE_CACHE_AGE=.25
+
+
+def race_mode(source):
+    """Private race mode; a landed/gliding ship cannot sequence gates."""
+    vehicle=surface_vehicle(source)
+    if vehicle=="ship" and (source.get("Flags",0)&(1<<1) or source.get("Flags2",0)&(1<<12)):
+        return vehicle,False
+    return vehicle,vehicle is not None
+
+
+def race_sample(base,mining,source,scope_token,observed,now):
+    if mining is None:return None
+    mode,eligible=race_mode(source)
+    if mode is None:return None
+    # Reuse the strict direct surface capture checks. The existing public
+    # projection stays unchanged, including all held display behavior.
+    fix=qualified_fix({**base,"surfaceMining":mining,"surfaceRead":{"state":"live"}},0,base["commander"],now)
+    if fix is None:return None
+    when=stamp(source["timestamp"])
+    fix.update(commander=base["commander"],vehicle="Ship" if mode=="ship" else "SRV",eligible=eligible,
+               scopeToken=scope_token,sampleTime=observed,sourceTime=when.timestamp())
+    if "altitude" in mining:
+        fix.update(altitude=mining["altitude"],
+                   altitudeDatum="radius" if source["Flags"]&ALTITUDE_FROM_RADIUS else "terrain")
+    return fix
 
 
 def surface_vehicle(source):
@@ -463,6 +491,10 @@ class HudBridge:
         self.surface_sample=None
         self.surface_optional={}
         self.surface_generation=0
+        self.race_fix=None
+        self.race_read_at=None
+        self.race_mode=None
+        self.race_fence=0
         self.server=None
         self.thread=None
         self.reader_epoch=None
@@ -723,6 +755,9 @@ class HudBridge:
                 self.surface_generation+=1
                 self.surface_sample=None
                 self.surface_optional={}
+                self.race_fix=None
+                self.race_read_at=None
+                self.race_mode=None
             self.surface_scope=scope
             if self.published is None or not 0<=self.clock()-self.published<=MAX_AGE:
                 self.bookmarks.publish(None,None,None,None)
@@ -829,6 +864,8 @@ class HudBridge:
                 base=self.state
                 age=self.clock()-self.published if self.published is not None else None
                 display=mining=None
+                self.race_fix=None
+                self.race_read_at=self.clock()
                 reason="scope_unavailable"
                 retained_fields=[]
                 detail="journal_scope_unavailable"
@@ -917,6 +954,14 @@ class HudBridge:
                         self.surface_sample=None
                         self.surface_optional={}
                         reason="surface_unavailable"
+                    # Fence observed mode/body transitions even if they occur
+                    # between native race polls. Never retain altitude or fix.
+                    if file_status=="observed" and surface_time(source,scope[-1],now):
+                        mode=(race_mode(source),str(source.get("bodyName") or scope[5]).casefold())
+                        if mode!=self.race_mode:
+                            self.race_fence+=1
+                            self.race_mode=mode
+                    self.race_fix=race_sample(base,mining,source,(generation,self.race_fence,scope),observed,now)
                     # Separate surface capture authority from the display.
                     # This changes neither journal freshness nor flight state.
                     base={**base,"surfaceDisplay":display,"surfaceMining":mining,
@@ -929,6 +974,21 @@ class HudBridge:
             if base is not None and not route_observation_fresh(base):
                 base={**base,"navigation":unverified_navigation(base)}
             return base,age
+
+    def race_observation(self):
+        """Private native consumer; reuse the HUD's most recent disk read."""
+        with self.lock:
+            refresh=self.race_read_at is None or not 0<=self.clock()-self.race_read_at<=RACE_CACHE_AGE
+        if refresh:self.read_state()
+        with self.lock:
+            fix=self.race_fix
+            if (fix is None or self.state is None or self.published is None
+                    or not 0<=self.clock()-self.published<=MAX_AGE
+                    or not 0<=self.clock()-self.race_read_at<=RACE_CACHE_AGE
+                    or fix["scopeToken"]!=(self.surface_generation,self.race_fence,self.surface_scope)
+                    or not 0<=datetime.now(timezone.utc).timestamp()-fix["sourceTime"]<=MAX_AGE):
+                return None
+            return dict(fix)
 
     def set_cargo_priority(self,body):
         # Called on the local HTTP thread under the same lock as publish.
@@ -1654,4 +1714,7 @@ class HudBridge:
             self.surface_generation+=1
             self.surface_sample=None
             self.surface_optional={}
+            self.race_fix=None
+            self.race_read_at=None
+            self.race_mode=None
             self.hud_receipt=None

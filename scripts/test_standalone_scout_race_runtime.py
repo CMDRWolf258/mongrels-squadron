@@ -1,0 +1,181 @@
+"""Race geometry, altitude references, session fences, timing and privacy."""
+from datetime import datetime,timedelta,timezone
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from copy import deepcopy
+import math
+import sys
+import sqlite3
+
+ROOT=Path(__file__).resolve().parents[1]
+sys.path.insert(0,str(ROOT/"standalone/scout"))
+from race_courses import RaceCourseStore,new_checkpoint,normalize,capture_checkpoint
+from race_runtime import RaceRun,intersection,gates,vector,angle
+
+R=1e6
+BODY={"system":"Canyon","systemAddress":"42","body":"Canyon 1","planetRadius":R}
+def deg(m):return math.degrees(m/R)
+def p(x,y=0,alt=100,datum="radius",radius=30):
+    return new_checkpoint("",deg(y),deg(x),radius,altitude=alt,datum=datum)
+def course(*points,vehicle="Ship",layout="Point-to-point",laps=1):
+    return {**BODY,"name":"Practice","vehicle":vehicle,"layout":layout,"laps":laps,"notes":"","checkpoints":list(points)}
+def fix(x,y=0,t=0,alt=100,datum="radius",vehicle="Ship",**kw):
+    sample={**BODY,"latitude":deg(y),"longitude":deg(x),"vehicle":vehicle,
+            "sampleTime":t,"sourceTime":1000+t,"scopeToken":"scope","eligible":True,**kw}
+    if datum is not None:sample.update(altitude=alt,altitudeDatum=datum)
+    return sample
+def reject(fn):
+    try:fn()
+    except ValueError:return
+    raise AssertionError("Invalid input accepted")
+
+c=course(p(0),p(500),p(1000))
+r=RaceRun(c,fix(-250))
+r.update(fix(250,t=1),1)
+assert r.phase=="running" and r.next_index==1 and abs(r.started-.5)<1e-8
+r.update(fix(1250,t=3),3)
+assert r.phase=="finished" and abs(r.elapsed-2)<1e-8
+# Fast segment may cross start and finish, but no reverse or stationary credit.
+r=RaceRun(course(p(0),p(100)),fix(-100));r.update(fix(200,t=1),1)
+assert r.phase=="finished" and abs(r.elapsed-1/3)<1e-8
+r=RaceRun(c,fix(80));r.update(fix(-80,t=1),1);assert r.phase=="armed"
+r.update(fix(-80,t=2),2);assert r.phase=="armed"
+r.update(fix(80,t=3),3);assert r.phase=="running"
+r.update(fix(1250,120,t=4),4);assert r.next_index==1
+# No skipping a missed checkpoint. Travel backward and re-cross it.
+r.update(fix(400,t=5),5);assert r.next_index==1
+r.update(fix(600,t=6),6);assert r.next_index==2
+r.update(fix(1200,t=7),7);assert r.phase=="finished"
+# Altitude and across-track misses; signed heights and two references.
+for y,alt,datum in ((0,145,"radius"),(40,100,"radius"),(22,122,"radius"),(0,100,"terrain"),(0,None,None)):
+    r=RaceRun(c,fix(-200,y,alt=alt,datum=datum))
+    r.update(fix(200,y,t=1,alt=alt,datum=datum),1)
+    assert r.phase=="armed",(y,alt,datum)
+r=RaceRun(c,fix(-200,alt=20))
+r.update(fix(200,t=1,alt=180),1);assert r.phase=="running"
+terrain=course(p(0,alt=-10,datum="terrain"),p(100,alt=200,datum="terrain"))
+r=RaceRun(terrain,fix(-100,alt=-10,datum="terrain"))
+r.update(fix(20,t=1,alt=-10,datum="terrain"),1);assert r.phase=="running"
+r.update(fix(180,t=2,alt=200,datum="radius"),2);assert r.next_index==1
+# No conversion on a DATUM change inside a segment.
+r.update(fix(50,t=3,alt=200,datum="terrain"),3);assert r.next_index==1
+r.update(fix(180,t=4,alt=200,datum="terrain"),4);assert r.phase=="finished"
+# Ward against spurious altitude jumps, session/vehicle/body change and missing samples.
+r=RaceRun(c,fix(-100,alt=0));r.update(fix(100,t=1,alt=100000),1);assert r.phase=="aborted"
+for kw in ({"vehicle":"SRV"},{"scopeToken":"other"},{"body":"Canyon 2"},{"planetRadius":R*2},{"eligible":False}):
+    # vehicle is explicit in fix() as well
+    r=RaceRun(c,fix(-200));r.update(fix(200,t=1,**kw),1);assert r.phase=="aborted",kw
+r=RaceRun(c,fix(-200));r.update(fix(200,t=1),1);r.update(None,6.1);assert r.phase=="aborted"
+r=RaceRun(c,fix(-200));r.update(None,10);assert r.phase=="armed"
+r.update(fix(200,t=10),10);assert r.phase=="armed" # no start across long gap
+r.update(fix(-100,t=11),11);r.update(fix(100,t=12),12);assert r.phase=="running"
+r=RaceRun(c,fix(-100));r.update(fix(20000,t=1),1);assert r.phase=="aborted"
+r=RaceRun(c,fix(-100));r.update(fix(100,t=1,sourceTime=999),1);assert r.phase=="aborted"
+# Coarse same-second source timestamps, distinct coordinates.
+r=RaceRun(c,fix(-100));r.update(fix(100,t=.2,sourceTime=1000),.2);assert r.phase=="running"
+r.update(fix(100,t=.4,sourceTime=1000),.4);assert r.next_index==1
+# SRV uses horizontal gate range only.
+srv=course(p(0,alt=None,datum=None),p(70,alt=None,datum=None),vehicle="SRV")
+r=RaceRun(srv,fix(-30,vehicle="SRV",datum=None))
+r.update(fix(30,t=1,vehicle="SRV",datum=None),1);assert r.phase=="running"
+r.update(fix(100,t=2,vehicle="SRV",alt=900),2);assert r.phase=="finished"
+# Two laps on a rectangular circuit: start lies on incoming north-to-south leg.
+circuit=course(p(0,0),p(100,0),p(100,100),p(0,100),layout="Circuit",laps=2)
+r=RaceRun(circuit,fix(0,25))
+samples=[(0,-10),(90,0),(110,0),(100,90),(100,110),(10,100),(-10,100),(0,10),(0,-10)]
+for i,(x,y) in enumerate(samples,1):r.update(fix(x,y,t=i),i)
+assert r.phase=="running" and r.lap==2 and len(r.laps)==1 and r.next_index==1,(r.phase,r.lap,r.next_index)
+for i,(x,y) in enumerate(samples[1:],len(samples)+1):r.update(fix(x,y,t=i),i)
+assert r.phase=="finished" and len(r.laps)==2 and abs(sum(r.laps)-r.elapsed)<1e-8
+# Antimeridian and pole legs are qualified by vectors rather than local lon subtraction.
+dateline=course(new_checkpoint("Start",0,179.99,30,altitude=100,datum="radius"),
+                new_checkpoint("Finish",0,-179.99,30,altitude=100,datum="radius"))
+a=fix(0,longitude=179.98);b=fix(0,t=2,longitude=-179.98)
+r=RaceRun(dateline,a);r.update(b,2);assert r.phase=="finished"
+pole=course(new_checkpoint("Pole",90,0,30,altitude=100,datum="radius"),
+            new_checkpoint("Exit",89.99,180,30,altitude=100,datum="radius"))
+r=RaceRun(pole,fix(0,latitude=89.985,longitude=0))
+r.update(fix(0,t=2,latitude=89.985,longitude=180),2);assert r.phase=="finished"
+ambiguous=course(p(0),new_checkpoint("Antipode",0,180,30,altitude=100,datum="radius"))
+reject(lambda:RaceRun(ambiguous,fix(-100)))
+reject(lambda:RaceRun(course(p(0,alt=None,datum=None),p(100)),fix(-100)))
+reject(lambda:RaceRun(course(p(0,alt=-R,datum="radius"),p(100)),fix(-100)))
+reject(lambda:new_checkpoint("",0,0,30,altitude=10))
+reject(lambda:new_checkpoint("",0,0,30,altitude=10,datum="unknown"))
+assert capture_checkpoint(c,fix(0,alt=-230,datum="radius"),"",30)["altitude"]==-230
+# Migration, bounded best, exact revision and commander isolation.
+with TemporaryDirectory() as root:
+    store=RaceCourseStore(root,"Pilot");store.path.parent.mkdir()
+    with sqlite3.connect(store.path) as db:
+        db.execute("CREATE TABLE courses (id TEXT PRIMARY KEY, revision TEXT NOT NULL, payload TEXT NOT NULL)")
+        db.execute("PRAGMA user_version=1")
+    saved=store.save({k:c[k] for k in ("name","vehicle","layout","laps","notes","checkpoints")},body_fix=BODY)
+    ident,rev=saved["id"],saved["revision"]
+    assert store.best(ident,rev) is None
+    assert store.record_best(ident,rev,10)==10
+    assert store.record_best(ident,rev,11)==10
+    assert store.record_best(ident,rev,9)==9
+    assert RaceCourseStore(root,"Other").best(ident,rev) is None
+    unchanged=store.save({k:c[k] for k in ("name","vehicle","layout","laps","notes","checkpoints")},ident=ident,revision=rev)
+    assert unchanged["revision"]==rev and store.best(ident,rev)==9
+    edited=store.save({k:{**c,"name":"Edited"}[k] for k in ("name","vehicle","layout","laps","notes","checkpoints")},ident=ident,revision=rev)
+    assert store.best(ident,rev) is None and store.best(ident,edited["revision"]) is None
+    reject(lambda:store.record_best(ident,rev,1))
+    assert store.list()==[edited]
+print("Race runtime: altitude, direction, swept segments, laps, discontinuities, poles, antimeridian, migration and private PB passed.")
+
+if "--bridge" in sys.argv:
+    from hud_bridge import HudBridge,ALTITUDE_FROM_RADIUS
+    import json
+    with TemporaryDirectory() as temp:
+        directory=Path(temp)
+        now=datetime.now(timezone.utc)
+        clock=100.
+        bridge=HudBridge(port=0,clock=lambda:clock)
+        bridge.state={"commander":"Pilot","sessionId":bridge.session,"system":{"name":"Canyon","address":"42"},"status":None}
+        bridge.surface_scope=(directory,bridge.session,"Pilot","epoch","42","canyon 1",1,now-timedelta(seconds=1))
+        bridge.published=clock
+        flags=(1<<21)|(1<<24)
+        raw={"event":"Status","timestamp":now.isoformat(),"Flags":flags|ALTITUDE_FROM_RADIUS,"Flags2":0,
+             "BodyName":"Canyon 1","Latitude":0,"Longitude":0,"Altitude":-45,"PlanetRadius":R}
+        def write(**changes):
+            (directory/"Status.json").write_text(json.dumps({**raw,**changes}),encoding="utf-8")
+        write()
+        public,_=bridge.read_state()
+        radial=bridge.race_observation()
+        assert radial["altitude"]==-45 and radial["altitudeDatum"]=="radius" and radial["eligible"]
+        assert "scopeToken" not in str(public) and "altitudeDatum" not in public["surfaceMining"]
+        assert bridge.race_observation()==radial # shared recent read
+        write(Flags=flags,Altitude=110);clock+=.3
+        terrain=bridge.race_observation()
+        assert terrain["altitudeDatum"]=="terrain" and terrain["altitude"]==110 and terrain["scopeToken"]==radial["scopeToken"]
+        # The display can retain altitude, the race sample cannot.
+        no_alt={k:v for k,v in raw.items() if k!="Altitude"}
+        (directory/"Status.json").write_text(json.dumps(no_alt),encoding="utf-8");clock+=.3
+        public,_=bridge.read_state()
+        assert public["surfaceDisplay"]["altitude"]==110
+        assert "altitude" not in bridge.race_observation()
+        (directory/"Status.json").write_text("{",encoding="utf-8");clock+=.3
+        public,_=bridge.read_state()
+        assert public["surfaceDisplay"] is not None and bridge.race_observation() is None
+        write(Flags=flags|(1<<1));clock+=.3
+        landed=bridge.race_observation()
+        assert landed and not landed["eligible"]
+        write(Flags=flags);clock+=.3
+        flying=bridge.race_observation()
+        assert flying["eligible"] and flying["scopeToken"]!=radial["scopeToken"]
+        write(Flags=flags,Flags2=1<<12);clock+=.3
+        assert bridge.race_observation()["eligible"] is False
+        write(Flags=(1<<21)|(1<<26));clock+=.3
+        srv=bridge.race_observation();assert srv["vehicle"]=="SRV" and srv["scopeToken"]!=flying["scopeToken"]
+        write(BodyName="Canyon 2");clock+=.3
+        assert bridge.race_observation() is None
+        write();clock+=.3
+        assert bridge.race_observation()["scopeToken"]!=radial["scopeToken"]
+        write(timestamp=(now+timedelta(seconds=10)).isoformat());clock+=.3
+        assert bridge.race_observation() is None
+        write(timestamp=(now-timedelta(seconds=10)).isoformat());clock+=.3
+        assert bridge.race_observation() is None
+        # Neither stale publication nor direct mode transition permits progression.
+        clock+=6;write();assert bridge.race_observation() is None
+    print("Race bridge: real Status.json altitude datum, no held fields, vehicle/clock/body fences and private projection passed.")
