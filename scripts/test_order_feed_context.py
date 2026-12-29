@@ -79,12 +79,18 @@ class Response:
     status=200
     def getheader(self,*a):return "application/json"
     def read(self,n):return b'{"ok":true}'
+# Inert HTTP path fixture: the independently qualified native trust policy
+# requires Windows' optional truststore dependency, but this fake transport
+# makes no TLS/network connection. Only substitute the context in this test.
+from unittest.mock import patch
+fake_context=object()
 class Connection:
-    def __init__(self,*a,**kw):pass
+    def __init__(self,*a,**kw):assert kw["context"] is fake_context
     def request(self,method,path,**kw):assert method=="GET" and path==feed_path("System 025")
     def getresponse(self):return Response()
     def close(self):pass
-assert _get("mscout_"+"a"*43,feed_path("System 025"),100,connection_factory=Connection)[0]["status"]=="ok"
+with patch("website_identity.website_tls_context",return_value=fake_context):
+    assert _get("mscout_"+"a"*43,feed_path("System 025"),100,connection_factory=Connection)[0]["status"]=="ok"
 clock=[0];calls=[]
 def fetch(root,commander,*,context_system=None):
     calls.append(context_system)
