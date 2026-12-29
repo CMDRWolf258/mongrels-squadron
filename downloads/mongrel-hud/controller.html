@@ -1177,6 +1177,38 @@ main.intel-wide>#intelTab{min-height:0;flex:1;overflow-y:auto;overflow-x:hidden;
   </details>
 
 
+  <details class="overlay-options" id="personalBookmarksOptions">
+    <summary class="overlay-options-button"><span><span class="overlay-options-title">PERSONAL BOOKMARKS</span><span class="overlay-options-subtitle">Systems · Bodies · Private library</span></span></summary>
+    <div class="overlay-options-content"><div class="card">
+      <div class="status" id="bookmarkStatus" role="status">Connect Scout to browse your private bookmarks.</div>
+      <div class="route-plot">
+        <div><label for="bookmarkQuery">Search bookmarks</label><input type="search" id="bookmarkQuery" maxlength="160" placeholder="Name, system, category or notes" autocomplete="off"></div>
+        <button type="button" id="bookmarkSearch">SEARCH</button>
+      </div>
+      <div class="ship-route-settings">
+        <div><label for="bookmarkKind">Location type</label><select id="bookmarkKind"><option value="">All locations</option><option>System</option><option>Body</option></select></div>
+        <div><label><input type="checkbox" id="bookmarkFavorites"> Favorites only</label></div>
+      </div>
+      <label for="bookmarkRows">Saved locations</label><select id="bookmarkRows"><option value="">Choose a bookmark</option></select>
+      <div class="layout-hint" id="bookmarkPage"></div>
+      <div class="layout-actions"><button type="button" id="bookmarkPrev">PREVIOUS</button><button type="button" id="bookmarkNext">NEXT</button><button type="button" id="bookmarkRefresh">REFRESH</button></div>
+      <div class="status" id="bookmarkDetails" style="white-space:pre-wrap"></div>
+      <div class="layout-actions"><button type="button" id="bookmarkShip">USE SHIP ROUTE</button><button type="button" id="bookmarkCarrier">USE CARRIER ROUTE</button><button type="button" id="bookmarkSurface">SURFACE DESTINATIONS</button></div>
+      <div class="layout-actions"><button type="button" id="bookmarkNew">NEW</button><button type="button" id="bookmarkEdit">EDIT</button><button type="button" id="bookmarkDelete">DELETE</button></div>
+      <div id="bookmarkEditor" hidden>
+        <h3 id="bookmarkEditorTitle">New bookmark</h3>
+        <label for="bookmarkSystem">System</label><input id="bookmarkSystem" maxlength="160" autocomplete="off" spellcheck="false">
+        <button type="button" id="bookmarkCurrent">USE CURRENT SYSTEM</button>
+        <label for="bookmarkBody">Full body name (optional)</label><input id="bookmarkBody" maxlength="160" autocomplete="off" spellcheck="false">
+        <label for="bookmarkName">Name (optional)</label><input id="bookmarkName" maxlength="160">
+        <label for="bookmarkCategory">Category</label><input id="bookmarkCategory" maxlength="40" list="bookmarkCategories" value="General"><datalist id="bookmarkCategories"><option value="General"><option value="Mining"><option value="Exploration"><option value="Exobiology"><option value="Colonization"><option value="Scenic"><option value="Canyon"><option value="Racing"><option value="Engineering"><option value="Other"></datalist>
+        <label for="bookmarkNotes">Notes</label><textarea id="bookmarkNotes" maxlength="1000" rows="3"></textarea>
+        <label><input type="checkbox" id="bookmarkFavorite"> Favorite</label>
+        <div class="layout-actions"><button type="button" id="bookmarkSave">SAVE BOOKMARK</button><button type="button" id="bookmarkCancel">CANCEL</button></div>
+      </div>
+    </div></div>
+  </details>
+
   <details class="overlay-options" id="coordinateNavigationOptions">
     <summary class="overlay-options-button"><span><span class="overlay-options-title">SURFACE NAVIGATION</span><span class="overlay-options-subtitle">Coordinate target · Bearing · Distance</span></span></summary>
     <div class="overlay-options-content">
@@ -1202,6 +1234,7 @@ main.intel-wide>#intelTab{min-height:0;flex:1;overflow-y:auto;overflow-x:hidden;
     <div class="status" id="coordinateTarget">No surface target selected.</div>
     <div id="coordinateSavedList" hidden>
       <label for="coordinateSaved">Saved destinations (private)</label>
+      <div class="layout-hint" id="coordinateBookmarkNotice" hidden></div><button type="button" id="coordinateBookmarkClear" hidden>SHOW ALL DESTINATIONS</button>
       <select id="coordinateSaved"><option value="">Choose a destination</option></select>
       <div class="layout-hint" id="coordinateSavedInfo"></div>
       <div class="layout-actions"><button type="button" id="coordinateSelect" disabled>NAVIGATE</button><button type="button" id="coordinateEdit" disabled>EDIT</button><button type="button" id="coordinateDelete" disabled>DELETE</button><button type="button" id="coordinateRefresh" disabled>REFRESH</button></div>
@@ -1866,6 +1899,7 @@ function showControllerTab(name){
   if(controllerTab==="deck")readDeck();
   if(controllerTab==="carrier"&&state)renderCarrierVoice();
   if(controllerTab==="data"){renderDataDisplay();refreshDataDisplay(false)}
+  syncBookmarkContext();
 }
 var deckProfile="Navigation",deckActions=[],deckEditing=false,deckBusy=false,deckSending=false,deckQueue=[],deckHold=null;
 var deckPhotoSpeed=3,deckPhotoEnterFree=false;
@@ -5208,6 +5242,7 @@ function miningDepositPublishMessage(phase,share,autoShare){
 }
 function render(){
   if(!state)return;
+  syncBookmarkContext();
   if(controllerTab==="intel")refreshIntelligence();
   renderDataDisplay();
   renderRavenCart();
@@ -5762,7 +5797,7 @@ async function load(force,pairing){
     if(!acceptSnapshotOrder(next))return;
     stateAcceptedSeq=Math.max(stateAcceptedSeq,seq);
     acceptState(next,started);
-    advancedControllerReachable=true;
+    advancedControllerReachable=true;bookmarkSuspended=false;
     render();
     el("pair").classList.add("hidden");
     restoreSavedCarrierPlan();
@@ -5770,11 +5805,12 @@ async function load(force,pairing){
     if((!pairing&&pairBusy)||epoch!==mutationEpoch||seq<=stateAcceptedSeq)return;
     stateAcceptedSeq=seq;
     if(state){
-      state.connected=false;invalidateRouteDisplay();
+      state.connected=false;invalidateRouteDisplay();syncBookmarkContext();
       advancedControllerReachable=false;renderAdvancedLayout();renderAxDashboard();renderFootDashboard();renderMiningRecovery();
       renderRouteControls();
       renderDataDisplay();
     }
+    syncBookmarkContext();
     var linkMessage=e.code==="pair_required"?"Pairing required":"HUD disconnected · retained data";
     setFlightLink(linkMessage,linkMessage,"attention");
     if(e.code==="pair_required")el("pair").classList.remove("hidden");
@@ -6147,7 +6183,199 @@ el("carrierCheck").onclick=async function(){
   }
   finally{carrierRouteBusy=false;renderRouteControls()}
 };
+var bookmarkScope=null,bookmarkSequence=0,bookmarkBusy=false,bookmarkAttempted=false,bookmarkSuspended=false;
+var bookmarkRows=[],bookmarkPage=0,bookmarkPages=1,bookmarkTotal=0,bookmarkCurrentSystem="",bookmarkEditRow=null;
+var bookmarkHandoffs={};
+function liveBookmarkScope(){
+  var sc=state&&state.scout,token=sc&&sc.personalBookmarkScope;
+  return !bookmarkSuspended&&state&&state.connected===true&&advancedControllerReachable&&
+    sc&&sc.source==="standalone-scout-hud-compatibility"&&Array.isArray(sc.supportedCapabilities)&&
+    sc.supportedCapabilities.includes("personalBookmarksV1")&&typeof token==="string"&&/^[0-9a-f]{32}$/.test(token)?token:null;
+}
+function selectedBookmark(){return bookmarkRows.find(row=>row.id===el("bookmarkRows").value)||null}
+function resetBookmarkEditor(){
+  bookmarkEditRow=null;el("bookmarkEditor").hidden=true;
+  for(const id of ["bookmarkSystem","bookmarkBody","bookmarkName","bookmarkNotes"])el(id).value="";
+  el("bookmarkCategory").value="General";el("bookmarkFavorite").checked=false;
+}
+function updateBookmarkRows(preferred){
+  const select=el("bookmarkRows");select.replaceChildren(new Option("Choose a bookmark",""));
+  for(const row of bookmarkRows)select.add(new Option((row.favorite?"★ ":"")+row.name+" · "+(row.body||row.system),row.id));
+  select.value=bookmarkRows.some(r=>r.id===preferred)?preferred:"";
+  renderBookmarkControls();
+}
+function resetBookmarkView(){
+  bookmarkSequence++;bookmarkBusy=false;bookmarkAttempted=false;bookmarkRows=[];
+  bookmarkPage=0;bookmarkPages=1;bookmarkTotal=0;bookmarkCurrentSystem="";
+  el("bookmarkQuery").value="";el("bookmarkFavorites").checked=false;el("bookmarkKind").value="";
+  resetBookmarkEditor();updateBookmarkRows("");
+}
+function clearBookmarkHandoffs(){
+  for(const id of Object.keys(bookmarkHandoffs)){
+    if(el(id).value===bookmarkHandoffs[id]){
+      el(id).value="";
+      if(id==="carrierRouteDestination")carrierInputRevision++;
+    }
+  }
+  bookmarkHandoffs={};
+  if(bookmarkSurfaceFilter){bookmarkSurfaceFilter=null;coordinateSavedKey=null;el("coordinateBookmarkNotice").hidden=true;el("coordinateBookmarkClear").hidden=true}
+}
+function syncBookmarkContext(){
+  const token=liveBookmarkScope();
+  if(token!==bookmarkScope){
+    clearBookmarkHandoffs();bookmarkScope=token;resetBookmarkView();
+    el("bookmarkStatus").textContent=token?"Ready · Private library on this PC.":"Connect an up-to-date Scout with a verified commander.";
+  }
+  if(token&&controllerTab==="hud"&&el("personalBookmarksOptions").open&&!document.hidden&&!bookmarkAttempted&&!bookmarkBusy){
+    readBookmarks(0);
+  }
+  if(el("personalBookmarksOptions").open)renderBookmarkControls();
+}
+function renderBookmarkControls(){
+  const row=selectedBookmark(),ready=!!bookmarkScope&&liveBookmarkScope()===bookmarkScope&&!bookmarkBusy,editing=!el("bookmarkEditor").hidden;
+  const scoped=!!row&&ready;
+  setText(el("bookmarkPage"),bookmarkTotal?("Page "+(bookmarkPage+1)+" / "+bookmarkPages+" · "+bookmarkTotal+" matches"):(bookmarkAttempted?"No matching bookmarks.":""));
+  setText(el("bookmarkDetails"),row?[row.body?row.system+" · "+row.body:row.system,row.category+(row.address?" · System identity saved":" · Manual location"),row.notes].filter(Boolean).join("\n"):"");
+  for(const id of ["bookmarkSearch","bookmarkRefresh","bookmarkQuery","bookmarkKind","bookmarkFavorites","bookmarkRows","bookmarkNew"])el(id).disabled=!ready||editing;
+  el("bookmarkPrev").disabled=!ready||editing||bookmarkPage<=0;
+  el("bookmarkNext").disabled=!ready||editing||bookmarkPage+1>=bookmarkPages;
+  for(const id of ["bookmarkEdit","bookmarkDelete"])el(id).disabled=!scoped||editing;
+  el("bookmarkShip").disabled=!scoped||editing||row.system.length>140||routeControlBusy;
+  el("bookmarkCarrier").disabled=!scoped||editing||row.system.length>140||carrierRouteBusy;
+  el("bookmarkSurface").disabled=!scoped||editing||!row.body||!row.address;
+  el("bookmarkCurrent").disabled=!ready||!!bookmarkEditRow||!bookmarkCurrentSystem||
+    bookmarkCurrentSystem!==String((state&&state.scout&&state.scout.system||{}).name||"");
+  el("bookmarkSave").disabled=!ready||!editing;el("bookmarkCancel").disabled=bookmarkBusy;
+  for(const id of ["bookmarkSystem","bookmarkBody","bookmarkName","bookmarkCategory","bookmarkNotes","bookmarkFavorite"])el(id).disabled=!ready;
+}
+function bookmarkError(error){
+  return ({bookmarks_unavailable:"Commander or connection changed. Refresh after Scout reconnects.",
+    bookmark_changed:"This bookmark changed in Scout. Refresh to select the latest record.",
+    bookmark_request_rejected:"Bookmark request rejected. Check the fields, duplicate locations or stale edits.",
+    bookmark_library_unavailable:"Library unavailable. Existing records were preserved.",
+    bookmark_duplicate:"That system or body is already bookmarked. Edit the existing entry.",
+    bookmark_library_full:"The 2,000-bookmark library is full."})[error]||"Bookmark request not confirmed. Refresh before retrying.";
+}
+async function bookmarkRequest(action,extra,apply){
+  if(bookmarkBusy||!bookmarkScope||liveBookmarkScope()!==bookmarkScope)return false;
+  const scope=bookmarkScope,sequence=++bookmarkSequence;
+  bookmarkBusy=true;renderBookmarkControls();
+  try{
+    const result=await api("/api/personal-bookmarks",{action,scope,...extra},3500);
+    if(sequence!==bookmarkSequence||scope!==liveBookmarkScope()||document.hidden)return false;
+    if(!result||result.ok!==true||result.scope!==scope){
+      if(result&&result.error==="bookmarks_unavailable"){
+        clearBookmarkHandoffs();resetBookmarkView();bookmarkAttempted=true;
+        setText(el("bookmarkStatus"),bookmarkError(result.error));return false;
+      }
+      throw new Error(bookmarkError(result&&result.error));
+    }
+    apply(result);return true;
+  }catch(e){
+    if(sequence===bookmarkSequence&&scope===liveBookmarkScope()){
+      if(e.code==="pair_required"){clearBookmarkHandoffs();resetBookmarkView();bookmarkAttempted=true}
+      el("bookmarkStatus").textContent=e.message;
+    }
+    return false;
+  }finally{
+    if(sequence===bookmarkSequence){bookmarkBusy=false;renderBookmarkControls()}
+  }
+}
+async function readBookmarks(page,preferred=""){
+  if(!bookmarkScope||bookmarkBusy||!el("bookmarkEditor").hidden)return false;
+  bookmarkAttempted=true;
+  el("bookmarkStatus").textContent="Reading private bookmarks…";
+  const scope=bookmarkScope,requestSequence=bookmarkSequence+1;
+  const ok=await bookmarkRequest("list",{query:el("bookmarkQuery").value,kind:el("bookmarkKind").value,favorites:el("bookmarkFavorites").checked,page},result=>{
+    if(!Array.isArray(result.rows)||!Number.isInteger(result.page)||!Number.isInteger(result.pages)||!Number.isInteger(result.total))throw new Error("Invalid bookmark response.");
+    bookmarkRows=result.rows;bookmarkPage=result.page;bookmarkPages=result.pages;bookmarkTotal=result.total;
+    bookmarkCurrentSystem=result.currentSystem||"";
+    updateBookmarkRows(preferred);
+    el("bookmarkStatus").textContent="Private bookmarks · "+String(state.scout.commander||"Commander");
+  });
+  if(!ok&&!bookmarkBusy&&scope===bookmarkScope&&requestSequence===bookmarkSequence&&liveBookmarkScope()===scope){
+    bookmarkRows=[];bookmarkTotal=0;bookmarkPage=0;bookmarkPages=1;updateBookmarkRows("");
+  }
+  return ok;
+}
+function openBookmarkEditor(row){
+  if(bookmarkBusy||!bookmarkScope)return;
+  resetBookmarkEditor();bookmarkEditRow=row||null;
+  el("bookmarkEditorTitle").textContent=row?"Edit bookmark":"New bookmark";
+  if(row){
+    for(const [field,id] of [["system","bookmarkSystem"],["body","bookmarkBody"],["name","bookmarkName"],["category","bookmarkCategory"],["notes","bookmarkNotes"]])el(id).value=row[field];
+    el("bookmarkFavorite").checked=row.favorite;
+  }
+  el("bookmarkEditor").hidden=false;renderBookmarkControls();
+}
+function bookmarkSelection(row){return {id:row.id,revision:row.revision}}
+async function bookmarkHandoff(mode){
+  const row=selectedBookmark();
+  if(!row||bookmarkBusy)return;
+  const targetId=mode==="carrier"?"carrierRouteDestination":"routeDestination",previousValue=el(targetId).value;
+  await bookmarkRequest("resolve",bookmarkSelection(row),result=>{
+    const selected=result.row;
+    if(!selected||selected.id!==row.id||selected.revision!==row.revision)throw new Error("Bookmark changed. Refresh before using it.");
+    if(mode==="surface"){
+      if(!selected.body||!selected.address)throw new Error("A verified system identity and full body name are required.");
+      bookmarkSurfaceFilter={scope:bookmarkScope,system:selected.system,address:selected.address,body:selected.body};
+      coordinateSavedKey=null;el("coordinateNavigationOptions").open=true;
+      renderCoordinateNavigation();
+      el("coordinateNavigationOptions").scrollIntoView?.({block:"start",behavior:"smooth"});
+      el("bookmarkStatus").textContent="Showing matching saved coordinates. Select a destination to navigate.";
+    }else{
+      if(selected.system.length>140)throw new Error("System name exceeds the route field limit.");
+      const id=mode==="carrier"?"carrierRouteDestination":"routeDestination";
+      if((mode==="carrier"&&carrierRouteBusy)||(mode==="ship"&&routeControlBusy))throw new Error("Wait for the current route request to finish.");
+      if(el(id).value!==previousValue)throw new Error("Route input changed. Choose the bookmark again.");
+      el(id).value=selected.system;bookmarkHandoffs[id]=selected.system;
+      if(mode==="carrier"){
+        carrierInputRevision++;renderCarrierRoute();
+        el("carrierPlotStatus").textContent="Bookmark loaded · review the route fields before plotting.";
+        showControllerTab("carrier");el(id).scrollIntoView?.({block:"center",behavior:"smooth"});
+      }else{
+        el("routePlotStatus").textContent="Bookmark loaded · review before plotting.";
+        if(state.profile==="navigation")el(id).scrollIntoView?.({block:"center",behavior:"smooth"});
+        el("bookmarkStatus").textContent=state.profile==="navigation"?"Ship destination filled. Plot when ready.":"Ship destination filled. Open the Navigation profile to plot.";
+      }
+    }
+  });
+}
+el("personalBookmarksOptions").ontoggle=function(){syncBookmarkContext()};
+el("bookmarkSearch").onclick=()=>readBookmarks(0);
+el("bookmarkQuery").onkeydown=function(e){if(e.key==="Enter"){e.preventDefault();readBookmarks(0)}};
+el("bookmarkKind").onchange=el("bookmarkFavorites").onchange=()=>readBookmarks(0);
+el("bookmarkRefresh").onclick=()=>readBookmarks(bookmarkPage,selectedBookmark()?.id);
+el("bookmarkPrev").onclick=()=>readBookmarks(bookmarkPage-1);
+el("bookmarkNext").onclick=()=>readBookmarks(bookmarkPage+1);
+el("bookmarkRows").onchange=renderBookmarkControls;
+el("bookmarkNew").onclick=()=>openBookmarkEditor(null);
+el("bookmarkEdit").onclick=()=>{const row=selectedBookmark();if(row)openBookmarkEditor(row)};
+el("bookmarkCancel").onclick=()=>{resetBookmarkEditor();renderBookmarkControls()};
+el("bookmarkCurrent").onclick=()=>{if(!el("bookmarkCurrent").disabled)el("bookmarkSystem").value=bookmarkCurrentSystem};
+el("bookmarkSave").onclick=async function(){
+  if(el("bookmarkSave").disabled)return;
+  const fields={system:el("bookmarkSystem").value,body:el("bookmarkBody").value,name:el("bookmarkName").value,
+    category:el("bookmarkCategory").value,notes:el("bookmarkNotes").value,favorite:el("bookmarkFavorite").checked};
+  if(!fields.system.trim()||!fields.category.trim()){el("bookmarkStatus").textContent="Enter a system and category.";return}
+  let saved="";
+  const ok=await bookmarkRequest(bookmarkEditRow?"update":"create",{fields,...(bookmarkEditRow?bookmarkSelection(bookmarkEditRow):{})},result=>{
+    saved=result.row.id;resetBookmarkEditor();
+  });
+  if(ok)await readBookmarks(bookmarkPage,saved);
+};
+el("bookmarkDelete").onclick=async function(){
+  const row=selectedBookmark();
+  if(!row||el("bookmarkDelete").disabled||!confirm("Delete "+row.name+" from your personal library?"))return;
+  if(await bookmarkRequest("delete",bookmarkSelection(row),()=>{}))await readBookmarks(bookmarkPage);
+};
+el("bookmarkShip").onclick=()=>bookmarkHandoff("ship");
+el("bookmarkCarrier").onclick=()=>bookmarkHandoff("carrier");
+el("bookmarkSurface").onclick=()=>bookmarkHandoff("surface");
+el("coordinateBookmarkClear").onclick=function(){bookmarkSurfaceFilter=null;coordinateSavedKey=null;renderCoordinateNavigation()};
+
 var coordinateContext=null,coordinateDraft=false,coordinateBusy=false;
+var bookmarkSurfaceFilter=null;
 var coordinateEditing=null,coordinateSavedKey=null;
 function coordinateSavedRow(v){
   return (v.savedDestinations||[]).find(row=>row.id===el("coordinateSaved").value)||null;
@@ -6155,11 +6383,15 @@ function coordinateSavedRow(v){
 function renderSavedCoordinates(v){
   const supported=Object.prototype.hasOwnProperty.call(v,"ownerContext");
   for(const id of ["coordinateSavedFields","coordinateSavedList"]){if(el(id).hidden===supported)el(id).hidden=!supported;}
+  let filter=bookmarkSurfaceFilter;
+  if(filter&&(!v.ownerContext||filter.scope!==liveBookmarkScope())){bookmarkSurfaceFilter=filter=null;}
+  el("coordinateBookmarkNotice").hidden=!filter;el("coordinateBookmarkClear").hidden=!filter;
+  if(filter)el("coordinateBookmarkNotice").textContent="Saved coordinates for "+filter.body+" · choose a target to navigate.";
   if(!supported)return;
-  const key=String(v.ownerContext||"")+":"+String(v.savedRevision||"");
+  const key=JSON.stringify([v.ownerContext,v.savedRevision,filter]);
   if(key!==coordinateSavedKey){
     const select=el("coordinateSaved"),previous=select.value;
-    const rows=[...(v.savedDestinations||[])].sort((a,b)=>Number(b.favorite)-Number(a.favorite)||a.name.localeCompare(b.name));
+    const rows=[...(v.savedDestinations||[])].filter(row=>!filter||(row.systemAddress===filter.address&&row.system.toLowerCase()===filter.system.toLowerCase()&&row.body.toLowerCase()===filter.body.toLowerCase())).sort((a,b)=>Number(b.favorite)-Number(a.favorite)||a.name.localeCompare(b.name));
     select.replaceChildren(new Option("Choose a destination",""));
     for(const row of rows)select.add(new Option((row.favorite?"★ ":"")+row.name+" · "+row.body+" · "+row.category,row.id));
     select.value=rows.some(row=>row.id===previous)?previous:"";
@@ -6168,7 +6400,7 @@ function renderSavedCoordinates(v){
   const row=coordinateSavedRow(v),ready=!!(v.ownerContext&&v.savedRevision);
   const editing=coordinateEditing,validEdit=editing&&editing.ownerContext===v.ownerContext&&editing.savedRevision===v.savedRevision;
   const put=(id,text)=>{if(el(id).textContent!==text)el(id).textContent=text};
-  put("coordinateSavedInfo",v.savedProblem||(!v.ownerContext?"Waiting for a connected commander.":row?row.body+" · "+row.latitude.toFixed(5)+", "+row.longitude.toFixed(5)+" · "+row.arrivalRadius+" m"+(row.notes?" · "+row.notes:""):(v.savedDestinations||[]).length+" of 100 saved destinations."));
+  put("coordinateSavedInfo",v.savedProblem||(!v.ownerContext?"Waiting for a connected commander.":row?row.body+" · "+row.latitude.toFixed(5)+", "+row.longitude.toFixed(5)+" · "+row.arrivalRadius+" m"+(row.notes?" · "+row.notes:""):filter?Math.max(0,el("coordinateSaved").options.length-1)+" matching saved destinations.":(v.savedDestinations||[]).length+" of 100 saved destinations."));
   put("coordinateEditStatus",editing?(validEdit?"Editing "+editing.name+" · changing the saved location does not move an already active target.":"Saved library or commander changed · reset and reopen the destination before editing."):"");
   put("coordinateSave",editing?"SAVE CHANGES":"SAVE DESTINATION");
   el("coordinateSave").disabled=coordinateBusy||!ready||(editing?!validEdit:!coordinateContext||coordinateContext!==v.context);
@@ -6484,7 +6716,7 @@ el("miningImportApply").onclick=applyMiningImport;
 el("miningImportCancel").onclick=function(){if(!miningRecoveryBusy){clearMiningImport();setText(el("miningRecoveryNotice"),"Import cancelled. No locations changed.");renderMiningRecovery()}};
 showControllerTab("hud");controllerReady=true;pairNotice("");pollState();setInterval(pollState,1000);setInterval(expireRouteDisplay,200);
 document.addEventListener("visibilitychange",function(){
-  if(document.hidden){stateAcceptedSeq=++stateRequestSeq;invalidateRouteDisplay();if(state)renderRouteControls()}
+  if(document.hidden){stateAcceptedSeq=++stateRequestSeq;invalidateRouteDisplay();bookmarkSuspended=true;resetBookmarkView();bookmarkSurfaceFilter=null;coordinateSavedKey=null;setText(el("bookmarkStatus"),"Refresh after returning to the Controller.");if(state){renderRouteControls();renderCoordinateNavigation()}}
   else{expireRouteDisplay();load(true)}
 });
 // The initial poll already covers a normal page load. A back/forward-cache

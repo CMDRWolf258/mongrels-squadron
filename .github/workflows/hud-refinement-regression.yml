@@ -29,6 +29,8 @@ on:
       - 'scripts/test_hud_profile_tablet.py'
       - 'scripts/test-surface-coordinate-navigation.py'
       - 'scripts/test-surface-destinations.py'
+      - 'scripts/test_personal_bookmark_controller_browser.py'
+      - 'standalone/scout/bookmark_controller.py'
       - 'scripts/test-surface-coordinate-navigation.mjs'
       - 'scripts/smoke-mongrel-scout.mjs'
       - '.github/workflows/hud-refinement-regression.yml'
@@ -123,6 +125,8 @@ jobs:
           python -m playwright install --with-deps chromium
       - name: Qualify surface navigation compass and Controller
         run: python scripts/test-surface-coordinate-navigation.py --browser
+      - name: Qualify paired personal bookmark CRUD and navigation handoffs
+        run: python scripts/test_personal_bookmark_controller_browser.py
       - name: Qualify Intelligence tablet sizes and touch controls
         run: python scripts/test_intelligence_tablet.py
       - name: Verify Controller polling and DOM resource budget

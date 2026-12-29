@@ -39,6 +39,7 @@ from hud_exploration import exploration_state
 from mining_archive import read_archive,write_archive,personal_sync,PERSONAL_SYNC_LIMIT,PATHS as MINING_PATHS,WRITE_PATHS as MINING_WRITE_PATHS
 from hud_alerts import acknowledge,normalize as normalize_alert_ack,known_ids
 from community_lookup import CommunityLookup,ACTIONS as COMMUNITY_ACTIONS
+from bookmark_controller import BookmarkController
 
 PORT=43857
 MAX_AGE=5
@@ -470,6 +471,7 @@ class HudBridge:
         self.events=deque(maxlen=MAX_EVENTS)
         self.latest_seq=0
         self.preferences_root=preferences_root
+        self.bookmarks=BookmarkController(preferences_root)
         self.mothership_cache=None
         self.mothership_cache_written=None
         self.ship_hold_continuity=MothershipContinuity(preferences_root,clock)
@@ -722,6 +724,12 @@ class HudBridge:
                 self.surface_sample=None
                 self.surface_optional={}
             self.surface_scope=scope
+            if self.published is None or not 0<=self.clock()-self.published<=MAX_AGE:
+                self.bookmarks.publish(None,None,None,None)
+            bookmark_scope=self.bookmarks.publish(snapshot,state,self.reader_epoch,surface_directory)
+            if bookmark_scope is not None:
+                state["personalBookmarkScope"]=bookmark_scope
+                state["supportedCapabilities"].append("personalBookmarksV1")
             self.state=state
             self.material_view=(snapshot.get("materialInventory") if state is not None else None)
             self.odyssey_view=(snapshot.get("odysseyInventory") if state is not None else None)
@@ -1361,6 +1369,13 @@ class HudBridge:
             self.hud_receipt=(session,self.state.get("commander"),now)
             return True
 
+    def bookmark_command(self,body):
+        # Same publication lock as commander transitions. SQLite's bounded
+        # transaction is only opened on an explicit paired-controller request.
+        with self.lock:
+            fresh=self.state is not None and self.published is not None and 0<=self.clock()-self.published<=MAX_AGE
+            return self.bookmarks.control(body,fresh=fresh)
+
     def start(self):
         if self.server is not None:
             raise RuntimeError("HUD compatibility already started")
@@ -1504,7 +1519,10 @@ class HudBridge:
                 personal_mining=self.path=="/v1/mining/personal-sync"
                 cargo_priority=self.path=="/v1/cargo-priority"
                 alert_ack=self.path=="/v1/site-feed/ack"
-                if personal_mining:
+                bookmarks=self.path=="/v1/personal-bookmarks"
+                if bookmarks:
+                    header="X-Mongrel-HUD-Bookmarks"
+                elif personal_mining:
                     header="X-Mongrel-HUD-Personal-Mining"
                 elif alert_ack:
                     if owner.mining_authority is None:
@@ -1551,6 +1569,8 @@ class HudBridge:
                     raw=self.rfile.read(length)
                     if len(raw)!=length: raise ValueError("invalid request")
                     body=json.loads(raw)
+                    if bookmarks:
+                        return self.reply(200,owner.bookmark_command(body))
                     if personal_mining:
                         return self.reply(200,owner.mining_personal_exchange(body))
                     if alert_ack:
@@ -1626,6 +1646,7 @@ class HudBridge:
             self.server=self.thread=None
         with self.lock:
             self.state=self.published=None
+            self.bookmarks.publish(None,None,None,None)
             self.material_view=None
             self.odyssey_view=None
             self.engineering_trip_view=None

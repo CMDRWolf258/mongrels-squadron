@@ -479,6 +479,54 @@ assert display["ship"]["currentMass"] is None and display["status"]["cargo"] is 
 assert publication==before
 print("Cross-component ship telemetry parity, zero cargo and disconnected presentation passed")
 
+# Real local HTTP endpoint: qualified journal compatibility publication,
+# positive-field demand access, header/origin checks and stale scope rejection.
+from hud_bridge import HudBridge
+from personal_bookmarks import BookmarkStore
+from urllib.request import Request, urlopen
+from urllib.error import HTTPError
+import json
+with TemporaryDirectory() as temp:
+    directory=Path(temp)
+    now=time.monotonic()
+    bridge=HudBridge(port=0,preferences_root=directory,clock=lambda:now)
+    url=bridge.start()
+    try:
+        # This real compatibility fixture carries an epoch and a fresh named
+        # commander. Explicitly create the native library record, then query it.
+        obs=deepcopy(observed)
+        obs["observation"].update(system_timestamp=iso,system_source="FSDJump")
+        obs["hudObservation"].update(epoch="bookmark-fixture",latest=0,events=[])
+        row=BookmarkStore(directory,"Pilot").save({"system":"Diaba","body":"","name":"Private fixture note",
+            "category":"General","notes":"DO NOT INCLUDE IN TELEMETRY","favorite":False})
+        bridge.publish(obs,surface_directory=directory)
+        with urlopen(url+"/v1/state",timeout=3) as response:published=json.load(response)
+        assert "personalBookmarksV1" in published["supportedCapabilities"]
+        assert "DO NOT INCLUDE" not in json.dumps(published)
+        token=published["personalBookmarkScope"]
+        body={"action":"list","scope":token,"query":"","page":0,"kind":"","favorites":False}
+        def request_bookmarks(body,headers):
+            with urlopen(Request(url+"/v1/personal-bookmarks",data=json.dumps(body).encode(),
+                                  headers={"Content-Type":"application/json",**headers}),timeout=3) as reply:
+                return json.load(reply)
+        for headers in ({},{"X-Mongrel-HUD-Bookmarks":"1","Origin":"https://example.invalid"}):
+            try:request_bookmarks(body,headers)
+            except HTTPError as exc:assert exc.code==403
+            else:raise AssertionError("Missing local-client guard")
+        headers={"X-Mongrel-HUD-Bookmarks":"1"}
+        result=request_bookmarks(body,headers)
+        assert result["ok"] and result["rows"][0]["id"]==row["id"]
+        now+=6
+        assert not request_bookmarks(body,headers)["ok"]
+        bridge.publish(obs,surface_directory=directory)
+        assert not request_bookmarks(body,headers)["ok"]
+        with urlopen(url+"/v1/state",timeout=3) as response:assert json.load(response)["personalBookmarkScope"]!=token
+        bridge.publish(None,surface_directory=directory)
+        assert not request_bookmarks(body,headers)["ok"]
+    finally:bridge.close()
+print("Bookmark bridge real local HTTP, private state projection and publication lease passed")
+
+
 # On-foot Status.json readings only inside a fresh and consistent on-foot
 # context. A valid zero is distinct from an absent or malformed reading.
 with TemporaryDirectory() as temp:

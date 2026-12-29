@@ -658,6 +658,7 @@ SCOUT_EVENTS_URL = "http://127.0.0.1:43857/v1/events"
 SCOUT_ALERT_ACK_URL = "http://127.0.0.1:43857/v1/site-feed/ack"
 SCOUT_CARGO_PRIORITY_URL = "http://127.0.0.1:43857/v1/cargo-priority"
 SCOUT_ROUTE_CONTROL_URL = "http://127.0.0.1:43857/v1/route"
+SCOUT_BOOKMARK_URL = "http://127.0.0.1:43857/v1/personal-bookmarks"
 SCOUT_SURVEYOR_CONTROL_URL = "http://127.0.0.1:43857/v1/exploration/control"
 SCOUT_COLONIZATION_CONTROL_URL = "http://127.0.0.1:43857/v1/colonization/control"
 SCOUT_MINING_REPORT_URL = "http://127.0.0.1:43857/v1/mining/report"
@@ -10711,6 +10712,42 @@ class MongrelHudApp:
         except (OSError,ValueError,TypeError,RecursionError):
             return {"ok":False,"error":"odyssey_inventory_unavailable"}
 
+    def personal_bookmark_control(self, body):
+        """Only an explicit paired Controller request reaches Scout's library."""
+        failure={"ok":False,"error":"bookmarks_unavailable"}
+        def scope():
+            with self.lock:
+                sc=self.snapshot.data
+                stamp=getattr(self,"last_scout_success_monotonic",None)
+                token=sc.get("personalBookmarkScope") if isinstance(sc,dict) else None
+                if (not self.snapshot.connected or type(stamp) not in (int,float)
+                        or not 0<=time.monotonic()-stamp<=5 or not isinstance(sc,dict)
+                        or sc.get("source")!="standalone-scout-hud-compatibility"
+                        or "personalBookmarksV1" not in (sc.get("supportedCapabilities") or [])
+                        or not isinstance(token,str) or not re.fullmatch(r"[0-9a-f]{32}",token)
+                        or not sc.get("commander") or not sc.get("sessionId")):
+                    return None
+                return sc["sessionId"],sc["commander"],token
+        expected=scope()
+        if expected is None or not isinstance(body,dict) or body.get("scope")!=expected[2]:
+            return failure
+        try:
+            raw=json.dumps(body,ensure_ascii=True,allow_nan=False,separators=(",",":")).encode("ascii")
+            if len(raw)>16384:return {"ok":False,"error":"bookmark_request_rejected"}
+            request=urllib.request.Request(SCOUT_BOOKMARK_URL,data=raw,headers={
+                "Content-Type":"application/json","Accept":"application/json","X-Mongrel-HUD-Bookmarks":"1"},method="POST")
+            with urllib.request.urlopen(request,timeout=2.0) as response:
+                raw=response.read(128*1024+1)
+            if len(raw)>128*1024 or scope()!=expected:return failure
+            result=json.loads(raw)
+            if not isinstance(result,dict):return failure
+            if result.get("ok") is True and result.get("scope")==expected[2]:return result
+            if result.get("error") in ("bookmark_request_rejected","bookmark_changed","bookmark_library_unavailable","bookmark_duplicate","bookmark_library_full"):
+                return {"ok":False,"error":result["error"]}
+            return failure
+        except (OSError,ValueError,TypeError,RecursionError):
+            return failure
+
     def engineering_trip(self):
         # Local, demand-only read, never included in fast controller state.
         def scope():
@@ -14621,7 +14658,9 @@ def make_handler(app: MongrelHudApp):
                 self.send_json({"ok": False, "error": "pair_required"}, 401)
                 return
             try:
-                if path == "/api/surface-coordinate-target":
+                if path == "/api/personal-bookmarks":
+                    result = app.personal_bookmark_control(body)
+                elif path == "/api/surface-coordinate-target":
                     result = app.coordinate_navigation_control(body)
                 elif path == "/api/intelligence":
                     result = intelligence_snapshot(app, body.get("action"))
