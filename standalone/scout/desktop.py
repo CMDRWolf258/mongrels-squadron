@@ -91,6 +91,8 @@ class Desktop:
         self.reader = None
         from live_reporting import ReportingWorker,LIVE_RELEASE_ENABLED
         self.reporting = ReportingWorker(preferences_root)
+        from inara_reporting import InaraReporter
+        self.inara=InaraReporter(preferences_root,capable=LIVE_RELEASE_ENABLED and dev_bridge is None)
         from eddn_reporting import EddnReporter
         self.eddn=EddnReporter(preferences_root,capable=LIVE_RELEASE_ENABLED and dev_bridge is None)
         self.reporting_stop_future = None
@@ -352,7 +354,10 @@ class Desktop:
         warn=lambda title,message:prompt(self.root,work,title,message,confirm=False)
         if action=="eddn_toggle":
             return self.toggle_eddn(confirm=confirm,warn=warn)
-        if action=="website_dialog":
+        if action=="inara_dialog":
+            from inara_ui import show
+            window=show(self)
+        elif action=="website_dialog":
             self.show_website()
             window=self.website_dialog.window
         elif action=="raven_dialog":
@@ -525,6 +530,8 @@ class Desktop:
         hud_application=observed_launch_status(self)
         eddn=getattr(self,"eddn",None)
         public={"eddn":eddn.view()} if eddn is not None else {}
+        if hasattr(self,"inara"):
+            public["inara"]=self.inara.view()
         service=getattr(self,"deck_credential_check",None)
         if service is not None:
             scope=self.deck_identity_scope()
@@ -835,6 +842,8 @@ class Desktop:
         if getattr(self,"surveyor_startup_issue",None):
             snapshot={**(snapshot or {}),"surveyorStartupIssue":self.surveyor_startup_issue}
         shell.refresh(snapshot,state,age)
+        if hasattr(self,"inara_status"):
+            self.inara_status.set(self.inara.view()["status"])
         if hasattr(self,"eddn_status"):
             public=self.eddn.view()
             self.eddn_status.set(public["status"]+(" · Last accepted "+public["lastSuccess"] if public["lastSuccess"] else ""))
@@ -912,6 +921,8 @@ class Desktop:
         cancel_resume(self,"raven")
         if self.dev_bridge is not None:
             self.dev_bridge.commands.disable()
+        if hasattr(self,"inara"):
+            self.inara.change_directory()
         self.directory = Path(directory).absolute()
         if getattr(self,"hud_bridge",None) is not None and getattr(self,"intelligence_enabled",None) is not None:
             self.hud_bridge.configure_intelligence(self.directory,bool(self.intelligence_enabled.get()),APP_VERSION)
@@ -938,7 +949,7 @@ class Desktop:
         self.render(None)
 
     @staticmethod
-    def read(reader, directory, shadow_surveyor=None, reporting=None, mission_restore=None, surveyor_command=None, intelligence=None, community=None, mining_history_root=None, mining_page=0, map_request=None, eddn=None):
+    def read(reader, directory, shadow_surveyor=None, reporting=None, mission_restore=None, surveyor_command=None, intelligence=None, community=None, mining_history_root=None, mining_page=0, map_request=None, eddn=None, inara=None):
         if reporting is not None:
             reporting.before_poll(reader)
         try:
@@ -955,6 +966,8 @@ class Desktop:
                         reader.cargo_missions.restore(mission_restore.get("missions",[]))
             if eddn is not None:
                 reader.eddn_reporter=eddn
+            if inara is not None:
+                reader.inara_collector.attach(*inara)
             reader.local_intelligence=intelligence
             snapshot = reader.poll(mining_page if mining_history_root is not None else 0,settle_live_append=True)
             if surveyor_command is not None:
@@ -1148,7 +1161,9 @@ class Desktop:
                 map_request=getattr(self,"map_request_pending",None)
                 self.map_request_pending=None
                 self.future=self.executor.submit(self.read,self.reader,self.directory,shadow,reporting,restore,command,intelligence,community,
-                                                 self.preferences_root,self.mining_history_page,map_request,**({"eddn":self.eddn} if hasattr(self,"eddn") else {}))
+                                                 self.preferences_root,self.mining_history_page,map_request,
+                                                 **({"eddn":self.eddn} if hasattr(self,"eddn") else {}),
+                                                 **({"inara":(self.inara,self.inara.epoch)} if hasattr(self,"inara") else {}))
             elif intelligence is not None or community is not None:
                 self.future=self.executor.submit(self.read,self.reader,self.directory,shadow,reporting,restore,command,intelligence,community)
             elif command is not None:
@@ -1867,6 +1882,7 @@ class Desktop:
         self.closed = True
         public=getattr(self,"eddn",None)
         if public is not None:public.close()
+        if hasattr(self,"inara"):self.inara.close()
         bookmark_sync=getattr(self,"bookmark_sync",None)
         if bookmark_sync is not None:bookmark_sync.close()
         workspace=getattr(self,"engineering_workspace",None)

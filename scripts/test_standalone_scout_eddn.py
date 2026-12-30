@@ -173,3 +173,8 @@ for version in ("3.8.0","4.0 beta","4.0.0-alpha"):
     collector.observe(event("LoadGame",Commander="Pilot",GameMode="Solo"),sink,False,now)
     collector.observe(event("Location",StarSystem="Demo",SystemAddress=12,StarPos=[1,2,3]),sink,True,datetime.now(timezone.utc))
 print("EDDN consent, fresh append, exact station sidecars, privacy, schema shapes, retry policy and revocation passed")
+
+# The existing Windows qualification step runs the two independent feeds.
+if __name__=="__main__":
+    from test_standalone_scout_inara import main as check_inara
+    check_inara()

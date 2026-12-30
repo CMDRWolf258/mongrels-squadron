@@ -294,6 +294,12 @@ class CommandShell:
         app.hud_button.pack(anchor="w",pady=3)
         self.action(controls,"Website identity & credentials",app.show_website).pack(anchor="w",pady=3)
         self.action(controls,"Raven connection & credentials",app.show_raven_connection).pack(anchor="w",pady=3)
+        if hasattr(app,"inara"):
+            from inara_ui import show as show_inara
+            self.section(p,"Inara","Personal commander updates · independent of website and EDDN reporting.")
+            app.inara_status=tk.StringVar(value=app.inara.view()["status"])
+            tk.Label(p,textvariable=app.inara_status,bg=BG,fg=MUTED,wraplength=590).pack(anchor="w")
+            self.action(p,"Manage Inara",lambda:show_inara(app)).pack(anchor="w",pady=4)
         if hasattr(app,"eddn"):
             self.section(p,"Community data (EDDN)","Optional public Live Elite observations; independent of squadron reporting.")
             app.eddn_status=tk.StringVar(value=app.eddn.view()["status"])

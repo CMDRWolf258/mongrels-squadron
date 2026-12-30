@@ -284,7 +284,18 @@ def verify_comms(page, data):
     render(page,eddn)
     assert "Accepted: 1" in page.locator("#eddn-connection").inner_text()
     expect(page.locator("#eddn-toggle")).to_have_text("Disable sharing")
+    assert not page.locator("#inara-connection").is_visible()
+    eddn["connections"]["inara"]={"available":False,"enabled":False,"preview":2,"status":"Local preview only"}
+    render(page,eddn)
+    expect(page.locator("#inara-dialog")).to_have_text("Open local preview")
+    assert not page.locator("#inara-connection input").count()
+    assert "2 events" in page.locator("#inara-connection").inner_text()
+    page.locator("#inara-dialog").click()
+    assert page.evaluate("window.testRequests.at(-1)")=="inara_dialog"
+    page.evaluate("window.testRequests=[]")
+    expect(page.locator("#eddn-toggle")).to_have_text("Disable sharing")
     render(page,data)
+    assert not page.locator("#inara-connection").is_visible()
     assert not page.locator("#eddn-connection").is_visible()
     page.evaluate("""() => {
       window.originalComms = {
