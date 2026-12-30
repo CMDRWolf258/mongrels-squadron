@@ -279,6 +279,7 @@ def verify_comms(page, data):
     expect(page.locator("#eddn-toggle")).to_have_text("Enable sharing")
     page.locator("#eddn-toggle").click()
     assert page.evaluate("window.testRequests.at(-1)")=="eddn_toggle"
+    page.evaluate("window.testRequests=[]")
     eddn["connections"]["eddn"].update(enabled=True,status="EDDN accepted observation",sent=1,lastSuccess="2026-12-27T19:23:06Z")
     render(page,eddn)
     assert "Accepted: 1" in page.locator("#eddn-connection").inner_text()
