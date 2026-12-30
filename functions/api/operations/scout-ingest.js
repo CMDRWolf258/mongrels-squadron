@@ -362,17 +362,22 @@ async function handleMarketSnapshot({body,auth,env}) {
     return reply({ok:false,error:'journal_timestamp_in_future'},422);
   }
 
-  const result=await recordScoutMarketSnapshot(env,{
+  let result;
+  try{result=await recordScoutMarketSnapshot(env,{
     ...body,
     observedAt,
     scoutTokenId:auth.id,
     scoutLabel:auth.label,
     scoutOwnerId:auth.ownerId || '',
     scoutCommander:auth.ownerCommander || auth.label || 'Mongrel Scout',
-  });
-
+  });}catch(error){
+    // No successful acknowledgment if storage was unavailable. Scout's
+    // idempotent market retry handles this independently of reward events.
+    console.error('Scout market storage failed',{error:error.message});
+    return reply({ok:false,error:error.message==='scout_market_capacity_reached'?error.message:'scout_market_storage_unavailable'},503);
+  }
   if (!result?.stored && result?.error) {
-    return reply({ok:false,error:result.error},result.error==='trade_storage_not_configured'?503:400);
+    return reply({ok:false,error:result.error},result.error==='invalid_market_snapshot'?400:503);
   }
 
   await noteTokenUse(env,auth.id,{
@@ -673,3 +678,4 @@ function reply(value,status,extraHeaders = {}) {
     ...extraHeaders,
   }});
 }
+

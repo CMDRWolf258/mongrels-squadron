@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Scout Market Storage | The Mongrels</title>
+  <link rel="stylesheet" href="../css/global.css">
+</head>
+<body class="visual-page page-command">
+<main class="container">
+  <section class="section">
+    <p><a href="../trading/">Trader's Outpost</a> / Administration</p>
+    <h1>Scout market storage</h1>
+    <p>Verify the private market database and move existing market observations to it without deleting the original records.</p>
+    <p id="market-status" role="status" aria-live="polite">Checking administrator access…</p>
+    <dl id="market-details" hidden>
+      <dt>Website storage mode</dt><dd id="market-mode"></dd>
+      <dt>Original market records</dt><dd id="market-legacy"></dd>
+      <dt>Transactional database</dt><dd id="market-durable"></dd>
+      <dt>Original record fingerprint</dt><dd id="market-fingerprint" style="overflow-wrap:anywhere"></dd>
+    </dl>
+    <p><button class="btn btn-secondary" id="market-refresh" type="button">Refresh status</button>
+      <button class="btn btn-primary" id="market-migrate" type="button" disabled>Verify and migrate</button>
+      <button class="btn btn-secondary" id="market-reset" type="button" disabled>Reset unactivated staging</button></p>
+    <p id="market-instructions"></p>
+    <p><a href="/api/auth/login?return=%2Foperations%2Fmarket-storage-migration.html" id="market-login" hidden>Sign in with Discord</a></p>
+  </section>
+</main>
+<script type="module" src="../js/scout-market-migration.js"></script>
+</body>
+</html>

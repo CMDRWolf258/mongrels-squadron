@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
     inputs:
       provision:
-        description: 'Provision/update only mongrel-activity-store (no Pages changes or migration)'
+        description: 'Provision/update only mongrel-activity-store, including private market SQL (no Pages changes or migration)'
         type: boolean
         required: true
         default: false
@@ -12,6 +12,7 @@ on:
       - 'workers/activity-store/**'
       - 'lib/frontier.js'
       - 'lib/activity-storage.js'
+      - 'lib/scout-market-storage.js'
       - '.github/workflows/provision-activity-store.yml'
 permissions:
   contents: read
@@ -56,4 +57,5 @@ jobs:
       - name: Record deployment boundary
         run: |
           echo "Worker deployment completed for ${GITHUB_SHA}." >> "$GITHUB_STEP_SUMMARY"
-          echo "No Pages bindings, storage modes, activity records, reporting settings or payouts changed." >> "$GITHUB_STEP_SUMMARY"
+          echo "No Pages bindings, storage modes, market/activity records, reporting settings or payouts changed." >> "$GITHUB_STEP_SUMMARY"
+
