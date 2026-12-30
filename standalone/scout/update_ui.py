@@ -148,8 +148,10 @@ def matching_credential(root,store,digest):
 
 def close_reporting_for_restart(reporting,root,scope):
     """Run on the journal executor after its final poll, then close ownership.
-    Only an already qualified, healthy writer with the same saved credential
-    may be carried into the next ordinary launch.
+    Only an already qualified writer with the same saved credential may be
+    carried into the next ordinary launch. A proven market-only lane can
+    resume, but the durable outbox must independently revalidate its scope
+    and keep rejected ordered reports in review.
     """
     website=None
     telemetry=False
@@ -164,7 +166,8 @@ def close_reporting_for_restart(reporting,root,scope):
         if (scope and capture is not None and reader is not None
                 and capture.commander==scope["commander"]
                 and str(reader.directory.resolve())==scope["directory"]
-                and capture._delivery_allowed() and not capture.send_blocked
+                and capture._delivery_allowed()
+                and (not capture.send_blocked or getattr(capture,"market_only",False) is True)
                 and not reporting.stopping.is_set()
                 and (not getattr(reporting,"update_stopping",None) or not reporting.update_stopping.is_set()
                      or (reader._caught_up and not reader.partial_line and not reader.discarding
@@ -172,7 +175,7 @@ def close_reporting_for_restart(reporting,root,scope):
             digest=credential_digest(capture.transport._token)
             if matching_credential(root,CredentialStore,digest):
                 website=digest
-                telemetry=reporting.telemetry is not None
+                telemetry=reporting.telemetry is not None and not capture.send_blocked
     finally:
         reporting.request_stop()
         reporting.close()

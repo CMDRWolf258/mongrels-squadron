@@ -251,6 +251,31 @@ assert all(counts[key]=={"dispatched":1,"skipped":99} for key in keys if key!="f
 assert sum(row["dispatched"] for row in counts.values())==22
 print("Ten-panel dispatch fixture: 22/1000 projection opportunities executed, 978 skipped",flush=True)
 
+# Wide replay: unrelated window membership changes and rapid target cycling
+# cannot invalidate unchanged instruments. Measure production dispatch tokens,
+# not synthetic copies of the selection algorithm.
+scope_frame=decode(encode({**payload,"presentationPanels":list(keys)},UNIFIED_MAX_BYTES),UNIFIED_MAX_BYTES)
+scope_dispatch=RenderDispatch(diagnostic=True)
+for i in range(101):
+    replay=deepcopy(scope_frame)
+    if i:
+        replay["target"]["pilotName"]="Contact "+str(i)
+        if i%2:
+            replay["presentationPanels"].remove("target")
+    current=decode(encode(replay,UNIFIED_MAX_BYTES),UNIFIED_MAX_BYTES)
+    for key in keys:
+        scope_dispatch.visit(key,current,lambda frame:None,lambda:True)
+scope_counts=scope_dispatch.summary()
+assert scope_counts["target"]["dispatched"]==101,scope_counts
+assert all(scope_counts[key]["dispatched"]==1 for key in keys if key!="target"),scope_counts
+# Reordering the list has no meaning. Real own selection and switching
+# between legacy/no-allowlist and explicit unified presentation do.
+reordered={**scope_frame,"presentationPanels":list(reversed(scope_frame["presentationPanels"]))}
+assert all(inputs(key,reordered)==inputs(key,scope_frame) for key in keys)
+legacy={k:v for k,v in scope_frame.items() if k!="presentationPanels"}
+assert all(inputs(key,legacy)!=inputs(key,scope_frame) for key in keys)
+print("100 target/visibility transitions: 100 target redraws, zero unrelated redraws",flush=True)
+
 # Expiration and return to an identical live payload must reach every panel.
 clock[0]+=MAX_AGE+1
 stale=view.current()
@@ -271,8 +296,9 @@ panels["target"].alert_pending=True
 assert visit("target",current) and visit("target",current)
 panels["target"].alert_pending=False
 assert visit("target",current) and not visit("target",current)
-assert inputs("dss",{"schema":1,"connected":True,"survey":{"system":"Example"},"presentationPanels":["survey"]})!=inputs(
-    "dss",{"schema":1,"connected":True,"survey":{"system":"Example"},"presentationPanels":["survey","explorationSummary"]})
+dss_inputs={"schema":1,"connected":True,"survey":{"system":"Example","overview":{"estimate":1000}},"presentationPanels":["survey"]}
+assert inputs("dss",dss_inputs)!=inputs("dss",{**dss_inputs,"presentationPanels":["survey","explorationSummary"]})
+assert inputs("dss",dss_inputs)==inputs("dss",{**dss_inputs,"presentationPanels":["survey","target"]})
 assert inputs("future",current) is None and inputs("own",{**current,"future":2}) is None
 # No-qualification or future data falls open to the existing tick path.
 assert dispatch.visit("future",current,lambda f:None,lambda:True)
@@ -462,7 +488,7 @@ with tempfile.TemporaryDirectory() as directory:
     previous=changed_survey(lambda s:s["discoveries"]["banner"].update(phase="dim"))
     assert affected(survey_base,previous)=={"discoveryAlerts"}
     reconfigured={**survey_base,"presentationPanels":[k for k in survey_base["presentationPanels"] if k!="exobiology"]}
-    assert affected(reconfigured)==set(exploration_keys)
+    assert affected(reconfigured)=={"exobiology"}
     emphasis={**survey_base,"activityFocus":["exobiology"]}
     assert affected(emphasis)=={"exobiology"}
     assert affected(OFFLINE)==set(exploration_keys)
