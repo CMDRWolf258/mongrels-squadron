@@ -9,17 +9,18 @@
   const directory=root.querySelector('[data-trade-directory]');
   const notice=root.querySelector('[data-trade-notice]');
   const routes=Object.freeze({
-    'trade-overview':'overview','commodity-search':'market','market-matches':'market',
+    'trade-overview':'overview','station-stock':'equipment','commodity-search':'market','market-matches':'market',
     'commodity-sourcing':'market','trade-loops':'loops','trade-routes':'routes',
     'squad-trade-board':'routes','member-trade-board':'routes','construction-workspace':'colonization',
     'colonization-jobs':'colonization','community-goals':'cg','trade-control':'officer'
   });
   const anchors=Object.freeze({
-    overview:'trade-overview',market:'commodity-search',loops:'trade-loops',
+    overview:'trade-overview',equipment:'station-stock',market:'commodity-search',loops:'trade-loops',
     routes:'trade-routes',colonization:'construction-workspace',cg:'community-goals',officer:'trade-control'
   });
   const gates=Object.freeze({
     market:root.querySelector('[data-trade-market]'),
+    equipment:root.querySelector('[data-trade-market]'),
     loops:root.querySelector('[data-trade-loops]'),
     cg:root.querySelector('[data-trade-cg]'),
     officer:root.querySelector('[data-trade-control]')

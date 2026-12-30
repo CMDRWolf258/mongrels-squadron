@@ -13,6 +13,15 @@
 /trading/*
   Cache-Control: no-cache, no-store, must-revalidate
 
+/js/station-stock.js
+  Cache-Control: no-cache, no-store, must-revalidate
+
+/js/station-stock-catalogue.js
+  Cache-Control: no-cache, must-revalidate
+
+/css/station-stock.css
+  Cache-Control: no-cache, no-store, must-revalidate
+
 /js/trade-workspaces.js
   Cache-Control: no-cache, no-store, must-revalidate
 

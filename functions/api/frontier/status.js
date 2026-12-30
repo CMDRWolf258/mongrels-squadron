@@ -22,6 +22,7 @@ export async function onRequestGet({request,env}) {
     connected:Boolean(account),
     requiresReauthorization:Boolean(account?.autoSyncReauthRequired||(account?.reauthDueAt&&Date.parse(account.reauthDueAt)<=Date.now())),
     account:publicAccount(account),
+    dockEquipment:account?await dockMarketStatus(env,auth.session.sub,account,'equipment'):null,
     dockMarkets:account?await dockMarketStatus(env,auth.session.sub,account):null,
     targetSystems,
     claimTrackingEnabled:true,
