@@ -65,7 +65,7 @@ class OperationsPanel(MiningPanel):
         if not self.loaded: return
         projected=projection(frame,self.kind)
         d=projected.get(self.kind)
-        scope=(d["state"],d.get("filter"),d.get("generatedAt")) if d else None
+        scope=(frame.get("currentSystem"),d["state"],d.get("filter")) if d else None
         self.begin_presentation(frame,self.kind,scope!=self.body)
         if self.pending:
             if time.monotonic()-self.started>2: self.shutdown(self.kind+"_render_timeout",True)

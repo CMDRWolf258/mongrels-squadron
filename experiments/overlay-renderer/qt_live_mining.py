@@ -120,6 +120,7 @@ class MiningPanel:
             animation.deleteLater()
 
     def dim(self):
+        if self.ghost and getattr(self,"_focus_opacity",None) is None:return
         self._cancel_focus_animation()
         self.ghost=True
         self._focus_opacity=None
@@ -176,17 +177,20 @@ class MiningPanel:
             else:
                 self.hide()
 
-    def finish_presentation(self,key,same,scope):
+    def finish_presentation(self,key,same,scope,*,same_scope=False):
+        if getattr(self,"fault",None):
+            self.hide()
+            return
         latest=self.box.current()
         allowed=self.allowed(latest,key)
         if "presentationPanels" in latest and not allowed:
             self.hide()
             return
-        if same and scope is not None:
+        if (same or same_scope) and scope is not None:
             self.body=scope
             self.ghost=False
             self.focus_opacity(latest,key)
-            self.widget.show()
+            if not self.widget.isVisible():self.widget.show()
         elif allowed:
             if same:
                 # The validated offline projection contains placeholders, not
@@ -195,7 +199,7 @@ class MiningPanel:
                 message={"target":"NO TARGET","cargo":"WAITING FOR CARGO"}.get(key,"STANDBY")
                 self.page.runJavaScript("for(const e of document.querySelectorAll('.state,.status')){if(e.textContent==='OFFLINE'){const label="+json.dumps(message)+";if(typeof writeOverlayText==='function')writeOverlayText(e,label);else e.textContent=label}}",0)
                 self.dim()
-                self.widget.show()
+                if not self.widget.isVisible():self.widget.show()
             elif self.widget.isVisible():
                 self.dim()
         else:

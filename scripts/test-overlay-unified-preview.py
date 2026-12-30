@@ -9,7 +9,7 @@ import json,subprocess,sys,time,tempfile,io,os,shutil
 root=Path(__file__).resolve().parents[1]
 lab=root/"experiments/overlay-renderer"
 sys.path.insert(0,str(lab))
-from frame_transport import encode,decode,OFFLINE,LatestFrame,RendererFrameReader,read_stream,UNIFIED_MAX_BYTES,MAX_BYTES
+from frame_transport import encode,decode,OFFLINE,LatestFrame,RendererFrameReader,read_stream,UNIFIED_MAX_BYTES,MAX_BYTES,PAUSED
 from host import fixtures
 from live_navigation_bridge import capture_panels
 from studio_layout import defaults,replace_panel,save,PANELS,UNIFIED_LIMIT,bounty_layout_path
@@ -939,6 +939,36 @@ with tempfile.TemporaryDirectory() as directory:
                 time.sleep(.2)
             else: raise AssertionError(("configured-window health incomplete",lease.snapshot()))
             print(json.dumps({"event":"unified_verified_health","windows":len(rows),"navigation":("navigation" in active_keys)}),flush=True)
+            # Qualify the actual Windows child, not just the simulated
+            # mailbox. The presentation pause must retain passive windows,
+            # revoke target/navigation and never report verified data.
+            if active_keys==keys:
+                explicit={**payload,"presentationPanels":list(active_keys)}
+                send(explicit)
+                time.sleep(.35)
+                send(PAUSED)
+                passive={"own","cargo","bounties","scoutBoard","scoutNearby","localIntel"}
+                active=set(active_keys)-passive
+                deadline=time.monotonic()+1.9
+                while time.monotonic()<deadline:
+                    if proc.poll() is not None or lease.closed:raise AssertionError("pause killed renderer")
+                    rows=lease.snapshot()
+                    if (all(rows.get(k,{}).get("visible") and not rows[k]["verified"] for k in passive)
+                            and all(k in rows and not rows[k]["visible"] and not rows[k]["verified"] for k in active)):
+                        break
+                    send(PAUSED)
+                    time.sleep(.1)
+                else:raise AssertionError(("presentation pause did not isolate active windows",lease.snapshot()))
+                # Resume before the bounded lease expires; ordinary live
+                # windows regain proof, without a process replacement.
+                deadline=time.monotonic()+15
+                while time.monotonic()<deadline:
+                    send(explicit)
+                    rows=lease.snapshot()
+                    if all(rows.get(k,{}).get("verified") for k in active_keys):break
+                    time.sleep(.2)
+                else:raise AssertionError(("presentation pause did not recover",lease.snapshot()))
+                print(json.dumps({"event":"unified_presentation_pause","passiveRetained":len(passive),"activeRevoked":len(active)}),flush=True)
             if sustained:
                 run_sustained_probe(proc,send,payload,active_keys,lease,sustained_report)
             proc.stdin.close()

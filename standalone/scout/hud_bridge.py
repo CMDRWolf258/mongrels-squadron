@@ -46,6 +46,7 @@ from race_guidance import project as race_guidance_projection,TARGET_LEASE,FINIS
 
 PORT=43857
 MAX_AGE=5
+DISPLAY_CATCHUP_LEASE=2.0  # Presentation notice only; state/events remain unavailable.
 MAX_BODY=3*1024*1024
 SURFACE_FIELDS=("latitude","longitude","heading","altitude","planetRadius")
 SURFACE_GRACE=.65  # Existing compatibility flight-status lease; do not widen.
@@ -515,6 +516,7 @@ class HudBridge:
         self.odyssey_view=None
         self.engineering_trip_view=None
         self.published=None
+        self.display_catchup=None
         self.hud_receipt=None
         self.surface_scope=None
         self.surface_lock=threading.Lock()
@@ -629,6 +631,32 @@ class HudBridge:
             hud=(snapshot or {}).get("hudObservation") or {}
             epoch=hud.get("epoch")
             latest=hud.get("latest")
+            # Remember only a qualified same-reader, same-commander/system
+            # append. Do not prolong the lease on repeated incomplete reads.
+            obs=(snapshot or {}).get("observation")
+            obs=obs if isinstance(obs,dict) else {}
+            nav=(snapshot or {}).get("navigationObservation")
+            nav=nav.get("system") if isinstance(nav,dict) else None
+            nav=nav if isinstance(nav,dict) else {}
+            scope=(epoch,obs.get("commander"),nav.get("name"),nav.get("address"))
+            base=self.state
+            prev=self.display_catchup
+            now=self.clock()
+            eligible=(state is None and (snapshot or {}).get("liveAppendCatchup") is True
+                and (snapshot or {}).get("status")=="observed" and (snapshot or {}).get("unread") is True
+                and (snapshot or {}).get("replayingPriorPart") is not True
+                and (snapshot or {}).get("journalClock") is None
+                and isinstance(epoch,str) and epoch==self.reader_epoch
+                and type(latest) is int and latest>=self.reader_cursor
+                and all(v is not None and v!="" for v in scope)
+                and not obs.get("shutdown_observed"))
+            if eligible and base is not None and self.published is not None:
+                system=base.get("system") or {}
+                if scope==(epoch,base.get("commander"),system.get("name"),system.get("address")) and 0<=now-self.published<=DISPLAY_CATCHUP_LEASE:
+                    self.display_catchup=(scope,self.published,self.session)
+                else:self.display_catchup=None
+            elif not (eligible and prev and prev[0]==scope and prev[2]==self.session and 0<=now-prev[1]<=DISPLAY_CATCHUP_LEASE):
+                self.display_catchup=None
             if isinstance(epoch,str) and type(latest) is int and latest>=0:
                 if self.reader_epoch!=epoch or latest<self.reader_cursor:
                     # Never replay observations made before enabling this bridge
@@ -883,6 +911,13 @@ class HudBridge:
             if temp is not None:
                 try: temp.unlink(missing_ok=True)
                 except OSError: pass
+
+    def state_unavailable_notice(self):
+        with self.lock:
+            gap=self.display_catchup
+            if self.state is None and gap and gap[2]==self.session and 0<=self.clock()-gap[1]<=DISPLAY_CATCHUP_LEASE:
+                return {"ok":False,"error":"standalone_journal_catchup","sessionId":self.session}
+            return {"ok":False,"error":"standalone_state_unavailable"}
 
     def read_state(self):
         # /state is read by the HUD every 200 ms. Read the tiny Status.json
@@ -1615,7 +1650,7 @@ class HudBridge:
                 if path.path=="/v1/state":
                     state,age=owner.read_state()
                     if state is None or age is None or not 0<=age<=MAX_AGE:
-                        return self.reply(503,{"ok":False,"error":"standalone_state_unavailable"})
+                        return self.reply(503,owner.state_unavailable_notice())
                     return self.reply(200,state)
                 with owner.lock:
                     state=owner.state

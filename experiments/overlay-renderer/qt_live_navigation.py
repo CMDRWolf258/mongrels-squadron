@@ -44,7 +44,7 @@ def main():
         if diagnostic: print(json.dumps(values),flush=True)
     from PySide6.QtCore import Qt,QTimer
     from PySide6.QtGui import QColor
-    from PySide6.QtWidgets import QApplication,QWidget,QVBoxLayout
+    from PySide6.QtWidgets import QApplication,QWidget,QVBoxLayout,QLabel
     from PySide6.QtWebEngineCore import QWebEngineProfile,QWebEnginePage
     from PySide6.QtWebEngineWidgets import QWebEngineView
     app=QApplication([])
@@ -227,6 +227,48 @@ def main():
     for key,panel in (("carrier",carrier),("logistics",logistics)):
         if panel is not None:instruments[key]=panel
     for panel in inventory+operations+intel+alerts+utility:instruments[panel.kind]=panel
+    # A single instrument failure is a degraded renderer, not a dead child.
+    # A closed reader fences off outstanding JS callbacks for that instrument.
+    class QuarantinedReader:
+        closed=True
+        def current(self):return OFFLINE
+    faults={}
+    def quarantine(key,reason,error=True):
+        if not unified or not error:
+            shutdown(reason,error)
+            return
+        if key in faults:return
+        faults[key]=True
+        if key=="navigation":
+            state.update(loaded=False,pending=False,last=None)
+            widget.hide()
+        else:
+            panel=instruments[key]
+            panel.fault=True
+            panel.box=QuarantinedReader()
+            panel.loaded=panel.pending=False
+            panel.last=None
+            panel.hide()
+        report(event="panel_quarantined",panel=key,reason=reason)
+    if unified:
+        for key,panel in instruments.items():
+            panel.shutdown=lambda reason,error=False,key=key:quarantine(key,reason,error)
+    pause_labels={}
+    def pause_badge(key,window,paused):
+        badge=pause_labels.get(key)
+        visible=bool(paused and window.isVisible())
+        if not visible:
+            if badge is not None and badge.isVisible():badge.hide()
+            return
+        if badge is None:
+            badge=QLabel("TELEMETRY PAUSED · LAST OBSERVED",window)
+            badge.setStyleSheet("QLabel { color: #ffdf9a; background: #172432; border: 1px solid #a78350; padding: 3px 7px; font-size: 10px; font-weight: bold; }")
+            badge.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+            badge.adjustSize()
+            pause_labels[key]=badge
+        badge.move(max(0,(window.width()-badge.width())//2),0)
+        if not badge.isVisible():badge.show()
+        badge.raise_()
     checks={key:(lambda panel=panel: settled(panel)) for key,panel in instruments.items()}
     health_timer=None
     if health:
@@ -245,7 +287,9 @@ def main():
                     panel=instruments[key]
                     loaded,pending,last,visible=panel.loaded,panel.pending,panel.last,panel.widget.isVisible()
                 rows[key]={"loaded":bool(loaded),"pending":bool(pending),"visible":bool(visible),
-                    "verified":bool(loaded and visible and not pending and last is not None and not (state["ghost"] if key=="navigation" else panel.ghost))}
+                    "verified":bool(loaded and visible and not pending and last is not None and not current.get("presentationPaused") and not (state["ghost"] if key=="navigation" else panel.ghost))}
+                if key in faults:
+                    rows[key]={"loaded":False,"pending":False,"visible":False,"verified":False,"fault":True}
                 if key=="navigation" and rows[key]["verified"] and last==signature(current):
                     proof=proof_for(nav_projection(current))
                     if proof is not None: rows[key]["proof"]=proof
@@ -262,7 +306,7 @@ def main():
         health_timer.start()
     from takeover_evidence import nav_projection
     def nav_only(frame):
-        return nav_projection(frame)
+        return nav_projection(OFFLINE if frame.get("presentationPaused") else frame)
     def tick():
         if initial_screens is not None:
             try: same_screens=screen_snapshot(app)==initial_screens
@@ -276,10 +320,18 @@ def main():
             return
         # Check freshness and EOF every 100ms even when no DOM work is needed.
         full=box.current()
+        paused=full.get("presentationPaused") is True
         for key,panel in instruments.items():
-            if panel.loaded:dispatch.visit(key,full,panel.tick,checks[key])
-        if state["loaded"] and enabled("navigation"):
-            dispatch.visit("navigation",full,render_navigation,nav_settled)
+            if key in faults:continue
+            if panel.loaded:
+                try:dispatch.visit(key,full,panel.tick,checks[key])
+                except (ValueError,TypeError,AttributeError,KeyError,RuntimeError,ArithmeticError,RecursionError):
+                    quarantine(key,"panel_tick_failed")
+            if unified:pause_badge(key,panel.widget,paused and {"dss":"survey","miningCompass":"mining"}.get(key,key) in full.get("presentationPanels",()))
+        if state["loaded"] and enabled("navigation") and "navigation" not in faults:
+            try:dispatch.visit("navigation",full,render_navigation,nav_settled)
+            except (ValueError,TypeError,AttributeError,KeyError,RuntimeError,ArithmeticError,RecursionError):
+                quarantine("navigation","panel_tick_failed")
     def nav_settled():
         return state["loaded"] and not state["pending"] and state["last"] is not None
     def render_navigation(full):
@@ -294,13 +346,14 @@ def main():
             page.setVisible(True)
         if state["pending"]:
             if time.monotonic()-state["started"]>2:
-                shutdown("render_timeout",True)
+                quarantine("navigation","render_timeout")
             return
         if signature==state["last"]: return
         page.setVisible(True)
         state.update(pending=True,started=time.monotonic())
         def done(raw):
             state["pending"]=False
+            if "navigation" in faults:return
             if box.closed:
                 shutdown("stream_closed")
                 return
@@ -322,7 +375,7 @@ def main():
                     if any(observed.get(k)!=v for k,v in wanted.items()):
                         raise ValueError("navigation_content_mismatch")
             except (ValueError,TypeError,AttributeError):
-                shutdown("invalid_render",True)
+                quarantine("navigation","invalid_render")
                 return
             from layout_fit import fit_or_reduce
             before=view.zoomFactor()
@@ -358,8 +411,9 @@ def main():
         })""",0,done)
     def loaded(ok):
         if not ok:
-            shutdown("page_load_failed",True)
+            quarantine("navigation","page_load_failed")
             return
+        if "navigation" in faults:return
         state["loaded"]=True
         page.setVisible(True)
         report(event="ready",visible=widget.isVisible())
@@ -372,7 +426,13 @@ def main():
         if configured is not None: report(event="studio_layout",profile=studio_profile,placements=configured)
     timer.timeout.connect(tick)
     timer.start()
-    QTimer.singleShot(25000 if unified else 15000,lambda:shutdown("load_timeout",True) if not state["loaded"] or (mining is not None and not mining.loaded) or (survey is not None and not survey.loaded) or any(not panel.loaded for panel in combat) or (carrier is not None and not carrier.loaded) or (logistics is not None and not logistics.loaded) or any(not panel.loaded for panel in inventory) or any(not panel.loaded for panel in operations) or any(not panel.loaded for panel in intel) or any(not panel.loaded for panel in alerts+survey_instruments) else None)
+    def check_loads():
+        if enabled("navigation") and not state["loaded"] and "navigation" not in faults:
+            quarantine("navigation","load_timeout")
+        for key,panel in instruments.items():
+            if not panel.loaded and key not in faults:
+                quarantine(key,"load_timeout")
+    QTimer.singleShot(25000 if unified else 15000,check_loads)
     if view is not None: view.setHtml(html)
     app.exec()
     return state["exit"]

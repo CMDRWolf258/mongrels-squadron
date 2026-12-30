@@ -25,8 +25,10 @@ def validate(data,expected):
         raise ValueError("invalid health panel inventory")
     flags={"loaded","pending","visible","verified"}
     for key,row in rows.items():
-        if not isinstance(row,dict) or set(row) not in (flags,flags|{"proof"}) or any(type(row[k]) is not bool for k in flags):
+        if not isinstance(row,dict) or set(row) not in (flags,flags|{"proof"},flags|{"fault"}) or any(type(row[k]) is not bool for k in flags):
             raise ValueError("invalid health flags")
+        if "fault" in row and (row["fault"] is not True or any(row[k] for k in flags)):
+            raise ValueError("invalid quarantined panel")
         if "proof" in row and (key!="navigation" or not isinstance(row["proof"],str) or not re.fullmatch(r"[0-9a-f]{64}",row["proof"]) or row["verified"] is not True):
             raise ValueError("invalid navigation proof")
         if row["verified"] and (not row["loaded"] or row["pending"] or not row["visible"]):

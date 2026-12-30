@@ -265,6 +265,11 @@ class CandidateControls:
             self.configure_changed(self.master,text="Hide all overlays" if visible else "Show all overlays")
         profile=self.active_profile()
         hidden=self.supervisor.legacy_hidden()
+        if status=="degraded":
+            child=self.supervisor.child
+            rows=child.watchdog.lease.snapshot() if child is not None and child.watchdog is not None else {}
+            failed=[key for key,row in rows.items() if row.get("fault") is True]
+            status="degraded (retry renderer: "+", ".join(failed)+")" if failed else "degraded (retry renderer)"
         self.configure_changed(self.status,text=("Advanced: "+status.replace("_"," ")+(" · "+PROFILE_TITLES[profile] if profile else "") if enabled else
                                  "Advanced renderer off"))
         self.configure_changed(self.legacy_toggle,text="Enable legacy overlays" if hidden else "Disable legacy overlays",

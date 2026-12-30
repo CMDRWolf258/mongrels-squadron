@@ -178,7 +178,7 @@ def sanitize_bounties(value,connected):
             "runEarned":faction["runEarned"],"partial":faction["partial"]}
     return result
 
-def combat_frame(snapshot, *, connected, age, own=None, status=None, now=None):
+def combat_frame(snapshot, *, connected, age, own=None, status=None, now=None, include_own=True, include_target=True):
     """Use the HUD's existing own_ship_display result; never invoke it here."""
     available=fresh(connected,age)
     frame={"schema":1,"connected":available}
@@ -188,57 +188,59 @@ def combat_frame(snapshot, *, connected, age, own=None, status=None, now=None):
     status=mapping(status)
     now=now or datetime.now(timezone.utc)
     standalone=snapshot.get("source")=="standalone-scout-hud-compatibility"
-    mode="OBSERVED"
-    if standalone:
-        display=mapping(snapshot.get("shipDisplay"))
-        stamp=observed_time(display.get("timestamp"))
-        elapsed=(now-stamp).total_seconds() if stamp is not None else None
-        if elapsed is None or elapsed<0:
-            mode="TELEMETRY UNAVAILABLE"
+    if include_own:
+        mode="OBSERVED"
+        if standalone:
+            display=mapping(snapshot.get("shipDisplay"))
+            stamp=observed_time(display.get("timestamp"))
+            elapsed=(now-stamp).total_seconds() if stamp is not None else None
+            if elapsed is None or elapsed<0:
+                mode="TELEMETRY UNAVAILABLE"
+            else:
+                mode="MOTHERSHIP" if display.get("mothership") is True else "LAST OBSERVED" if elapsed>30 or display.get("lastObserved") is True else "OBSERVED"
+                retained=mapping(display.get("retainedShip"))
+                if display.get("lastObserved") is True and label(retained.get("type")):
+                    keys=("name","type","cargoCapacity","fuelCapacity","fuelReserveCapacity","maxJumpRange","hullHealth")
+                    own={**{k:v for k,v in own.items() if k not in keys},
+                         **{k:retained[k] for k in keys if k in retained}}
+                # Only fields explicitly qualified by the standalone display
+                # projection. Do not fall back to unqualified dashboard values.
+                own={**own,**{key:display.get(key) for key in
+                    ("shieldsUp","currentMass","currentJumpRange")}}
+                status={**status,**{key:display.get(key) for key in
+                    ("fuelMain","fuelReserve","cargo","pips","cargoPartial")}}
+        # Keep the existing own-status instrument/geometry across profiles.
+        # On foot it projects a separate measured-vitals domain, never ship data.
+        foot=project_foot(snapshot,now) if standalone else None
+        if foot is not None:
+            projected=sanitize_own({"verifiedOnFoot":True,"telemetryMode":"ON FOOT","foot":foot},True)
+        elif standalone and mapping(snapshot.get("status")).get("onFoot") is True:
+            # A stale, contradictory or wrong-system claim must not display
+            # previous ship readings as current personal status.
+            projected=None
         else:
-            mode="MOTHERSHIP" if display.get("mothership") is True else "LAST OBSERVED" if elapsed>30 or display.get("lastObserved") is True else "OBSERVED"
-            retained=mapping(display.get("retainedShip"))
-            if display.get("lastObserved") is True and label(retained.get("type")):
-                keys=("name","type","cargoCapacity","fuelCapacity","fuelReserveCapacity","maxJumpRange","hullHealth")
-                own={**{k:v for k,v in own.items() if k not in keys},
-                     **{k:retained[k] for k in keys if k in retained}}
-            # Only fields explicitly qualified by the standalone display
-            # projection. Do not fall back to unqualified dashboard values.
-            own={**own,**{key:display.get(key) for key in
-                ("shieldsUp","currentMass","currentJumpRange")}}
-            status={**status,**{key:display.get(key) for key in
-                ("fuelMain","fuelReserve","cargo","pips","cargoPartial")}}
-    # Keep the existing own-status instrument/geometry across profiles.
-    # On foot it projects a separate measured-vitals domain, never ship data.
-    foot=project_foot(snapshot,now) if standalone else None
-    if foot is not None:
-        projected=sanitize_own({"verifiedOnFoot":True,"telemetryMode":"ON FOOT","foot":foot},True)
-    elif standalone and mapping(snapshot.get("status")).get("onFoot") is True:
-        # A stale, contradictory or wrong-system claim must not display
-        # previous ship readings as current personal status.
-        projected=None
-    else:
-        projected=sanitize_own({"verifiedShip":True,"telemetryMode":mode,"ship":own,"status":status,
-                                "assumedMothership":standalone and mapping(snapshot.get("shipDisplay")).get("assumedMothership") is True},True)
-    if projected is not None: frame["own"]=projected
-    target=mapping(snapshot.get("target"))
-    unsupported=snapshot.get("unsupportedCapabilities")
-    supported=snapshot.get("supportedCapabilities")
-    stamp=observed_time(target.get("timestamp"))
-    qualified=not standalone
-    if standalone:
-        system=mapping(snapshot.get("system"))
-        sysaddr=address(system.get("address"))
-        sysname=label(system.get("name"))
-        qualified=(isinstance(supported,list) and "combatTarget" in supported
-                   and target.get("source")=="standalone_live_ship_targeted"
-                   and stamp is not None and 0<=(now-stamp).total_seconds()<=120
-                   and sysaddr is not None and sysaddr==address(target.get("systemAddress"))
-                   and bool(sysname) and sysname.casefold()==(label(target.get("systemName")) or "").casefold())
-    if (qualified and not (isinstance(unsupported,list) and "combatTarget" in unsupported)
-            and target.get("locked") is True and stamp is not None and stamp<=now):
-        clean=sanitize_target({**target,"verifiedTarget":True},True)
-        if clean is not None: frame["target"]=clean
+            projected=sanitize_own({"verifiedShip":True,"telemetryMode":mode,"ship":own,"status":status,
+                                    "assumedMothership":standalone and mapping(snapshot.get("shipDisplay")).get("assumedMothership") is True},True)
+        if projected is not None: frame["own"]=projected
+    if include_target:
+        target=mapping(snapshot.get("target"))
+        unsupported=snapshot.get("unsupportedCapabilities")
+        supported=snapshot.get("supportedCapabilities")
+        stamp=observed_time(target.get("timestamp"))
+        qualified=not standalone
+        if standalone:
+            system=mapping(snapshot.get("system"))
+            sysaddr=address(system.get("address"))
+            sysname=label(system.get("name"))
+            qualified=(isinstance(supported,list) and "combatTarget" in supported
+                       and target.get("source")=="standalone_live_ship_targeted"
+                       and stamp is not None and 0<=(now-stamp).total_seconds()<=120
+                       and sysaddr is not None and sysaddr==address(target.get("systemAddress"))
+                       and bool(sysname) and sysname.casefold()==(label(target.get("systemName")) or "").casefold())
+        if (qualified and not (isinstance(unsupported,list) and "combatTarget" in unsupported)
+                and target.get("locked") is True and stamp is not None and stamp<=now):
+            clean=sanitize_target({**target,"verifiedTarget":True},True)
+            if clean is not None: frame["target"]=clean
     return frame
 
 

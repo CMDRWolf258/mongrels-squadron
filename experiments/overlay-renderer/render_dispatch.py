@@ -5,7 +5,7 @@ are shared with the live renderers, after receiver validation. No time sampling,
 display validation, freshness, or visibility authority lives here.
 Unknown future instruments are always dispatched until explicitly supported.
 """
-COMMON=("schema","connected","currentSystem","presentationPanels")
+COMMON=("schema","connected","currentSystem","presentationPanels","presentationPaused")
 PANEL_INPUTS={
     "navigation":("navigation","savedNavigation"),
     "surfaceNavigation":("coordinateNavigation","raceGuidance"),
