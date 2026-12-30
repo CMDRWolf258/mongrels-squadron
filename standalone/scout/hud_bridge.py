@@ -46,7 +46,7 @@ from race_guidance import project as race_guidance_projection,TARGET_LEASE,FINIS
 
 PORT=43857
 MAX_AGE=5
-DISPLAY_CATCHUP_LEASE=2.0  # Presentation notice only; state/events remain unavailable.
+DISPLAY_CATCHUP_LEASE=5.0  # Presentation notice only; state/events remain unavailable.
 MAX_BODY=3*1024*1024
 SURFACE_FIELDS=("latitude","longitude","heading","altitude","planetRadius")
 SURFACE_GRACE=.65  # Existing compatibility flight-status lease; do not widen.
@@ -517,6 +517,7 @@ class HudBridge:
         self.engineering_trip_view=None
         self.published=None
         self.display_catchup=None
+        self.connection_gaps={"qualified":0,"unavailable":0,"recovered":0}
         self.hud_receipt=None
         self.surface_scope=None
         self.surface_lock=threading.Lock()
@@ -659,6 +660,14 @@ class HudBridge:
                 else:self.display_catchup=None
             elif not (eligible and prev and prev[0]==scope and prev[2]==self.session and 0<=now-prev[1]<=DISPLAY_CATCHUP_LEASE):
                 self.display_catchup=None
+            paused=self.display_catchup is not None
+            recovering=bool(state is not None and prev and prev[0]==scope and prev[2]==self.session
+                            and type(latest) is int and latest>=self.reader_cursor
+                            and 0<=now-prev[1]<=DISPLAY_CATCHUP_LEASE)
+            if paused and prev is None:self.connection_gaps["qualified"]+=1
+            elif not paused and not recovering and (prev is not None or state is None and base is not None):
+                self.connection_gaps["unavailable"]+=1
+            elif recovering:self.connection_gaps["recovered"]+=1
             if isinstance(epoch,str) and type(latest) is int and latest>=0:
                 if self.reader_epoch!=epoch or latest<self.reader_cursor:
                     # Never replay observations made before enabling this bridge
@@ -697,7 +706,12 @@ class HudBridge:
                 from hud_website_feed import WebsiteReadBatch,scope_scout_bgs
                 if website_scope is not None:
                     batch=WebsiteReadBatch(self.preferences_root,state["commander"])
-                self.feed_worker.tick(website_scope,batch=batch,context_system=(state.get("system") or {}).get("name") if state is not None else None)
+                # No new remote request and no current publication during a
+                # proven short same-session append. Keep the read-only cache
+                # and its original expiry; recovery revalidates credential revision.
+                if not paused:
+                    if prev is not None and not recovering and website_scope is not None:self.feed_worker.tick(None)
+                    self.feed_worker.tick(website_scope,batch=batch,context_system=(state.get("system") or {}).get("name") if state is not None else None)
                 if state is not None:
                     state["siteFeed"],state["siteFeedStatus"]=self.feed_worker.view()
                     if state["siteFeed"] is not None:
@@ -711,7 +725,9 @@ class HudBridge:
                 # Remote requirements need a current, complete Frontier board.
                 active=local.get("activeIds")
                 scope=website_scope if isinstance(active,list) and active else None
-                self.mission_worker.tick(scope,batch=batch if scope is not None else None)
+                if not paused:
+                    if prev is not None and not recovering and scope is not None:self.mission_worker.tick(None)
+                    self.mission_worker.tick(scope,batch=batch if scope is not None else None)
                 if scope is not None:
                     cached,mission_status=self.mission_worker.view()
                     if cached is not None:
@@ -807,7 +823,10 @@ class HudBridge:
                 if state is not None:
                     state["colonization"]=raven
                     state["supportedCapabilities"].append("ravenRead")
-            if (state is None or self.state is None or
+            # Receipt remains historical evidence through the bounded gap, but
+            # receipt_confirmed_locked() still requires current state. Do not
+            # make a healthy client prove a brand-new connection every catch-up.
+            if not paused and not recovering and (state is None or self.state is None or
                     (state.get("sessionId"),state.get("commander")) !=
                     (self.state.get("sessionId"),self.state.get("commander"))):
                 self.hud_receipt=None
@@ -914,10 +933,16 @@ class HudBridge:
                 try: temp.unlink(missing_ok=True)
                 except OSError: pass
 
+    def catchup_scope_locked(self):
+        """Presentation only; caller holds lock. Never returns command authority."""
+        gap=self.display_catchup
+        if self.state is None and gap and gap[2]==self.session and 0<=self.clock()-gap[1]<=DISPLAY_CATCHUP_LEASE:
+            return gap[0]
+        return None
+
     def state_unavailable_notice(self):
         with self.lock:
-            gap=self.display_catchup
-            if self.state is None and gap and gap[2]==self.session and 0<=self.clock()-gap[1]<=DISPLAY_CATCHUP_LEASE:
+            if self.catchup_scope_locked() is not None:
                 return {"ok":False,"error":"standalone_journal_catchup","sessionId":self.session}
             return {"ok":False,"error":"standalone_state_unavailable"}
 

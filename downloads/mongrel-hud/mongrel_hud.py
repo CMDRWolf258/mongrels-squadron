@@ -716,8 +716,16 @@ POLL_SECONDS = 0.20
 # response, and never renew the existing five-second observation lease.
 SCOUT_STATE_RETRY_TIMEOUT = 0.35
 SCOUT_STATE_RETRY_MAX_AGE = 2.0
+SCOUT_PRESENTATION_GRACE = 5.0  # Same as Scout bridge and child; never renew telemetry authority.
 SCOUT_EVENT_WORK_SECONDS = 0.50
 SCOUT_EVENT_WORK_LIMIT = 16
+
+def scout_transport_interrupted(exc):
+    reason=exc.reason if isinstance(exc,urllib.error.URLError) else exc
+    return not isinstance(exc,urllib.error.HTTPError) and isinstance(reason,(
+        TimeoutError,ConnectionResetError,BrokenPipeError,
+        http.client.RemoteDisconnected,http.client.IncompleteRead))
+
 
 TARGET_SCAN_DURATION = 3.0
 TARGET_SCAN_FRAMES = 10
@@ -5739,10 +5747,7 @@ class MongrelHudApp:
             # HTTP errors (especially Scout's 503 invalidation) are NOT local
             # transport interruptions. Refused connections, malformed JSON,
             # and other explicit failures likewise fail closed.
-            reason = exc.reason if isinstance(exc,urllib.error.URLError) else exc
-            if isinstance(exc,urllib.error.HTTPError) or not isinstance(reason,(
-                    TimeoutError,ConnectionResetError,BrokenPipeError,
-                    http.client.RemoteDisconnected,http.client.IncompleteRead)):
+            if not scout_transport_interrupted(exc):
                 raise
             with self.lock:
                 stamp = getattr(self,"last_scout_success_monotonic",None)
@@ -5798,16 +5803,21 @@ class MongrelHudApp:
                 with self.lock:
                     stamp=getattr(self,"last_scout_success_monotonic",None)
                     now=time.monotonic()
-                    paused=(isinstance(catchup,str) and catchup==self.snapshot.data.get("sessionId")
-                        and type(stamp) in (int,float) and 0<=now-stamp<=2.0
+                    scoped_catchup=isinstance(catchup,str) and catchup==self.snapshot.data.get("sessionId")
+                    # A proven short socket interruption is not an explicit
+                    # invalidation. Retain only marked passive presentation
+                    # while reconnecting; never retain command/event authority.
+                    transport_gap=scout_transport_interrupted(exc)
+                    paused=((scoped_catchup or transport_gap)
+                        and type(stamp) in (int,float) and 0<=now-stamp<=SCOUT_PRESENTATION_GRACE
                         and (self.snapshot.connected or getattr(self,"_presentation_pause_until",None) is not None))
-                    self._presentation_pause_until=stamp+2.0 if paused else None
+                    self._presentation_pause_until=stamp+SCOUT_PRESENTATION_GRACE if paused else None
                     if paused:
                         failures=0
                     self.snapshot.connected = False
                     self.navigation_arrival = {}
                     self.snapshot.error = str(exc)
-                    self.scout_event_status = "Scout journal catch-up; telemetry paused" if paused else "Scout disconnected; event recovery pending"
+                    self.scout_event_status = ("Scout journal catch-up; telemetry paused" if scoped_catchup else "Local transport retry; telemetry paused") if paused else "Scout disconnected; event recovery pending"
             time.sleep(min(2.0,POLL_SECONDS*2**failures))
 
     def _observe_navigation_arrival(self, previous: Any, data: dict[str, Any]) -> None:

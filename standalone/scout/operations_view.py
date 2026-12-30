@@ -222,6 +222,8 @@ def project(snapshot,bridge,*,bridge_open=False,reporting_capable=False,age=None
     observed=snap.get("status")=="observed" and snap.get("unread") is False
     fresh=type(age) in (int,float) and 0<=age<=5
     current=observed and fresh and snap.get("hudCompatibilityReady") is True
+    catching_up=bool(fresh and bridge_open and state.get("journalCatchup") is True and snap.get("liveAppendCatchup") is True)
+    gaps=mapping(state.get("connectionGaps"))
     obs=mapping(snap.get("observation")) if observed and fresh else {}
     inv=mapping(snap.get("inventory")) if observed and fresh else {}
     ship=mapping(inv.get("ship"))
@@ -240,6 +242,9 @@ def project(snapshot,bridge,*,bridge_open=False,reporting_capable=False,age=None
         ack=counts.get("acknowledged",0)
     if not fresh:
         journal=service("Journal","Waiting","muted","No recent reader result")
+    elif catching_up:
+        reason="Waiting for game timestamp" if snap.get("journalClock")=="waiting" else "Waiting for complete journal append"
+        journal=service("Journal","Live catch-up","muted",reason+"; same session retained")
     elif snap.get("unread"):
         journal=service("Journal","Catching up","warn","Historical journal recovery")
     elif current:
@@ -354,8 +359,25 @@ def project(snapshot,bridge,*,bridge_open=False,reporting_capable=False,age=None
     nav=raw_nav if verified else {}
     unverified=bool(not verified and (route or raw_nav.get("routeId") or raw_nav.get("active") or raw_nav.get("completed")))
     ns=service("Navigation","Active" if nav.get("active") else "Complete" if nav.get("completed") else "Unverified" if unverified else "Idle","good" if nav.get("active") else "muted",name(nav.get("nextSystem"),"Saved plan; no verified next waypoint" if unverified else "No verified next waypoint"))
+    if catching_up:
+        # Status is transport/ownership continuity, not live data. Do not
+        # imply verification or permission to send during an unread journal.
+        hud=service("HUD bridge","Connected · data paused","muted","Local bridge remains open; waiting for complete state")
+        fs=service("Squadron feed","Refresh paused","muted","Read cache retained; no live feed published until catch-up")
+        if runtime.get("reportingEnabled") is True:
+            website=service("Website reporting","Journal catch-up","muted","Reporting ownership retained; new journal reports paused")
+        if sv in ("active","catching_up","current_system_unavailable"):
+            ss=service("Surveyor","Journal catch-up","muted","Local ledger retained; live observations paused")
+        if telemetry.get("enabled") is True:
+            ts=service("Scout Link","Journal catch-up","muted","Ship sharing remains enabled; live update paused")
+    if all(type(gaps.get(k)) is int for k in ("qualified","unavailable","recovered")) and any(gaps.values()):
+        hud["detail"]+=f' · This session: {gaps["qualified"]} short gaps, {gaps["recovered"]} recovered, {gaps["unavailable"]} hard losses'
     services=[journal,hud,website,rs,fs,ss,ts,ns]
     recovery_rows(services,fresh=fresh,current=current,bridge_open=bridge_open,feed=feed,raven=raven,review=review,observed=obs,restore_pending=restore_pending)
+    if catching_up:
+        journal["recovery"]="Wait for the remaining append; no reconnection required."
+        hud["recovery"]="The local HUD bridge is still open; live data resumes automatically."
+        fs["recovery"]="Existing read cache is retained; no manual refresh required."
     if telemetry.get("enabled") is True:
         ts["evidence"]=timestamp(telemetry.get("lastStoredAt")) or "—"
     if not fresh:

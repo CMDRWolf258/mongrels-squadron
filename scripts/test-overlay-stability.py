@@ -92,7 +92,7 @@ def append(**overrides):
 b=bridge()
 b.publish(append())
 assert b.state is None and b.state_unavailable_notice()=={"ok":False,"error":"standalone_journal_catchup","sessionId":b.session}
-for i in range(7):
+for i in range(23):
     tick(.2)
     b.publish(append())
     assert b.state_unavailable_notice()["error"]=="standalone_journal_catchup"
@@ -131,7 +131,7 @@ assert box.current()==wire.PAUSED and not box.current()["connected"]
 assert p["presentationPaused"] and p["own"]==baseline["own"]
 assert not any(key in p for key in ("target","targetLoadout","navigation","raceGuidance","coordinateNavigation","routeItinerary","mining"))
 assert not any(key in p["presentationPanels"] for key in ("target","targetLoadout","navigation","survey"))
-for _ in range(8):
+for _ in range(23):
     tick(.2);assert box.push(paused) and gui.current()["presentationPaused"]
 tick(.5);assert box.push(paused) and gui.current()==wire.OFFLINE
 assert box.push(live) and gui.current()["connected"]
@@ -140,7 +140,7 @@ for stop in ("offline","invalid","eof","stale"):
     if stop=="offline":box.push(offline)
     elif stop=="invalid":assert not box.push(b"bad\n")
     elif stop=="eof":box.close()
-    else:tick(3)
+    else:tick(5.1)
     box.push(paused)
     assert gui.current()==wire.OFFLINE,stop
 # A producer recovery interleaved with the GUI read cannot manufacture a
@@ -230,3 +230,171 @@ except ValueError:pass
 else:raise AssertionError("fault incorrectly advertised visible")
 tick(2.1);assert watch.status()=="health_timeout"
 print("Overlay stability: 80 rapid target transitions, isolated projection/encode faults, catch-up authority and identity fences, bounded presentation hold, hard invalidation, same-scope callback and degraded health passed.")
+
+# Full reader -> publication -> local HTTP -> renderer regression. Opening
+# System Map (GuiFocus + Music) and rapid ShipTargeted entries use an actual
+# append-only journal; pause at a partial line, not a mocked renderer target.
+from tempfile import TemporaryDirectory
+from datetime import timedelta
+from journal_reader import JournalReader
+from hud_website_feed import HudFeedWorker
+from operations_view import project as dashboard_project
+from command_deck_credentials import SavedCredentialCheck
+from urllib.request import urlopen
+from urllib.error import HTTPError
+class Shadow:
+    def reset(self,*args):pass
+    def observe(self,*args):pass
+    def snapshot(self):return {}
+
+with TemporaryDirectory() as temp:
+    root=Path(temp)
+    path=root/("Journal."+datetime.now(timezone.utc).strftime("%Y-%m-%dT%H%M%S")+".01.log")
+    def record(kind,*,at=None,**fields):
+        return (json.dumps({"timestamp":(at or datetime.now(timezone.utc)).isoformat(),"event":kind,**fields})+"\n").encode()
+    def add_bytes(data):
+        with path.open("ab") as stream:stream.write(data)
+    def status(focus):
+        (root/"Status.json").write_text(json.dumps({"event":"Status","timestamp":datetime.now(timezone.utc).isoformat(),
+            "Flags":(1<<24)|(1<<4),"Flags2":0,"GuiFocus":focus}),encoding="utf-8")
+    add_bytes(record("Fileheader",gameversion="4.5.0.2",part=1)+record("LoadGame",Commander="Pilot",GameMode="Solo",Ship="Type8",ShipID=42)
+        +record("Location",StarSystem="Canyon",SystemAddress=42,StarPos=[0,0,0]))
+    status(0)
+    jr=JournalReader(root,shadow_surveyor=Shadow())
+    jr.poll()
+    add_bytes(record("Cargo",Vessel="Ship",Count=0,Inventory=[]))
+    b=HudBridge(port=0,clock=now)
+    b.preferences_root=root
+    requests=[]
+    def fetch(*args,**kwargs):
+        requests.append(1)
+        return "ok",{"generatedAt":datetime.now(timezone.utc).isoformat(),"bgsIntelligence":[]}
+    b.feed_worker=HudFeedWorker(root,fetcher=fetch,clock=now)
+    url=b.start()
+    try:
+        def pub():
+            snap=jr.poll()
+            snap["hudCompatibilityReady"]=jr.reporting_evidence(snap,require_recent=False)
+            b.publish(snap,surface_directory=root)
+            return snap
+        def unavailable():
+            try:
+                urlopen(url+"/v1/state",timeout=2)
+            except HTTPError as exc:
+                with exc:return exc.code,json.load(exc)
+            raise AssertionError("Unqualified journal served live state")
+        snap=pub()
+        assert b.state is not None
+        b.feed_worker.future.result(timeout=2)
+        pub()
+        assert len(requests)==1 and b.state["siteFeedStatus"]["ok"]
+        scope=b.feed_worker.scope
+        feed=b.feed_worker.feed
+        deadline=b.feed_worker.next_at
+        assert b.record_hud_receipt(b.session)
+        for i in range(6):
+            # A map focus change and a target scan may be interleaved with a
+            # short write. Neither should invalidate unrelated read caches.
+            status(6 if i%2==0 else 0)
+            line=record("Music",MusicTrack="SystemMap" if i%2==0 else "Supercruise") if i%3==0 else record(
+                "ShipTargeted",TargetLocked=True,Ship="CobraMkIII",ScanStage=i%3,PilotName="Contact")
+            add_bytes(line[:-1])
+            snap=pub()
+            assert snap["liveAppendCatchup"] and b.state is None
+            assert b.catchup_scope_locked() is not None
+            assert unavailable()[1]["error"]=="standalone_journal_catchup"
+            assert b.feed_worker.scope==scope and b.feed_worker.feed is feed and b.feed_worker.next_at==deadline
+            assert not b.receipt_confirmed_locked() and b.route_authority is None and b.mining_authority is None
+            view=dashboard_project(snap,{"journalCatchup":True,"connectionGaps":dict(b.connection_gaps)},age=0,bridge_open=True)
+            tiles={r["label"]:r for r in view["services"]}
+            assert tiles["HUD bridge"]["state"]=="Connected · data paused"
+            assert tiles["Squadron feed"]["state"]=="Refresh paused"
+            # Exercise the actual multi-poll interval that exceeded the old
+            # two-second hold. Repeated incomplete publications cannot renew it.
+            tick(2.4)
+            pub()
+            assert unavailable()[1]["error"]=="standalone_journal_catchup"
+            assert b.feed_worker.scope==scope and b.feed_worker.feed is feed
+            add_bytes(line[-1:])
+            snap=pub()
+            assert b.state is not None and b.state["siteFeedStatus"]["ok"]
+            assert b.receipt_confirmed_locked() and b.feed_worker.feed is feed
+            assert b.record_hud_receipt(b.session)
+        assert len(requests)==1 and b.connection_gaps=={"qualified":6,"unavailable":0,"recovered":6}
+        # Rapid full target scan bursts and map focus changes should not
+        # generate even a pause when complete current records are available.
+        for burst in range(10):
+            status(6 if burst%2==0 else 0)
+            add_bytes(b"".join(record("ShipTargeted",TargetLocked=bool(i%3),Ship="CobraMkIII",
+                  ScanStage=i%4,PilotName=f"Contact {i}") for i in range(8)))
+            pub()
+            assert b.state is not None and b.feed_worker.feed is feed
+        assert len(requests)==1 and b.connection_gaps=={"qualified":6,"unavailable":0,"recovered":6}
+        # Real clock wait for a complete observation-only Music event.
+        add_bytes(record("Music",at=datetime.now(timezone.utc)+timedelta(seconds=.6),MusicTrack="SystemMap"))
+        snap=pub()
+        assert snap["journalClock"]=="waiting" and snap["journalClockPresentationSafe"]
+        assert unavailable()[1]["error"]=="standalone_journal_catchup"
+        assert b.feed_worker.feed is feed and not b.receipt_confirmed_locked()
+        time.sleep(.65)
+        pub()
+        assert b.state is not None and b.feed_worker.feed is feed
+        # Hard invalidation must clear read-only identity and do no new fetch.
+        b.publish(None,surface_directory=root)
+        assert b.state is None and b.feed_worker.scope is None and b.feed_worker.feed is None
+        assert unavailable()[1]["error"]=="standalone_state_unavailable"
+        assert len(requests)==1
+    finally:b.close()
+
+    # The Command Deck's local credential check also previously forgot the
+    # owner on the first incomplete poll. A paused view is not verified, and
+    # does not expose the feed; actual scope/token verification is unchanged.
+    svc=SavedCredentialCheck(root,clock=now)
+    try:
+        svc.verified=((3,"Pilot"),"digest",now())
+        svc.status="commander_matched"
+        svc.feed={"private":"fixture"};svc.feed_at=now();svc.feed_status="feed_ready"
+        assert svc.can_pause((3,"Pilot")) and not svc.can_pause((4,"Pilot"))
+        assert not svc.can_pause((3,"Other"))
+        view=svc.paused_view()
+        assert not view["websiteVerified"] and view["feed"] is None
+        assert svc.verified is not None and svc.feed is not None
+        svc.poll(None)
+        assert svc.verified is None and svc.feed is None
+    finally:svc.close()
+print("Connection lifecycle: real map/target journal append, HTTP pause, no feed refetch, receipt/command fences, scoped website verification and hard invalidation passed.")
+
+# Exercise the actual Advanced HUD polling loop's typed HTTP catch-up handling.
+# A healthy 3-second-old observation must still provide passive presentation;
+# an ordinary 503 must not. No navigation/event authority survives either gap.
+import importlib.util
+spec=importlib.util.spec_from_file_location("hud_connection_regression",ROOT/"downloads/mongrel-hud/mongrel_hud.py")
+hud=importlib.util.module_from_spec(spec)
+sys.modules[spec.name]=hud
+spec.loader.exec_module(hud)
+session="fixture-session"
+def poll_once(error,age):
+    prior=hud.ScoutSnapshot({"sessionId":session},True,"")
+    client=SimpleNamespace(lock=RLock(),snapshot=prior,navigation_arrival={"old":True},
+        last_scout_success_monotonic=time.monotonic()-age,_scout_poll_count=lambda *_:None)
+    client._scout_display_catchup=lambda exc:hud.MongrelHudApp._scout_display_catchup(client,exc)
+    def reject_state():raise error
+    client._read_scout_state=reject_state
+    with patch.object(hud.time,"sleep",side_effect=StopIteration):
+        try:hud.MongrelHudApp.poll_scout(client)
+        except StopIteration:pass
+    assert client.snapshot.connected is False and client.navigation_arrival=={}
+    return client
+def unavailable_error(code,session_id):
+    return HTTPError("http://127.0.0.1/v1/state",503,"Unavailable",{},io.BytesIO(
+        json.dumps({"ok":False,"error":code,"sessionId":session_id}).encode()))
+c=poll_once(unavailable_error("standalone_journal_catchup",session),3)
+assert c._presentation_pause_until>time.monotonic()
+assert poll_once(unavailable_error("standalone_journal_catchup",session),5.1)._presentation_pause_until is None
+assert poll_once(unavailable_error("standalone_journal_catchup","different"),1)._presentation_pause_until is None
+assert poll_once(unavailable_error("standalone_state_unavailable",session),1)._presentation_pause_until is None
+assert poll_once(TimeoutError("test interruption"),3)._presentation_pause_until is not None
+assert poll_once(TimeoutError("test expired"),5.1)._presentation_pause_until is None
+assert poll_once(ConnectionRefusedError("test refusal"),1)._presentation_pause_until is None
+assert poll_once(ValueError("test invalid frame"),1)._presentation_pause_until is None
+print("Actual HUD state poll: short scoped pause and socket retry, strict telemetry disconnection, hard error and expiry passed.")
