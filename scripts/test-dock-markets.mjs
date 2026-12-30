@@ -50,8 +50,8 @@ Date.now=()=>now;
 const stamp=(offset=0)=>new Date(now+offset).toISOString();
 const profile={commander:{id:57,name:cmdr,docked:true,balance:12345678},lastSystem:{name:system},
   lastStarport:{name:name+' +',id:9901,services:{commodities:'1'}},ship:{secret:'private'}};
-const row={name:'Gold',categoryname:'Metals',stock:'2222',buyPrice:10,sellPrice:5,demand:0,meanPrice:20};
-const market={id:marketId,commodities:[row,{...row,name:'Silver',stock:0,buyPrice:0,sellPrice:250,demand:6000},
+const row={name:'Gold',categoryname:'Metals',stock:'2222',stockBracket:2,buyPrice:10,sellPrice:5,demand:5000,demandBracket:0,meanPrice:20};
+const market={id:marketId,commodities:[row,{...row,name:'Silver',stock:1234,stockBracket:0,buyPrice:0,sellPrice:250,demand:6000,demandBracket:3},
   {...row,name:'Drones',categoryname:'NonMarketable'},{...row,name:'Private',legality:'prohibited'}]};
 let mode='',calls=[],gate=null,renewals=0;
 globalThis.fetch=async (url,init)=>{
@@ -122,9 +122,13 @@ await dock({event:'DockingRequested'});await dock({stationType:'FleetCarrier'});
 await finish();assert.deepEqual(calls,[]);
 await setToken({...auth,scope:'restricted',allowedSystems:['Elsewhere']});await dock({},403);await finish();assert.deepEqual(calls,[]);
 await setToken(auth);
-await Promise.all([dock(),dock()]);await finish();
+const pad={maxLandingPadSize:3,starPos:[4,5,6]};
+await Promise.all([dock(pad),dock(pad)]);await finish();
 assert.deepEqual(calls,['/profile','/market']);
 const first=await stored();
+assert.equal(first.observedPadSize,3);
+assert.deepEqual([first.systemX,first.systemY,first.systemZ],[4,5,6]);
+assert.equal(first.market[1].supply,0);assert.equal(first.market[1].demand,6000);
 assert.equal(first.source,'Mongrel Scout · Frontier');assert.equal(first.market.length,2);
 assert.equal(first.market[0].supply,2222);assert.equal(first.market[0].demand,0);
 assert.equal((await status()).last.result,'stored');
@@ -152,7 +156,7 @@ for(const [test,reason] of Object.entries({old:'stale',future:'stale',pilot:'ide
 }
 await setToken(auth);mode='';now+=61000;
 const newer=stamp(-3000);
-gate=()=>recordScoutMarketSnapshot(env,{marketId,systemName:system,stationName:name,stationType:'OdysseySettlement',observedAt:newer,
+gate=()=>recordScoutMarketSnapshot(env,{marketId,systemName:system,stationName:name,stationType:'OdysseySettlement',observedAt:newer,maxLandingPadSize:3,
   commodities:[{name:'Gold',supply:0,buyPrice:12,sellPrice:10,demand:50}]});
 await dock();await finish();gate=null;
 assert.equal((await status()).last.result,'already_current');assert.equal((await stored()).observedAt,newer);
@@ -168,6 +172,7 @@ assert.deepEqual(calls,['/profile','/market']);assert.equal((await status()).las
 assert.equal(renewals,1);
 const fresh=await getAccount(env,owner);
 assert.equal(fresh.lastSyncAt,expired.lastSyncAt);
+assert.equal((await stored()).observedPadSize,3);
 assert.notEqual(fresh.accessToken,expired.accessToken);
 await assert.rejects(ensureAccessToken(null,env,owner,expired),/refresh_pending/);
 assert.equal(renewals,1);
@@ -184,6 +189,7 @@ const off=await disconnect({env,request:new Request(site+'/api/frontier/disconne
 assert.equal(off.status,200);assert.equal((await status()).enabled,false);
 for(const value of [null,false,'',-1,1.5,undefined,Number.MAX_SAFE_INTEGER+1])assert.throws(()=>dockCommodities([{...row,stock:value}]));
 assert.throws(()=>dockCommodities([row,row]));
+for(const value of [null,undefined,'',4,-1,false])assert.throws(()=>dockCommodities([{...row,demandBracket:value}]));
 assert.throws(()=>dockCommodities(Array.from({length:251},(_,i)=>({...row,name:'test'+i}))));
 globalThis.fetch=oldFetch;Date.now=oldTime;
 console.log('Dock markets: member consent, real Scout ingestion, D1 claims, mocked Frontier, durable SQLite and 1,234 t refresh passed.');

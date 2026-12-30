@@ -174,7 +174,15 @@ class SnapshotPreview:
         if kind in ("Docked","DockingRequested"):
             name,market,typ=text(entry.get("StationName")),address(entry.get("MarketID")),text(entry.get("StationType"))
             if name and market and typ:
-                self.retain("facility_visit",{"version":1,"kind":"facility_visit","event":kind,
+                # Keep the same pad and system evidence available when the pilot
+                # never opens the market. Never carry it across a docking request.
+                location={}
+                if kind=="Docked" and self.dock:
+                    if self.system["pos"] is not None:
+                        location["starPos"]=self.system["pos"]
+                    if "maxLandingPadSize" in self.dock:
+                        location["maxLandingPadSize"]=self.dock["maxLandingPadSize"]
+                self.retain("facility_visit",{"version":1,"kind":"facility_visit","event":kind,**location,
                     "timestamp":entry["timestamp"],"system":self.system["name"],"systemName":self.system["name"],
                     "systemAddress":self.system["address"],"stationName":name,"stationType":typ,"marketId":market,
                     "distanceToArrivalLs":number(entry.get("DistFromStarLS")),
