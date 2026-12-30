@@ -11,6 +11,7 @@ class HealthWatchdog:
         self.received=False
         self.ready=False
         self.failure=None
+        self.degraded=()
 
     def status(self):
         if self.failure: return self.failure
@@ -22,11 +23,12 @@ class HealthWatchdog:
             self.failure="health_startup_timeout"
         elif rows:
             self.received=True
-            loaded=all(row["loaded"] for row in rows.values())
+            self.degraded=tuple(sorted(key for key,row in rows.items() if row.get("fault") is True))
+            loaded=all(row["loaded"] or row.get("fault") is True for row in rows.values())
             if self.ready and not loaded:
                 self.failure="health_readiness_lost"
             elif loaded:
                 self.ready=True
         elif self.received:
             self.failure="health_timeout"
-        return self.failure or ("running" if self.ready else "starting")
+        return self.failure or (("degraded" if self.degraded else "running") if self.ready else "starting")

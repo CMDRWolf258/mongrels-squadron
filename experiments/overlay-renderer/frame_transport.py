@@ -33,6 +33,12 @@ def checked_limit(limit):
 
 MAX_AGE=5.0
 OFFLINE={"schema":1,"connected":False,"currentSystem":None}
+# Display-only transient marker; never carries telemetry or authority.
+PAUSED={**OFFLINE,"presentationPaused":True}
+PAUSE_AGE=2.0
+PASSIVE_PAUSE_FIELDS=("own","survey","cargo","miningSession","carrier","logistics","mission","trade","scoutBoard","scoutNearby","localIntel","bounties","miningIntel","notes","activityFocus")
+PASSIVE_PAUSE_PANELS=frozenset(PASSIVE_PAUSE_FIELDS+("explorationSummary","exobiology","bodyIntelligence","discoveryLog","survey"))
+
 
 def sanitize_coordinate_navigation(value, frame):
     if not frame["connected"] or not isinstance(value,dict):
@@ -59,6 +65,7 @@ def sanitize(frame):
         raise ValueError("invalid_frame_schema")
     if type(frame.get("connected")) is not bool:
         raise ValueError("invalid_connection")
+    if frame==PAUSED: return dict(PAUSED)
     nav=frame.get("navigation")
     if isinstance(nav,dict):
         nav={**nav,"currentSystem":frame.get("currentSystem")}
@@ -218,6 +225,42 @@ def encode(frame,limit=MAX_BYTES):
         raise ValueError("frame_too_large")
     return raw+b"\n"
 
+# The normal fast path remains identical. On a producer-side bad optional
+# group/size overflow, rebuild a bounded frame from independent groups.
+# The receiver still uses strict decode; no relaxation for malformed wire.
+RESILIENT_GROUPS=(
+    ("navigation","savedNavigation","routeItinerary"),
+    ("own",),("target",),("targetLoadout",),
+    ("coordinateNavigation","raceGuidance"),("survey",),
+    ("mining","miningNavigation","miningPresentation"),
+    ("cargo",),("miningSession",),("carrier",),("logistics",),
+    ("mission",),("trade",),("bounties",),("scoutBoard",),("scoutNearby",),
+    ("localIntel",),("factionAlerts",),("orderAlerts",),("miningIntel",),
+    ("notes",),("activityFocus",),("logisticsFlight",),
+)
+def encode_resilient(frame,limit=MAX_BYTES,on_drop=lambda key:None):
+    try:
+        return encode(frame,limit)
+    except (ValueError,TypeError,AttributeError,KeyError,OverflowError,RecursionError):
+        pass
+    if type(frame.get("connected")) is not bool or type(frame.get("schema")) is not int or frame["schema"]!=1:
+        raise ValueError("invalid_frame_base")
+    base={k:frame[k] for k in ("schema","connected","currentSystem","presentationPanels") if k in frame}
+    raw=encode(base,limit)
+    for group in RESILIENT_GROUPS:
+        parts={k:frame[k] for k in group if k in frame}
+        if not parts:continue
+        candidate=base|parts
+        try:
+            trial=encode(candidate,limit)
+        except (ValueError,TypeError,AttributeError,KeyError,OverflowError,RecursionError):
+            on_drop(group[0])
+        else:
+            raw=trial
+            base=candidate
+    return raw
+
+
 def decode(raw,limit=MAX_BYTES):
     limit=checked_limit(limit)
     if not isinstance(raw,bytes) or not raw.endswith(b"\n") or len(raw)>limit+1:
@@ -233,6 +276,8 @@ class LatestFrame:
         self.wire=None
         self.received=None
         self.closed=False
+        self.presentation_live=None
+        self.presentation_pause_at=None
     def push(self,raw):
         # The normal producer emits canonical sanitized bytes. For an exact
         # repeat of that *validated* wire payload only, refresh receipt time
@@ -254,31 +299,51 @@ class LatestFrame:
             return False
         with self.lock:
             if self.closed: return False
+            now=self.clock()
+            if self.received is None or not 0<=now-self.received<=PAUSE_AGE:
+                self.presentation_live=self.presentation_pause_at=None
             self.frame=canonical
             self.wire=wire if raw==wire else None
-            self.received=self.clock()
+            self.received=now
+            if frame==PAUSED:
+                if self.presentation_pause_at is None:self.presentation_pause_at=self.received
+            else:
+                self.presentation_pause_at=None
+                self.presentation_live=canonical if frame.get("connected") is True else None
             return True
     def invalidate(self):
         with self.lock:
             self.frame=None
             self.wire=None
             self.received=None
+            self.presentation_live=self.presentation_pause_at=None
     def close(self):
         with self.lock:
             self.closed=True
             self.frame=None
             self.wire=None
             self.received=None
-    def _current_canonical(self):
-        """Return an immutable, freshness-checked display snapshot token."""
+            self.presentation_live=self.presentation_pause_at=None
+    def presentation_snapshot(self):
+        """Atomically read freshness token and the bounded pause predecessor.
+
+        Two independent lock acquisitions would allow recovery between the
+        token and predecessor read, manufacturing an offline frame.
+        """
         with self.lock:
-            age=self.clock()-self.received if self.received is not None else None
+            now=self.clock()
+            age=now-self.received if self.received is not None else None
             if self.closed or self.frame is None or age is None or not math.isfinite(age) or not 0<=age<=MAX_AGE:
                 self.frame=None
                 self.wire=None
                 self.received=None
-                return None
-            return self.frame
+                self.presentation_live=self.presentation_pause_at=None
+                return None,None
+            pause=self.presentation_live if self.presentation_pause_at is not None and 0<=now-self.presentation_pause_at<=PAUSE_AGE else None
+            return self.frame,pause
+
+    def _current_canonical(self):
+        return self.presentation_snapshot()[0]
 
     def current(self):
         # Preserve the public, independently mutable copy contract.
@@ -325,16 +390,34 @@ class RendererFrameReader:
         self.mailbox=mailbox
         self._token=None
         self._view=_freeze(OFFLINE)
+        self._pause_source=None
+        self._pause_view=_freeze(OFFLINE)
 
     @property
     def closed(self):
         return self.mailbox.closed
 
     def current(self):
-        token=self.mailbox._current_canonical()
+        token,source=self.mailbox.presentation_snapshot()
         if token!=self._token:
             self._view=_freeze(json.loads(token) if token is not None else OFFLINE)
             self._token=token
+        if self._view==PAUSED:
+            if source!=self._pause_source:
+                self._pause_source=source
+                frame=json.loads(source) if source is not None else OFFLINE
+                if frame.get("connected") and isinstance(frame.get("presentationPanels"),list):
+                    passive={k:frame[k] for k in PASSIVE_PAUSE_FIELDS if k in frame}
+                    passive.update(schema=1,connected=True,currentSystem=frame.get("currentSystem"),
+                        presentationPaused=True,presentationPanels=[k for k in frame["presentationPanels"] if k in PASSIVE_PAUSE_PANELS and k!="survey"])
+                    if "activityFocus" in passive:
+                        passive["activityFocus"]=[k for k in passive["activityFocus"] if k in passive["presentationPanels"]]
+                    self._pause_view=_freeze(passive)
+                else:self._pause_view=_freeze(OFFLINE)
+            return self._pause_view
+        if self._pause_source is not None:
+            self._pause_source=None
+            self._pause_view=_freeze(OFFLINE)
         return self._view
 
 def read_stream(stream,mailbox):

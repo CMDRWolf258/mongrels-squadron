@@ -4,6 +4,7 @@ No polling, API, input or game commands. The caller owns the HUD instance
 and explicitly starts/stops this preview. Not wired into shipped startup.
 """
 import importlib.util
+from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 import subprocess
@@ -11,7 +12,7 @@ import sys
 from threading import Event, Thread
 import time
 from frame_contract import navigation_frame, mapping
-from frame_transport import encode, OFFLINE, UNIFIED_MAX_BYTES
+from frame_transport import encode, encode_resilient, PAUSED, OFFLINE, UNIFIED_MAX_BYTES
 from race_guidance_frame import sanitize_race_guidance
 from surface_observation import SurfaceObservation
 from mining_frame import target_projection, mining_activity
@@ -82,14 +83,17 @@ def capture_navigation(app,clock=None,*,itinerary=False,coordinates=True):
                                 connected=connected,age=age)
         reader=getattr(app,"coordinate_navigation_view_locked",None)
         if coordinates and frame["connected"] and callable(reader):
-            guidance=reader().get("guidance")
-            if guidance is not None: frame["coordinateNavigation"]=guidance
+            with projection_guard(app,frame,"coordinateNavigation","coordinateNavigation"):
+                guidance=reader().get("guidance")
+                if guidance is not None: frame["coordinateNavigation"]=guidance
         if coordinates and frame["connected"]:
-            race=sanitize_race_guidance(state.get("raceGuidance"),frame)
-            if race is not None:frame["raceGuidance"]=race
+            with projection_guard(app,frame,"raceGuidance","raceGuidance"):
+                race=sanitize_race_guidance(state.get("raceGuidance"),frame)
+                if race is not None:frame["raceGuidance"]=race
         if itinerary and frame.get("navigation"):
-            data=route_itinerary(frame,route,nav.get("waypointIndex"),getattr(app,"navigation_arrival",{}),time.monotonic())
-            if data is not None:frame["routeItinerary"]=data
+            with projection_guard(app,frame,"routeItinerary","routeItinerary"):
+                data=route_itinerary(frame,route,nav.get("waypointIndex"),getattr(app,"navigation_arrival",{}),time.monotonic())
+                if data is not None:frame["routeItinerary"]=data
         return frame
 
 def panel_enabled(app,panel_id,*,studio_selected=False):
@@ -184,18 +188,46 @@ def capture_mining_selection(app,*,mode=None):
 
 from activity_focus import candidates as focus_candidates,FocusLatch
 
+# A failed optional projection is not a failed telemetry connection. Keep
+# failure counters bounded (fixed names, no player data or exception text).
+PROJECTION_ERRORS=(AttributeError,TypeError,ValueError,KeyError,OverflowError,OSError,ArithmeticError,RecursionError)
+
+def projection_failure(app,key):
+    diagnostic=getattr(app,"_scout_poll_count",None)
+    if callable(diagnostic):
+        diagnostic("frameProjectionFailures")
+        diagnostic("projection_"+key)
+
+@contextmanager
+def projection_guard(app,frame,key,*fields):
+    try:
+        yield
+    except PROJECTION_ERRORS:
+        for field in fields: frame.pop(field,None)
+        projection_failure(app,key)
+
+def protected_projection(app,key,default,fn):
+    try:
+        return fn()
+    except PROJECTION_ERRORS:
+        projection_failure(app,key)
+        return default
+
 def capture_panels(app, surface, *, combat=False, carrier=False, logistics=False, inventory=False, operations=False, intel=False, local_intel=False, alerts=False, selected=None, activity_modes=None, focus_latch=None, profile=None):
     """Capture projected panels against the same Scout observation."""
     with app.lock:
         if mapping(app.target_scan_status).get("phase")=="capturing":
             if focus_latch is not None: focus_latch.reset()
             return dict(OFFLINE)
+        until=getattr(app,"_presentation_pause_until",None)
+        if selected is not None and not app.snapshot.connected and type(until) in (int,float) and time.monotonic()<=until:
+            return dict(PAUSED)
     unified=selected is not None
     selected=frozenset(selected or ())
     def want(key,mode):
         return key in selected if unified else mode
     carrier=want("carrier",carrier)
-    carrier_observation=capture_carrier(app,studio_selected=unified) if carrier else {}
+    carrier_observation=protected_projection(app,"carrier",{},lambda:capture_carrier(app,studio_selected=unified)) if carrier else {}
     show_faction_alerts=panel_enabled(app,"alerts",studio_selected=unified) if want("factionAlerts",alerts) else False
     show_order_alerts=panel_enabled(app,"orderalerts",studio_selected=unified) if want("orderAlerts",alerts) else False
     show_board=panel_enabled(app,"scoutboard",studio_selected=unified) if want("scoutBoard",intel) else False
@@ -206,8 +238,8 @@ def capture_panels(app, surface, *, combat=False, carrier=False, logistics=False
     show_mission=panel_enabled(app,"mission",studio_selected=unified) if want("mission",operations) else False
     show_trade=panel_enabled(app,"trade",studio_selected=unified) if want("trade",operations) else False
     foot_mission=unified and profile=="onfoot" and show_mission
-    mission_filter=app.mission_system_filter() if show_mission and not foot_mission else "all"
-    trade_selection=app.trade_route_selection() if show_trade else None
+    mission_filter=protected_projection(app,"mission","all",app.mission_system_filter) if show_mission and not foot_mission else "all"
+    trade_selection=protected_projection(app,"trade",None,app.trade_route_selection) if show_trade else None
     show_cargo=panel_enabled(app,"cargo",studio_selected=unified) if want("cargo",inventory) else False
     show_session=panel_enabled(app,"miningsession",studio_selected=unified) if want("miningSession",inventory) else False
     surface_mode=not (combat or carrier or logistics or inventory or operations or intel or local_intel or alerts)
@@ -227,11 +259,11 @@ def capture_panels(app, surface, *, combat=False, carrier=False, logistics=False
     show_coordinates=master and want("surfaceNavigation",False)
     show_notes=master and want("notes",False)
     notes_reader=getattr(app,"notes_text",None)
-    notes=sanitize_notes(notes_reader()) if show_notes and callable(notes_reader) else None
+    notes=protected_projection(app,"notes",None,lambda:sanitize_notes(notes_reader())) if show_notes and callable(notes_reader) else None
     limit_reader=getattr(app,"discovery_log_limit",None)
-    discovery_limit=limit_reader() if show_discovery_log and callable(limit_reader) else "10"
+    discovery_limit=protected_projection(app,"survey","10",limit_reader) if show_discovery_log and callable(limit_reader) else "10"
     director_reader=getattr(app,"target_director_settings",None)
-    director_settings=director_reader() if show_survey and callable(director_reader) else None
+    director_settings=protected_projection(app,"survey",None,director_reader) if show_survey and callable(director_reader) else None
     show_mining=panel_enabled(app,"surface",studio_selected=unified) if unified and want("miningCompass",surface_mode) else False
     show_carrier=panel_enabled(app,"navcarrier",studio_selected=unified) if unified and carrier else False
     show_own=panel_enabled(app,"own",studio_selected=unified) if want("own",combat) else False
@@ -239,15 +271,15 @@ def capture_panels(app, surface, *, combat=False, carrier=False, logistics=False
     show_bounties=panel_enabled(app,"bounties",studio_selected=unified) if unified and want("bounties",False) else False
     with app.lock:
         bounty_state=dict(app.snapshot.data) if show_bounties else {}
-    bounty=app.bounty_ledger(bounty_state) if show_bounties else None
+    bounty=protected_projection(app,"bounties",{},lambda:app.bounty_ledger(bounty_state)) if show_bounties else None
     # Selection and coordinates are separate: read the selected record once,
     # then compute both bearings against the latest single Scout snapshot.
     mode_reader=getattr(app,"mining_compass_mode",None)
-    mining_mode=mode_reader() if unified and callable(mode_reader) else None
-    mining_selection,from_browser=capture_mining_selection(app,mode=mining_mode) if (show_mining if unified else want("miningCompass",surface_mode)) else ({},False)
+    mining_mode=protected_projection(app,"mining",None,mode_reader) if unified and callable(mode_reader) else None
+    mining_selection,from_browser=protected_projection(app,"mining",({},False),lambda:capture_mining_selection(app,mode=mining_mode)) if (show_mining if unified else want("miningCompass",surface_mode)) else ({},False)
     rank_selection,rank_rows={},[]
     if show_rank:
-        rank_selection,_=capture_mining_selection(app)
+        rank_selection,_=protected_projection(app,"miningIntel",({},False),lambda:capture_mining_selection(app))
         # Scope the record read to a detached body snapshot. Revalidate each
         # row and selection against the latest live snapshot below.
         with app.lock:
@@ -256,15 +288,25 @@ def capture_panels(app, surface, *, combat=False, carrier=False, logistics=False
             rank_connected=app.snapshot.connected
         reader=getattr(app,"sites_for_current_body",None)
         if rank_connected and rank_selection and callable(reader):
-            rank_rows=reader(rank_state)
+            rank_rows=protected_projection(app,"miningIntel",[],lambda:reader(rank_state))
     owner_scope=carrier_observation.get("_ownerScope")
     with app.lock:
         if mapping(app.target_scan_status).get("phase")=="capturing":
             if focus_latch is not None: focus_latch.reset()
             return dict(OFFLINE)
-        frame = capture_navigation(app,itinerary=show_itinerary,coordinates=show_coordinates)
+        until=getattr(app,"_presentation_pause_until",None)
+        if unified and not app.snapshot.connected and type(until) in (int,float) and time.monotonic()<=until:
+            return dict(PAUSED)
         stamp=getattr(app,"last_scout_success_monotonic",None)
         age=time.monotonic()-stamp if type(stamp) in (int,float) else None
+        try:
+            frame=capture_navigation(app,itinerary=show_itinerary,coordinates=show_coordinates)
+        except PROJECTION_ERRORS:
+            # A navigation/coordinate projection is optional; verified
+            # connection and system identity are independently available.
+            projection_failure(app,"navigation")
+            frame=navigation_frame({"system":mapping(app.snapshot.data).get("system")},
+                connected=app.snapshot.connected is True,age=age)
         discovery_queue=getattr(app,"_advanced_discovery_queue",None)
         if show_discoveries and discovery_queue is None:
             discovery_queue=app._advanced_discovery_queue=DiscoveryAlertQueue()
@@ -275,82 +317,97 @@ def capture_panels(app, surface, *, combat=False, carrier=False, logistics=False
         if frame["connected"]:
             stamp=getattr(app,"last_scout_success_monotonic",None)
             age=time.monotonic()-stamp if type(stamp) in (int,float) else None
-            if show_rank:
-                rank=mining_intel(app.snapshot.data,rank_selection,rank_rows,connected=True,age=age)
-                if rank is not None:frame["miningIntel"]=rank
-            if (show_mining if unified else want("miningCompass",surface_mode)):
-                mining=target_projection(app.snapshot.data,mining_selection,connected=True,age=age,browser=from_browser)
-                if mining_mode is not None:
-                    equipment=mapping(app.snapshot.data.get("ship")).get("surfaceMiningEquipment")
-                    mining,show_mining=mining_activity(mining,equipment,mining_mode)
-                for key in ("mining","miningNavigation","miningPresentation"):
-                    if key in mining:
-                        frame[key]=mining[key]
-            if (show_survey or show_exploration or show_biology or show_body or show_discoveries or show_discovery_log) and mapping(app.target_scan_status).get("phase")!="capturing":
-                survey=survey_frame(app.snapshot.data,connected=True,age=age,discovery_queue=discovery_queue,
-                    discovery_clock=time.monotonic(),discovery_log_limit=discovery_limit,target_director_settings=director_settings)
-                if "survey" in survey:
-                    frame["survey"]=survey["survey"]
-            if (show_own or show_target or show_loadout) and mapping(app.target_scan_status).get("phase")!="capturing":
-                own,status,_=app.own_ship_display(app.snapshot.data) if show_own else ({},{},"")
-                observed=combat_frame(app.snapshot.data,connected=True,age=age,own=own,status=status)
-                for key,enabled in (("own",show_own),("target",show_target)):
-                    if enabled and key in observed:
-                        frame[key]=observed[key]
+            with projection_guard(app,frame,'miningIntel', 'miningIntel'):
+                if show_rank:
+                    rank=mining_intel(app.snapshot.data,rank_selection,rank_rows,connected=True,age=age)
+                    if rank is not None:frame["miningIntel"]=rank
+            with projection_guard(app,frame,'mining', 'mining', 'miningNavigation', 'miningPresentation'):
+                if (show_mining if unified else want("miningCompass",surface_mode)):
+                    mining=target_projection(app.snapshot.data,mining_selection,connected=True,age=age,browser=from_browser)
+                    if mining_mode is not None:
+                        equipment=mapping(app.snapshot.data.get("ship")).get("surfaceMiningEquipment")
+                        mining,show_mining=mining_activity(mining,equipment,mining_mode)
+                    for key in ("mining","miningNavigation","miningPresentation"):
+                        if key in mining:
+                            frame[key]=mining[key]
+            with projection_guard(app,frame,'survey', 'survey'):
+                if (show_survey or show_exploration or show_biology or show_body or show_discoveries or show_discovery_log) and mapping(app.target_scan_status).get("phase")!="capturing":
+                    survey=survey_frame(app.snapshot.data,connected=True,age=age,discovery_queue=discovery_queue,
+                        discovery_clock=time.monotonic(),discovery_log_limit=discovery_limit,target_director_settings=director_settings)
+                    if "survey" in survey:
+                        frame["survey"]=survey["survey"]
+            observed={}
+            if show_own:
+                with projection_guard(app,frame,"own","own"):
+                    own,status,_=app.own_ship_display(app.snapshot.data)
+                    data=combat_frame(app.snapshot.data,connected=True,age=age,own=own,status=status,include_target=False)
+                    if "own" in data: frame["own"]=data["own"]
+            if show_target or show_loadout:
+                with projection_guard(app,frame,"target","target"):
+                    observed=combat_frame(app.snapshot.data,connected=True,age=age,include_own=False)
+                    if show_target and "target" in observed: frame["target"]=observed["target"]
             # In AX this same window shows current own-ship fittings; it is
             # not gated by a target lock or a manual screenshot scan.
-            if show_loadout and profile=="ax":
-                frame["targetLoadout"]=project_ax_equipment(app.snapshot.data) or sanitize_loadout({"mode":"AX","state":"WAITING"},True)
-            elif show_loadout and profile=="onfoot":
-                frame["targetLoadout"]=project_foot_equipment(app.snapshot.data) or sanitize_loadout({"mode":"FOOT","state":"WAITING"},True)
-            elif show_loadout and observed.get("target") and callable(getattr(app,"target_loadout_observation",None)):
-                loadout=sanitize_loadout(app.target_loadout_observation(),True)
-                if loadout is not None: frame["targetLoadout"]=loadout
-            if show_bounties:
-                # Never attach a previous system/commander's faction to a new frame.
-                if any(bounty_state.get(k)!=app.snapshot.data.get(k) for k in ("commander","system","journalSystem")):
-                    bounty={k:v for k,v in bounty.items() if k!="controllingFaction"}
-                clean=sanitize_bounties(bounty,True)
-                if clean is not None: frame["bounties"]=clean
-            if show_cargo and profile!="onfoot" and mapping(app.target_scan_status).get("phase")!="capturing":
-                flight=project_flight(app.snapshot.data,True,age)
-                if flight is not None:frame["logisticsFlight"]=flight
-            if (show_cargo or show_session) and mapping(app.target_scan_status).get("phase")!="capturing":
-                observed=cargo_mining_frame(app.snapshot.data,connected=True,age=age)
-                for key,enabled in (("cargo",show_cargo),("miningSession",show_session)):
-                    if enabled and key=="cargo" and unified and profile=="onfoot":
-                        frame[key]=project_foot_backpack(app.snapshot.data) or {"mode":"FOOT","state":"WAITING"}
-                    elif enabled and key in observed:
-                        frame[key]=observed[key]
+            with projection_guard(app,frame,'targetLoadout', 'targetLoadout'):
+                if show_loadout and profile=="ax":
+                    frame["targetLoadout"]=project_ax_equipment(app.snapshot.data) or sanitize_loadout({"mode":"AX","state":"WAITING"},True)
+                elif show_loadout and profile=="onfoot":
+                    frame["targetLoadout"]=project_foot_equipment(app.snapshot.data) or sanitize_loadout({"mode":"FOOT","state":"WAITING"},True)
+                elif show_loadout and observed.get("target") and callable(getattr(app,"target_loadout_observation",None)):
+                    loadout=sanitize_loadout(app.target_loadout_observation(),True)
+                    if loadout is not None: frame["targetLoadout"]=loadout
+            with projection_guard(app,frame,'bounties', 'bounties'):
+                if show_bounties:
+                    # Never attach a previous system/commander's faction to a new frame.
+                    if any(bounty_state.get(k)!=app.snapshot.data.get(k) for k in ("commander","system","journalSystem")):
+                        bounty={k:v for k,v in bounty.items() if k!="controllingFaction"}
+                    clean=sanitize_bounties(bounty,True)
+                    if clean is not None: frame["bounties"]=clean
+            with projection_guard(app,frame,'logisticsFlight', 'logisticsFlight'):
+                if show_cargo and profile!="onfoot" and mapping(app.target_scan_status).get("phase")!="capturing":
+                    flight=project_flight(app.snapshot.data,True,age)
+                    if flight is not None:frame["logisticsFlight"]=flight
+            with projection_guard(app,frame,'inventory', 'cargo', 'miningSession'):
+                if (show_cargo or show_session) and mapping(app.target_scan_status).get("phase")!="capturing":
+                    observed=cargo_mining_frame(app.snapshot.data,connected=True,age=age)
+                    for key,enabled in (("cargo",show_cargo),("miningSession",show_session)):
+                        if enabled and key=="cargo" and unified and profile=="onfoot":
+                            frame[key]=project_foot_backpack(app.snapshot.data) or {"mode":"FOOT","state":"WAITING"}
+                        elif enabled and key in observed:
+                            frame[key]=observed[key]
             if carrier and owner_scope and owner_scope==str(mapping(mapping(app.snapshot.data).get("ownerCarrier")).get("carrierId") or "") and "carrier" in carrier_observation:
                 frame["carrier"]=carrier_observation["carrier"]
-        if show_logistics and mapping(app.target_scan_status).get("phase")!="capturing":
-            cart=mapping(mapping(app.snapshot.data).get("colonization"))
-            mode=cart.get("mode","continuous")
-            if mode=="continuous" or (mode=="automatic" and cart.get("autoVisible") is True):
-                data=project_logistics(cart,frame["connected"])
-                if data is not None: frame["logistics"]=data
-        if (show_mission or show_trade) and mapping(app.target_scan_status).get("phase")!="capturing":
-            stamp=getattr(app,"last_scout_success_monotonic",None)
-            age=time.monotonic()-stamp if type(stamp) in (int,float) else None
-            observed=operations_frame(app.snapshot.data,connected=app.snapshot.connected,age=age,
-                                      mission_filter=mission_filter,trade_selection=trade_selection) if (show_trade or not foot_mission) else {}
-            for key,enabled in (("mission",show_mission),("trade",show_trade)):
-                if key=="mission" and foot_mission:
-                    if frame["connected"]:frame[key]=project_foot_missions(app.snapshot.data)
-                elif enabled and key in observed: frame[key]=observed[key]
-        if (show_board or show_nearby or show_local) and mapping(app.target_scan_status).get("phase")!="capturing":
-            stamp=getattr(app,"last_scout_success_monotonic",None)
-            age=time.monotonic()-stamp if type(stamp) in (int,float) else None
-            observed=scout_intel_frame(app.snapshot.data,connected=app.snapshot.connected,age=age)
-            for key,enabled in (("scoutBoard",show_board),("scoutNearby",show_nearby),("localIntel",show_local)):
-                if enabled and key in observed: frame[key]=observed[key]
-        if (show_faction_alerts or show_order_alerts) and mapping(app.target_scan_status).get("phase")!="capturing":
-            stamp=getattr(app,"last_scout_success_monotonic",None)
-            age=time.monotonic()-stamp if type(stamp) in (int,float) else None
-            observed=alerts_frame(app.snapshot.data,connected=app.snapshot.connected,age=age)
-            for key,enabled in (("factionAlerts",show_faction_alerts),("orderAlerts",show_order_alerts)):
-                if enabled and key in observed: frame[key]=observed[key]
+        with projection_guard(app,frame,'logistics', 'logistics'):
+            if show_logistics and mapping(app.target_scan_status).get("phase")!="capturing":
+                cart=mapping(mapping(app.snapshot.data).get("colonization"))
+                mode=cart.get("mode","continuous")
+                if mode=="continuous" or (mode=="automatic" and cart.get("autoVisible") is True):
+                    data=project_logistics(cart,frame["connected"])
+                    if data is not None: frame["logistics"]=data
+        with projection_guard(app,frame,'operations', 'mission', 'trade'):
+            if (show_mission or show_trade) and mapping(app.target_scan_status).get("phase")!="capturing":
+                stamp=getattr(app,"last_scout_success_monotonic",None)
+                age=time.monotonic()-stamp if type(stamp) in (int,float) else None
+                observed=operations_frame(app.snapshot.data,connected=app.snapshot.connected,age=age,
+                                          mission_filter=mission_filter,trade_selection=trade_selection) if (show_trade or not foot_mission) else {}
+                for key,enabled in (("mission",show_mission),("trade",show_trade)):
+                    if key=="mission" and foot_mission:
+                        if frame["connected"]:frame[key]=project_foot_missions(app.snapshot.data)
+                    elif enabled and key in observed: frame[key]=observed[key]
+        with projection_guard(app,frame,'intel', 'scoutBoard', 'scoutNearby', 'localIntel'):
+            if (show_board or show_nearby or show_local) and mapping(app.target_scan_status).get("phase")!="capturing":
+                stamp=getattr(app,"last_scout_success_monotonic",None)
+                age=time.monotonic()-stamp if type(stamp) in (int,float) else None
+                observed=scout_intel_frame(app.snapshot.data,connected=app.snapshot.connected,age=age)
+                for key,enabled in (("scoutBoard",show_board),("scoutNearby",show_nearby),("localIntel",show_local)):
+                    if enabled and key in observed: frame[key]=observed[key]
+        with projection_guard(app,frame,'alerts', 'factionAlerts', 'orderAlerts'):
+            if (show_faction_alerts or show_order_alerts) and mapping(app.target_scan_status).get("phase")!="capturing":
+                stamp=getattr(app,"last_scout_success_monotonic",None)
+                age=time.monotonic()-stamp if type(stamp) in (int,float) else None
+                observed=alerts_frame(app.snapshot.data,connected=app.snapshot.connected,age=age)
+                for key,enabled in (("factionAlerts",show_faction_alerts),("orderAlerts",show_order_alerts)):
+                    if enabled and key in observed: frame[key]=observed[key]
         if unified and frame["connected"] and mapping(app.target_scan_status).get("phase")!="capturing":
             cart=mapping(mapping(app.snapshot.data).get("colonization"))
             logistics_idle=(show_logistics and cart.get("enabled") is True and
@@ -368,13 +425,14 @@ def capture_panels(app, surface, *, combat=False, carrier=False, logistics=False
         if show_notes and notes is not None:
             frame["notes"]=notes
             frame.setdefault("presentationPanels",[]).append("notes")
-        if activity_modes and focus_latch is not None:
-            state=app.snapshot.data
-            scope=(state.get("sessionId"),state.get("commander"),mapping(state.get("system")).get("address"),
-                   frame.get("currentSystem"),mapping(state.get("ship")).get("shipId")) if frame.get("connected") and state.get("sessionId") and state.get("commander") else None
-            keys=focus_candidates(frame,state,activity_modes,age) if frame.get("presentationPanels") else ()
-            focus=focus_latch.update(keys,scope,time.monotonic())
-            if focus: frame["activityFocus"]=focus
+        with projection_guard(app,frame,'activityFocus', 'activityFocus'):
+            if activity_modes and focus_latch is not None:
+                state=app.snapshot.data
+                scope=(state.get("sessionId"),state.get("commander"),mapping(state.get("system")).get("address"),
+                       frame.get("currentSystem"),mapping(state.get("ship")).get("shipId")) if frame.get("connected") and state.get("sessionId") and state.get("commander") else None
+                keys=focus_candidates(frame,state,activity_modes,age) if frame.get("presentationPanels") else ()
+                focus=focus_latch.update(keys,scope,time.monotonic())
+                if focus: frame["activityFocus"]=focus
         return frame
 
 class NavigationPreview:
@@ -458,14 +516,15 @@ class NavigationPreview:
                 try:
                     frame=capture_panels(self.app,self.surface,combat=self.combat,carrier=self.carrier,logistics=self.logistics,inventory=self.inventory,operations=self.operations,intel=self.intel,local_intel=self.local_intel,alerts=self.alerts,selected=self.selected,activity_modes=self.activity_modes,focus_latch=self.focus_latch,profile=self.studio_profile) if self.studio_visible() else OFFLINE
                     if not self.studio_visible(): frame=OFFLINE
-                    if frame.get("connected") is not True: self.focus_latch.reset()
+                    if frame.get("connected") is not True and frame!=PAUSED: self.focus_latch.reset()
                 except (AttributeError,TypeError,ValueError,OverflowError):
                     frame=OFFLINE
                     self.focus_latch.reset()
                     diagnostic=getattr(self.app,"_scout_poll_count",None)
                     if callable(diagnostic): diagnostic("frameCaptureFailures")
                 try:
-                    raw=encode(frame,UNIFIED_MAX_BYTES) if self.unified else encode(frame)
+                    raw=encode_resilient(frame,UNIFIED_MAX_BYTES if self.unified else 16384,
+                        on_drop=lambda key:projection_failure(self.app,key))
                 except ValueError:
                     self.focus_latch.reset()
                     raw=encode(OFFLINE)

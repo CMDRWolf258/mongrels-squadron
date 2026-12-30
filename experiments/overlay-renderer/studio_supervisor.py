@@ -95,7 +95,7 @@ class StudioSupervisor:
         if self.child is not None:
             if self.child.proc.poll() is None:
                 status=self.child_status()
-                if status in ("starting","running"):
+                if status in ("starting","running","degraded"):
                     self.status=status
                     return
             else: status="child_exited"

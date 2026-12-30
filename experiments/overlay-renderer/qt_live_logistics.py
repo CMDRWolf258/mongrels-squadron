@@ -60,6 +60,11 @@ def expected(frame):
     return {"state":d.get("state","OFFLINE"),"remaining":fmt("remaining"," t"),"tripBasis":basis,
             "collectionTrips":fmt("collectionTrips"),"deliveryTrips":fmt("deliveryTrips")}
 
+def logistics_scope(frame):
+    d=projection(frame).get("logistics")
+    return (d["state"],tuple((p["name"],p.get("system"),p.get("buildType")) for p in d["projects"]),
+            d["projectsOmitted"],d["showShip"],d["showCarrier"]) if d else None
+
 class LogisticsPanel(MiningPanel):
     title="Mongrel HUD | Advanced Logistics Preview"
     template=staticmethod(logistics_html)
@@ -76,8 +81,7 @@ class LogisticsPanel(MiningPanel):
         if not self.loaded: return
         projected=projection(frame)
         d=projected.get("logistics")
-        scope=(d["state"],tuple((p["name"],p.get("system"),p.get("buildType")) for p in d["projects"]),
-               d["projectsOmitted"],d["showShip"],d["showCarrier"]) if d else None
+        scope=logistics_scope(frame)
         self.begin_presentation(frame,"logistics",scope!=self.body)
         if self.pending:
             if time.monotonic()-self.started>2: self.shutdown("logistics_render_timeout",True)
@@ -112,12 +116,13 @@ class LogisticsPanel(MiningPanel):
             except (ValueError,TypeError,AttributeError,KeyError):
                 self.shutdown("logistics_invalid_render",True)
                 return
-            same=projection(self.box.current())==projected
+            latest=self.box.current()
+            same=projection(latest)==projected
             before=self.view.zoomFactor()
             if not self.fit_frame(observed):
                 self.last=projected if same and before<=.5 else None
                 return
             self.last=projected if same else None
-            self.finish_presentation("logistics",same,scope)
+            self.finish_presentation("logistics",same,scope,same_scope=scope is not None and logistics_scope(latest)==scope)
             self.report(event="logistics_frame",visible=self.widget.isVisible(),rows=rows,projects=projects,**expected(projected))
         self.page.runJavaScript(script,0,done)

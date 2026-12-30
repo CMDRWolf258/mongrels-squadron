@@ -67,6 +67,23 @@ def expected(frame,kind):
             "up" if ship.get("shieldsUp") is True else "down" if ship.get("shieldsUp") is False else "unknown")
     return "OBSERVED",data.get("pilotName") or data.get("ship"),None
 
+def combat_scope(frame,kind):
+    data=project(frame,kind).get(kind)
+    if not data:return None
+    system=frame.get("currentSystem")
+    if kind=="target":
+        # An unnamed target cannot be identified by ship type alone.
+        pilot=data.get("pilotName")
+        return (system,pilot,data.get("ship")) if pilot else None
+    if data.get("verifiedOnFoot") is True:
+        return (system,"foot",data["foot"]["location"])
+    ship=data["ship"]
+    return (system,"ship",data.get("telemetryMode"),ship.get("name"),ship.get("type"))
+
+def loadout_scope(frame):
+    data=project(frame,"targetLoadout").get("targetLoadout")
+    return (frame.get("currentSystem"),data.get("mode"),data.get("state"),data.get("pilotName"),data.get("ship")) if data else None
+
 class CombatPanel(MiningPanel):
     def on_load(self,ok):
         if not ok:
@@ -106,9 +123,13 @@ class CombatPanel(MiningPanel):
         projected=project(frame,self.kind)
         data=projected.get(self.kind)
         state,name,shield=expected(projected,self.kind)
-        scope=(name,state,frame.get("currentSystem"),
-               data.get("ship") if self.kind=="target" else data["ship"].get("type")) if data else None
-        self.begin_presentation(frame,self.kind,scope!=self.body)
+        scope=combat_scope(frame,self.kind)
+        # Real target identity changes clear the old target; ordinary shield,
+        # scan-stage, vitals and equipment updates do not restart visibility.
+        unknown=self.kind=="target" and data and scope is None
+        if unknown:scope=(frame.get("currentSystem"),"unknown",data.get("ship"))
+        changed=scope!=self.body or (unknown and self.last!=(projected,frame.get("currentSystem")))
+        self.begin_presentation(frame,self.kind,changed,strict=self.kind=="target")
         if self.pending:
             if time.monotonic()-self.started>2:
                 self.shutdown(self.kind+"_render_timeout",True)
@@ -236,7 +257,7 @@ class CombatPanel(MiningPanel):
                 self.last=signature if same and before<=.5 else None
                 return
             self.last=signature if same else None
-            self.finish_presentation(self.kind,same,scope)
+            self.finish_presentation(self.kind,same,scope,same_scope=scope is not None and not unknown and combat_scope(latest,self.kind)==scope)
             vitals=({"healthPercent":observed["footMeters"][0][0],"oxygenPercent":observed["footMeters"][1][0],"footWeapon":observed["footWeapon"]}
                     if self.kind=="own" and state=="ON FOOT" else {})
             if self.kind=="own" and data and data.get("assumedMothership") is True:
@@ -276,6 +297,10 @@ def bounty_html(root):
     return (html[:start]+"renderBounties({schema:1,connected:false});\n"+html[end:]).replace(
         '<div class="preview">OVERLAY LAB · SYNTHETIC DATA ONLY · NO LIVE CONTROLS</div>', "")
 
+def bounty_scope(frame):
+    b=project(frame,"bounties").get("bounties")
+    return (frame.get("currentSystem"),(b.get("controllingFaction") or {}).get("name")) if b else None
+
 class BountyPanel(MiningPanel):
     kind="bounties"
     title="Mongrel HUD | Advanced Bounties"
@@ -291,7 +316,7 @@ class BountyPanel(MiningPanel):
         if not self.loaded:return
         projected=project(frame,self.kind)
         b=projected.get(self.kind)
-        scope="bounties" if b else None
+        scope=bounty_scope(frame)
         self.begin_presentation(frame,self.kind,scope!=self.body)
         if self.pending:
             if time.monotonic()-self.started>2:self.shutdown("bounties_render_timeout",True)
@@ -314,13 +339,14 @@ class BountyPanel(MiningPanel):
                     raise ValueError("bounty render mismatch")
             except (ValueError,TypeError,AttributeError):
                 self.shutdown("bounties_invalid_render",True);return
-            same=project(self.box.current(),self.kind)==projected
+            latest=self.box.current()
+            same=project(latest,self.kind)==projected
             before=self.view.zoomFactor()
             if not self.fit_frame(observed):
                 self.last=projected if same and before<=.5 else None
                 return
             self.last=projected if same else None
-            self.finish_presentation(self.kind,same,scope)
+            self.finish_presentation(self.kind,same,scope,same_scope=scope is not None and bounty_scope(latest)==scope)
             self.report(event="bounties_frame",visible=self.widget.isVisible(),values=observed["values"])
         self.page.runJavaScript(script,0,done)
 
@@ -347,7 +373,7 @@ class TargetLoadoutPanel(MiningPanel):
         if not self.loaded:return
         projected=project(frame,self.kind)
         data=projected.get(self.kind)
-        scope=(frame.get("currentSystem"),data.get("mode"),data["pilotName"],data["ship"],data.get("observedAt") if data.get("mode")=="FOOT" else None) if data else None
+        scope=loadout_scope(frame)
         self.begin_presentation(frame,self.kind,scope!=self.body,strict=True)
         if self.pending:
             if time.monotonic()-self.started>2:self.shutdown(self.kind+"_render_timeout",True)
@@ -392,6 +418,6 @@ class TargetLoadoutPanel(MiningPanel):
                 self.last=signature if same and before<=.5 else None
                 return
             self.last=signature if same else None
-            self.finish_presentation(self.kind,same,scope)
+            self.finish_presentation(self.kind,same,scope,same_scope=scope is not None and loadout_scope(latest)==scope)
             self.report(event=self.kind+"_frame",state=observed["state"],mode=observed["mode"],title=observed["title"],hardpoints=observed["hardpoints"],visible=self.widget.isVisible(),rows=observed["rows"],footRows=observed["footRows"],omitted=omitted)
         self.page.runJavaScript("renderLoadout(JSON.parse("+json.dumps(raw)+"))",0,done)

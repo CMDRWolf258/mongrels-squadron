@@ -5755,6 +5755,19 @@ class MongrelHudApp:
             self._scout_poll_count("transportRecovered")
             return data
 
+    def _scout_display_catchup(self,exc):
+        # A notified journal append is not an available command snapshot.
+        # The only consumer of this short lease is the Advanced renderer.
+        if not isinstance(exc,urllib.error.HTTPError) or exc.code!=503:
+            return None
+        try:
+            detail=json.loads(exc.read(2048))
+            if not isinstance(detail,dict) or detail.get("error")!="standalone_journal_catchup":
+                return None
+            return detail.get("sessionId")
+        except (ValueError,TypeError,OSError):
+            return None
+
     def poll_scout(self) -> None:
         failures = 0
         while True:
@@ -5769,6 +5782,7 @@ class MongrelHudApp:
                     if hasattr(self, "coordinate_navigation"):
                         self.coordinate_navigation.observe_owner(data)
                     self.snapshot = ScoutSnapshot(data, True, "")
+                    self._presentation_pause_until = None
                     self.last_scout_success = time.time()
                     self.last_scout_success_monotonic = time.monotonic()
                 failures = 0
@@ -5780,11 +5794,20 @@ class MongrelHudApp:
             except Exception as exc:
                 self._scout_poll_count("stateFailures")
                 failures = min(4,failures+1)
+                catchup=self._scout_display_catchup(exc)
                 with self.lock:
+                    stamp=getattr(self,"last_scout_success_monotonic",None)
+                    now=time.monotonic()
+                    paused=(isinstance(catchup,str) and catchup==self.snapshot.data.get("sessionId")
+                        and type(stamp) in (int,float) and 0<=now-stamp<=2.0
+                        and (self.snapshot.connected or getattr(self,"_presentation_pause_until",None) is not None))
+                    self._presentation_pause_until=stamp+2.0 if paused else None
+                    if paused:
+                        failures=0
                     self.snapshot.connected = False
                     self.navigation_arrival = {}
                     self.snapshot.error = str(exc)
-                    self.scout_event_status = "Scout disconnected; event recovery pending"
+                    self.scout_event_status = "Scout journal catch-up; telemetry paused" if paused else "Scout disconnected; event recovery pending"
             time.sleep(min(2.0,POLL_SECONDS*2**failures))
 
     def _observe_navigation_arrival(self, previous: Any, data: dict[str, Any]) -> None:
@@ -13649,7 +13672,7 @@ class MongrelHudApp:
                 # or renderer failure was observed during this HUD process.
                 failures=poll_counts.get("stateFailures",0)
                 recovered=poll_counts.get("transportRecovered",0)
-                frame_errors=poll_counts.get("frameCaptureFailures",0)+poll_counts.get("frameEncodeFailures",0)
+                frame_errors=poll_counts.get("frameCaptureFailures",0)+poll_counts.get("frameEncodeFailures",0)+poll_counts.get("frameProjectionFailures",0)
                 if failures or recovered or frame_errors:
                     status+=f"\nRead failures: {failures} · Recovered: {recovered} · Frame errors: {frame_errors}"
                 self.status_label.config(text=status+("\n"+problem if problem else ""))

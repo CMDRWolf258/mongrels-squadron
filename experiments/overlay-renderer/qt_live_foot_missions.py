@@ -29,6 +29,10 @@ def display_rows(rows):
         result.append([r["name"],dest,"CURRENT SYSTEM" if r["local"] else "",deadline,details or ["Objective progress unverified"]])
     return result
 
+def foot_mission_scope(frame):
+    data=projection(frame).get("mission")
+    return (frame.get("currentSystem"),data["state"]) if data else None
+
 class FootMissionPanel(MiningPanel):
     kind="mission"
     title="Mongrel HUD | On-foot Mission Intelligence"
@@ -42,7 +46,7 @@ class FootMissionPanel(MiningPanel):
     def tick(self,frame):
         if not self.loaded:return
         projected=projection(frame);data=projected.get("mission")
-        scope=(frame.get("currentSystem"),data["state"]) if data else None
+        scope=foot_mission_scope(frame)
         self.begin_presentation(frame,self.kind,scope!=self.body,strict=True)
         if self.pending:
             if time.monotonic()-self.started>2:self.shutdown("foot_missions_render_timeout",True)
@@ -81,7 +85,7 @@ class FootMissionPanel(MiningPanel):
                 self.last=signature if same and before<=.5 else None
                 return
             self.last=signature if same else None
-            self.finish_presentation(self.kind,same,scope)
+            self.finish_presentation(self.kind,same,scope,same_scope=scope is not None and foot_mission_scope(latest)==scope)
             self.report(event="mission_frame",visible=self.widget.isVisible(),mode="FOOT",state=state,
                         total=observed["total"],rows=shown,omitted=omitted,outcome=observed["outcome"])
         self.page.runJavaScript("renderFootMissions(JSON.parse("+json.dumps(raw)+"))",0,done)
