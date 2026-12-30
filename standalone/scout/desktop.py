@@ -354,6 +354,8 @@ class Desktop:
         warn=lambda title,message:prompt(self.root,work,title,message,confirm=False)
         if action=="eddn_toggle":
             return self.toggle_eddn(confirm=confirm,warn=warn)
+        if action=="eddn_extra":
+            return self.toggle_eddn_extra(confirm=confirm,warn=warn)
         if action=="inara_dialog":
             from inara_ui import show
             window=show(self)
@@ -848,6 +850,12 @@ class Desktop:
             public=self.eddn.view()
             self.eddn_status.set(public["status"]+(" · Last accepted "+public["lastSuccess"] if public["lastSuccess"] else ""))
             self.eddn_button.configure(text="Disable EDDN sharing" if public["enabled"] else "Enable EDDN sharing",state="normal" if public["available"] else "disabled")
+            if hasattr(self,"eddn_extra_button"):
+                self.eddn_extra_button.configure(text="Disable extra observations" if public["extra"] else "Enable extra observations",
+                    state="normal" if public["enabled"] else "disabled")
+                receipt=("Commodity market · "+public["marketStation"]+" · "+public["marketStatus"]+
+                         " · Observed "+public["marketObserved"]) if public["marketStatus"] else ""
+                self.eddn_market.set(receipt)
         deck=getattr(self,"command_deck_preview",None)
         # Consume a genuine Deck close before treating EOF as a renderer crash.
         if deck is not None and getattr(deck,"close_requested",None) is not None and deck.close_requested.is_set():
@@ -1653,6 +1661,27 @@ class Desktop:
             public.set_enabled(enable)
         except (OSError,ValueError):
             warn("EDDN preferences","Could not save the sharing preference. Sharing is disabled for this run if you switched it off; check local storage before restarting.")
+        self.refresh_command_shell()
+        return True
+
+    def toggle_eddn_extra(self,*,confirm=None,warn=None):
+        feed=getattr(self,"eddn",None)
+        if self.closed or feed is None or not feed.view()["enabled"]:
+            return False
+        confirm=confirm or (lambda title,message:messagebox.askyesno(title,message,parent=self.root))
+        warn=warn or (lambda title,message:messagebox.showwarning(title,message,parent=self.root))
+        enable=not feed.view()["extra"]
+        if enable and not confirm("Share extra observations with EDDN?",
+                "Share new public scanner signals, settlement names and coordinates, docking approvals and denial reasons, "
+                "and fleet carrier bartender offers. These can reveal where you play and which carriers you visit. "
+                "Applies to all commanders on this Scout installation. Mission targets and personal inventories are excluded. "
+                "Switch this off separately at any time in Connections."):
+            return True
+        try:
+            if not feed.set_extra(enable):
+                return False
+        except (OSError,ValueError):
+            warn("EDDN preferences","Could not save the preference. Extra sharing stays off for this run. Check local storage before restarting.")
         self.refresh_command_shell()
         return True
 

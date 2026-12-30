@@ -277,12 +277,25 @@ def verify_comms(page, data):
     assert page.locator("#eddn-connection").is_visible()
     assert page.locator("#reporting-controls").evaluate("(e)=>e.getBoundingClientRect().top")<=controls_y+1
     expect(page.locator("#eddn-toggle")).to_have_text("Enable sharing")
+    assert not page.locator("#eddn-extra").count() and not page.locator("#eddn-market").count()
     page.locator("#eddn-toggle").click()
     assert page.evaluate("window.testRequests.at(-1)")=="eddn_toggle"
     page.evaluate("window.testRequests=[]")
     eddn["connections"]["eddn"].update(enabled=True,status="EDDN accepted observation",sent=1,lastSuccess="2026-12-27T19:23:06Z")
     render(page,eddn)
     assert "Accepted: 1" in page.locator("#eddn-connection").inner_text()
+    expect(page.locator("#eddn-extra")).to_have_text("Enable extra observations")
+    expect(page.locator("#eddn-market")).to_contain_text("Open a station")
+    page.locator("#eddn-extra").click()
+    assert page.evaluate("window.testRequests.at(-1)")=="eddn_extra"
+    page.evaluate("window.testRequests=[]")
+    eddn["connections"]["eddn"].update(extra=True,marketStation="Fixture Port",marketStatus="Waiting for Market.json",
+                                       marketObserved="2026-12-27T19:23:01Z")
+    render(page,eddn)
+    expect(page.locator("#eddn-extra")).to_have_text("Disable extra observations")
+    expect(page.locator("#eddn-market")).to_contain_text("Fixture Port")
+    expect(page.locator("#eddn-market")).to_contain_text("Waiting for Market.json")
+    assert "accepted" not in page.locator("#eddn-market").inner_text().lower()
     expect(page.locator("#eddn-toggle")).to_have_text("Disable sharing")
     assert not page.locator("#inara-connection").is_visible()
     eddn["connections"]["inara"]={"available":False,"enabled":False,"preview":2,"status":"Local preview only"}

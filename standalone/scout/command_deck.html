@@ -1758,12 +1758,31 @@ function drawSetup(){
   const item=node("article","card comms-card"),heading=node("div","comms-head");
   heading.append(node("h2","","Community data (EDDN)"),node("strong","",publicFeed.enabled?"Enabled":publicFeed.available?"Disabled":"Unavailable"));
   item.append(heading,node("p","muted",publicFeed.status||"Optional public market and system sharing"));
-  if(publicFeed.lastSuccess)item.append(node("p","muted","Last accepted: "+mongrelDisplayTime(publicFeed.lastSuccess)));
+  if(publicFeed.lastSuccess)item.append(node("p","muted","Last accepted observation · "+mongrelDisplayTime(publicFeed.lastSuccess)));
   if(publicFeed.enabled)item.append(node("p","muted",`Accepted: ${publicFeed.sent||0} · Pending: ${publicFeed.pending||0} · Dropped: ${publicFeed.dropped||0}`));
+  if(publicFeed.enabled){
+   const market=node("div","notice");market.id="eddn-market";
+   market.append(node("strong","","Commodity market"+(publicFeed.marketStation?" · "+publicFeed.marketStation:"")),
+    node("p","muted",publicFeed.marketStatus?publicFeed.marketStatus+" · Observed "+mongrelDisplayTime(publicFeed.marketObserved):"Open a station’s Commodity Market to report prices to EDDN."),
+    node("p","muted","Trader’s Outpost and other services update separately."));
+   item.append(market);
+  }
   const button=node("button","action",publicFeed.enabled?"Disable sharing":"Enable sharing");button.type="button";button.id="eddn-toggle";
   button.disabled=publicFeed.available!==true||!window.pywebview?.api?.request;
   button.addEventListener("click",async()=>{button.disabled=true;try{const ok=await window.pywebview.api.request("eddn_toggle");text($("action-status"),ok?"EDDN sharing request sent.":"Request not accepted. Try again.")}catch{text($("action-status"),"Local control unavailable.")}finally{if(button.isConnected)button.disabled=model?.connections?.eddn?.available!==true}});
-  item.append(button);return item;
+  item.append(button);
+  if(publicFeed.enabled){
+   const extra=node("button","action",publicFeed.extra?"Disable extra observations":"Enable extra observations");
+   extra.type="button";extra.id="eddn-extra";extra.disabled=button.disabled;
+   extra.addEventListener("click",async()=>{
+    extra.disabled=true;
+    try{const ok=await window.pywebview.api.request("eddn_extra");text($("action-status"),ok?"Review extra observations in Scout.":"Request not accepted. Try again.")}
+    catch{text($("action-status"),"Local control unavailable.")}
+    finally{if(extra.isConnected)extra.disabled=!model?.connections?.eddn?.enabled}
+   });
+   item.append(node("p","muted","Extra observations · Public scanner signals, settlement coordinates, docking decisions and carrier bartender offers."),extra);
+  }
+  return item;
  });
  commitCommsCard(grid,"HUD application",JSON.stringify([setup.hudApplicationMessage,setup.hudApplicationChannel]),()=>{
   const item=node("article","card comms-card"),heading=node("div","comms-head");

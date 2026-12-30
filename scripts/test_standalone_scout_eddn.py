@@ -6,6 +6,8 @@ import sys
 from tempfile import TemporaryDirectory
 from datetime import datetime, timezone, timedelta
 import time
+import threading
+from types import SimpleNamespace
 
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/"standalone"/"scout"))
 from eddn_reporting import EddnReporter, EddnCollector, market_rows, station_items, MAX_QUEUE
@@ -63,6 +65,7 @@ with TemporaryDirectory() as temp:
     append(market)
     reader.poll()
     assert not calls, "event without sidecar must not publish"
+    assert reporter.view()["marketStatus"] == "Waiting for Market.json"
     items=[{"Name":"$Gold_name;","Category":"$MARKET_category_Metals;","Name_Localised":"Gold",
             "MeanPrice":34000,"BuyPrice":10000,"SellPrice":20000,"Stock":0,"StockBracket":0,
             "Demand":5000,"DemandBracket":3,"StatusFlags":["Consumer"],"id":999},
@@ -132,6 +135,9 @@ with TemporaryDirectory() as temp:
     reader.poll()
     wait_for(lambda:reporter.view()["sent"]==12)
     assert calls[-1]["message"]["timestamp"]==next_market["timestamp"]
+    assert reporter.view()["marketStation"] == dock["StationName"]
+    assert reporter.view()["marketObserved"] == next_market["timestamp"]
+    assert reporter.view()["marketStatus"] == "Accepted by EDDN"
     # A file written only after undocking must still be ignored.
     late=event("Market",MarketID=42)
     append(event("Docked",**system,**dock),late,event("Undocked",MarketID=42))
@@ -140,7 +146,12 @@ with TemporaryDirectory() as temp:
     (root/"Market.json").write_text(json.dumps({**late,**system,**dock,"Items":items}))
     reader.poll()
     assert len(calls)==13
+    assert "before dock changed" in reporter.view()["marketStatus"]
+    append(event("Market",MarketID=999))
+    reader.poll()
+    assert not reporter.view()["marketStation"] and "verify the dock" in reporter.view()["marketStatus"]
     reporter.set_enabled(False)
+    assert not reporter.view()["marketStatus"] and not reporter.view()["marketStation"]
     append(event("FSDJump",**system))
     reader.poll()
     assert len(calls)==13
@@ -160,6 +171,167 @@ with TemporaryDirectory() as temp:
             schema=payload["$schemaRef"].split("/schemas/")[-1].replace("/","-")
             source=Path(os.environ["EDDN_SCHEMA_FIXTURE_DIR"])/(schema+".json")
             jsonschema.validate(payload,json.loads(source.read_text()))
+
+def extra_observations(root):
+    from desktop import Desktop
+    calls = []
+    reporter = EddnReporter(root, capable=True, transport=lambda payload: calls.append(payload) or 200)
+    assert not reporter.set_extra(True)
+    reporter.set_enabled(True)
+    assert reporter.extra_scope() is None and not reporter.view()["extra"]
+    path = root / ("Journal." + datetime.now(timezone.utc).strftime("%Y-%m-%dT%H%M%S") + ".01.log")
+    reader = JournalReader(root)
+    reader.eddn_reporter = reporter
+    home = dict(StarSystem="First", SystemAddress=12, StarPos=[1.0, 2.0, 3.0])
+    away = dict(StarSystem="Second", SystemAddress=24, StarPos=[-2.0, 5.0, 4.0])
+    port = dict(StationName="ABC-123", StationType="FleetCarrier", MarketID=12345)
+    signal = event("FSSSignalDiscovered", SystemAddress=24, SignalName="Carrier ABC-123", IsStation=True,
+                   TimeRemaining=61, SignalName_Localised="PRIVATE", Commander="PRIVATE")
+    denied = event("DockingDenied", **port, Reason="RestrictedAccess", PrivateFine="PRIVATE")
+    def poll(*rows):
+        with path.open("a", encoding="utf-8") as stream:
+            for r in rows:
+                stream.write(json.dumps(r) + "\n")
+        reader.poll()
+    poll(event("Fileheader", gameversion="4.0.12.3", build="r111", part=1),
+         event("LoadGame", Commander="PRIVATE", GameMode="Solo", Horizons=True, Odyssey=True),
+         event("Location", **home), denied)
+    poll(denied, signal)
+    assert not calls and not reporter.pending and not reader.eddn_collector.signals
+    app = SimpleNamespace(eddn=reporter, closed=False, refresh_command_shell=lambda: None)
+    assert Desktop.toggle_eddn_extra(app, confirm=lambda *args: False)
+    assert reporter.extra_scope() is None
+    assert Desktop.toggle_eddn_extra(app, confirm=lambda *args: True)
+    assert EddnReporter(root, capable=True).view()["extra"]
+    # No single-event flood. Signals can precede the jump by several polls.
+    poll(signal, {**signal, "SignalName":"Private", "USSType":"$USS_Type_MissionTarget;"})
+    poll({**signal, "SignalName":"Wrong system", "SystemAddress":12},
+         {**signal, "SignalName":"Contradiction", "StarSystem":"First"},
+         event("FSSSignalDiscovered", SystemAddress=24, SignalName="$USS;", ThreatLevel=3))
+    assert not calls and not reporter.pending
+    poll(event("FSDJump", **away))
+    wait_for(lambda: reporter.view()["sent"] == 2)
+    batch = next(m["message"] for m in calls if "signals" in m["message"])
+    assert batch["timestamp"] == signal["timestamp"] and batch["StarSystem"] == "Second"
+    assert [s["SignalName"] for s in batch["signals"]] == ["Carrier ABC-123", "$USS;"]
+    assert all("SystemAddress" not in s and "event" not in s and "TimeRemaining" not in s for s in batch["signals"])
+    assert batch["signals"][1]["ThreatLevel"] == 3
+    # A signal scanned after arrival uses the current system. Revocation
+    # between polls invalidates any incomplete batch, including after re-enable.
+    poll({**signal, "SignalName":"After arrival"}, event("Music", MusicTrack="Exploration"))
+    wait_for(lambda: reporter.view()["sent"] == 3)
+    poll({**signal, "SignalName":"Revoked"})
+    old = reporter.extra_scope()
+    reporter.set_extra(False)
+    reporter.set_extra(True)
+    reporter.enqueue("dockingdenied/1", denied, "4.0", "r111", old)
+    reporter.enqueue("dockingdenied/1", denied, "4.0", "r111", reporter.scope())
+    poll(event("Music", MusicTrack="Exploration"))
+    assert not reporter.pending and len(calls) == 3
+    settlement = event("ApproachSettlement", SystemAddress=24, BodyName="Second 1", BodyID=3,
+                       Name="Research Base", MarketID=555, Latitude=-33.25, Longitude=110.25,
+                       StationEconomies=[dict(Name="Industrial", Proportion=1.0, Private="PRIVATE")],
+                       StationFaction=dict(Name="Test Faction", MyReputation="PRIVATE"),
+                       StationServices=["Dock", "Refuel"], Name_Localised="PRIVATE")
+    poll(settlement, {**settlement, "SystemAddress":12}, {**settlement, "Latitude":91},
+         {**settlement, "MarketID":False}, {**settlement, "Longitude":-181},
+         denied, event("DockingGranted", **port, LandingPad=3, Private="PRIVATE"),
+         {**denied, "Reason":None}, {**denied, "SystemAddress":12})
+    wait_for(lambda: reporter.view()["sent"] == 6)
+    assert reader.eddn_collector.dock is None
+    assert calls[3]["message"]["MarketID"] == 555 and calls[3]["message"]["StarSystem"] == "Second"
+    assert calls[4]["message"]["Reason"] == "RestrictedAccess" and calls[5]["message"]["LandingPad"] == 3
+    assert not any("StarPos" in p["message"] for p in calls[4:6])
+    material = event("FCMaterials", MarketID=12345, CarrierName="Test Carrier", CarrierID="ABC-123")
+    item = dict(id=123, Name="$chemical_sample_name;", Price=9000, Demand=0, Stock=13, Name_Localised="PRIVATE")
+    side = root / "FCMaterials.json"
+    def write(**kwargs):
+        side.write_text(json.dumps({**material, "Items":[item], "PrivateBalance":"PRIVATE", **kwargs}))
+    write()
+    poll(material)
+    assert len(calls) == 6
+    write(CarrierID="XXX-000")
+    poll(event("Docked", **away, **port), material)
+    wait_for(lambda: reporter.view()["sent"] == 7)
+    for changes in [dict(MarketID=99), dict(timestamp=ts(-5)), dict(Items=[{**item,"Demand":None}]),
+                    dict(CarrierName="Different"), dict(Items=[item, item])]:
+        write(**changes)
+        reader.poll()
+        assert len(calls) == 7 and "FCMaterials" in reader.eddn_collector.pending
+    write()
+    poll(event("Undocked", MarketID=12345))
+    wait_for(lambda: reporter.view()["sent"] == 8)
+    assert calls[-1]["message"]["Items"] == [{k:v for k,v in item.items() if k != "Name_Localised"}]
+    assert all("PRIVATE" not in json.dumps(p) for p in calls)
+    assert {p["$schemaRef"].split("/schemas/")[-1] for p in calls} == {
+        "journal/1", "fsssignaldiscovered/1", "approachsettlement/1",
+        "dockinggranted/1", "dockingdenied/1", "fcmaterials_journal/1"}
+    if os.environ.get("EDDN_SCHEMA_FIXTURE_DIR"):
+        import jsonschema
+        for payload in calls:
+            schema = payload["$schemaRef"].split("/schemas/")[-1].replace("/", "-")
+            source = Path(os.environ["EDDN_SCHEMA_FIXTURE_DIR"]) / (schema + ".json")
+            jsonschema.validate(payload, json.loads(source.read_text()))
+    reporter.set_enabled(False)
+    reporter.set_enabled(True)
+    assert not reporter.view()["extra"] and not EddnReporter(root, capable=True).view()["extra"]
+    reporter.close()
+
+
+def queue_pressure(root):
+    gate, started = threading.Event(), threading.Event()
+    calls = []
+    def transport(payload):
+        calls.append(payload)
+        if len(calls) == 1:
+            started.set()
+            gate.wait(5)
+        return 503 if "/commodity/" in payload["$schemaRef"] else 200
+    reporter = EddnReporter(root, capable=True, transport=transport)
+    reporter.set_enabled(True)
+    reporter.set_extra(True)
+    scope = reporter.scope()
+    def put(schema, message, token=scope):
+        reporter.enqueue(schema, message, "4.0", "r111", token)
+    put("journal/1", event("Location"))
+    assert started.wait(2)
+    market = dict(timestamp=ts(), stationName="Test Port", marketId=55)
+    reporter.begin_market(scope, market["timestamp"], ("Test Port",55))
+    put("commodity/3", market)
+    for index in range(2*MAX_QUEUE):
+        put("journal/1", event("Scan", BodyID=index))
+    assert len(reporter.pending) == MAX_QUEUE and reporter.dropped == MAX_QUEUE+1
+    put("dockinggranted/1", event("DockingGranted"), reporter.extra_scope())
+    reporter.set_extra(False)
+    assert len(reporter.pending) == MAX_QUEUE-1 and reporter.view()["marketStatus"] == "Queued"
+    gate.set()
+    wait_for(lambda: len(calls) == MAX_QUEUE and reporter.view()["pending"] == 1)
+    assert "/commodity/" in calls[1]["$schemaRef"]
+    assert reporter.view()["marketStatus"].startswith("Retry") and reporter.view()["status"].startswith("EDDN accepted")
+    # A late retry must never overwrite a newer station's receipt.
+    newer = ts()
+    reporter.begin_market(scope, newer, ("New Port",56))
+    with reporter.lock:
+        token, payload, attempt, due = reporter.pending.popleft()
+        assert attempt == 1 and due > time.monotonic()+50
+        reporter.pending.append((token,payload,attempt,0))
+        reporter.lock.notify_all()
+    wait_for(lambda: len(calls) == MAX_QUEUE+1 and "503" in reporter.view()["status"])
+    assert reporter.view()["marketStation"] == "New Port" and reporter.view()["marketStatus"].startswith("Waiting")
+    with reporter.lock:
+        put("commodity/3", {**market,"timestamp":ts(-4)})
+        put("commodity/3", {**market,"timestamp":ts(-2)})
+        put("commodity/3", {**market,"timestamp":ts(-8)})
+        put("commodity/3", {**market,"marketId":56,"stationName":"New Port","timestamp":newer})
+        assert len(reporter.pending) == 2
+        assert [job[1]["message"]["marketId"] for job in reporter.pending] == [55,56]
+    reporter.close()
+
+
+with TemporaryDirectory() as temp:
+    extra_observations(Path(temp))
+with TemporaryDirectory() as temp:
+    queue_pressure(Path(temp))
 
 # Explicit non-Live/beta gates and malformed snapshot rejection.
 assert market_rows([{"Name":"$gold_name;","BuyPrice":1}]) is None

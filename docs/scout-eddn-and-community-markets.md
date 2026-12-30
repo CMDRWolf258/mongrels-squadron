@@ -29,6 +29,51 @@ opening the respective game panels. Scout checks for matching panel files
 before clearing a dock during a quick undock. Files arriving after departure
 cannot be attached to the next visit. Avoid two publishers for the same feed.
 
+## Check a commodity report
+
+In Scout → Connections → Community data (EDDN), look at **Commodity market**.
+With EDDN enabled, open the in-game Commodity Market while docked. The receipt
+shows the most recently observed market this session, its original observation
+time and its delivery state. A missing or mismatched Market.json cannot
+produce a positive receipt. A scan accepted by EDDN only updates the general
+activity indicator. Check Scout → Reporting for the separate website receipt.
+EDDN acceptance does not confirm that Trader’s Outpost, Inara or any other
+consumer has imported a report.
+
+While a request is in flight, newly captured observations wait. When that
+request finishes, ready commodity reports go first, then station inventories
+and then other observations. A full queue discards lower-priority observations
+first. Newer price snapshots for the same market replace queued older ones,
+including pending retries. Disabling the public feed clears the local receipt
+and unsent reports. The website and private Inara preview are unaffected.
+
+## Extra public observations
+
+Extra observations start off, including after an upgrade. To opt in, enable
+EDDN sharing, then choose **Enable extra observations** on the same card and
+confirm in Scout. This applies to all commanders on the installation. You
+can disable just the extra observations without interrupting commodity sharing.
+Turning off EDDN also turns off this extra permission.
+
+* Scanner signals, including carriers and installations, use
+  `fsssignaldiscovered/1`. Consecutive signals wait for the next distinct
+  journal event, even across polls. Scout checks each signal against the
+  arriving or current system, limits a run to 512 observations, and omits
+  mission targets, localized fields and personal countdowns.
+* `approachsettlement/1` includes the settlement's public latitude and
+  longitude, body, system, market ID when present, and available services.
+* `dockinggranted/1` and `dockingdenied/1` share a pad assignment or
+  denial reason. These never establish a confirmed dock or trigger prices.
+* `fcmaterials_journal/1` reports a fleet carrier bartender's public
+  buy and sell orders. Visit the bartender while docked. Scout requires
+  a matching FCMaterials.json, timestamp, market ID and carrier callsign.
+  It does not send the commander's backpack or inventory.
+
+The network can reveal which systems, carriers and stations you visit.
+Plotted routes and private notes are excluded. A request in flight can
+finish after revocation. No new permission is required for existing price
+reports.
+
 ## Automatic prices for Trader’s Outpost
 
 1. Connect Elite in Member Portal → Connections and keep Scout website reporting active.
