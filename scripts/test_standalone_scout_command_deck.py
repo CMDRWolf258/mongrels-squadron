@@ -1696,6 +1696,103 @@ tracker.observe({"event":"LoadGame","timestamp":t,"Commander":"Wolf","ShipID":7}
 tracker.observe({"event":"Loadout","timestamp":t,"ShipID":7,"Ship":"krait_mkii","ShipName":"Triad","Modules":stock_modules},"Wolf")
 current=tracker.snapshot()
 assert current["status"]=="ready" and len(current["rows"])==5
+def verify_ship_export():
+    import base64, gzip
+    from urllib.parse import unquote
+    from types import SimpleNamespace
+    from desktop import Desktop
+    from engineering_planner import validate_request
+    modules = deepcopy(stock_modules)
+    modules.extend([fitted("Armour","krait_mkii_armour_grade1"), fitted("MainEngines","int_engine_size6_class5"),
+                    fitted("LifeSupport","int_lifesupport_size4_class2"), fitted("Radar","int_sensors_size6_class2"),
+                    fitted("FuelTank","int_fueltank_size5_class3"),fitted("PowerDistributor","int_powerdistributor_size7_class5")])
+    for item in modules:
+        item.update(On=True, Priority=2, PrivateNote="PRIVATE", Health=.98, Value=500000)
+    modules[1]["On"]=False
+    modules[0]["Engineering"].update(EngineerID=300100,BlueprintID=1234,Engineer="PRIVATE",
+        Modifiers=[dict(Label="FSDOptimalMass",Value=1300.5,OriginalValue=1000.0,LessIsGood=False,Secret="PRIVATE")])
+    event={"event":"Loadout","timestamp":t,"ShipID":7,"Ship":"krait_mkii","ShipName":"PRIVATE",
+           "ShipIdent":"PRIVATE","FID":"PRIVATE","Balance":7000,"StarSystem":"PRIVATE",
+           "Modules":modules+[dict(Slot="Decal1", Item="PRIVATE")]}
+    ship=CurrentShipEngineering()
+    ship.observe({"event":"LoadGame","timestamp":t,"Commander":"Pilot","ShipID":7},"Pilot")
+    ship.observe(event,"Pilot")
+    raw=ship.snapshot()
+    assert "Modifiers" not in json.dumps(raw) and "Modules" not in json.dumps(raw)
+    token=raw["exportToken"]
+    exported=ship.export("Pilot",token,"json")
+    expected=json.loads(exported)
+    assert set(expected)=={"event","Ship","Modules"} and "PRIVATE" not in exported
+    assert len(expected["Modules"])==len(modules) and expected["Modules"][1]["On"] is False
+    assert expected["Modules"][0]["Priority"]==2 and "Health" not in exported
+    detail=expected["Modules"][0]["Engineering"]
+    assert detail["Quality"]==.5 and detail["Level"]==3 and detail["ExperimentalEffect"]=="special_fsd_heavy"
+    assert detail["Modifiers"]==[dict(Label="FSDOptimalMass",Value=1300.5,OriginalValue=1000.0,LessIsGood=False)]
+    for fmt,prefix in (("edsy","https://edsy.org/#/I="),("coriolis","https://coriolis.io/import?data=")):
+        link=ship.export("Pilot",token,fmt)
+        assert link.startswith(prefix)
+        decoded=gzip.decompress(base64.urlsafe_b64decode(unquote(link[len(prefix):])))
+        assert json.loads(decoded)==expected
+        assert import_build(link)["rows"]==import_build(exported)["rows"]
+    for who,key,target in (("Other",token,"json"),("Pilot","a"*32,"edsy"),("Pilot",token,"custom")):
+        try:ship.export(who,key,target)
+        except ValueError:pass
+        else:raise AssertionError("Unverified planner request")
+    with TemporaryDirectory() as folder:
+        owner=(1,"Pilot")
+        state={**snapshot,"shipEngineering":raw}
+        workspace=EngineeringWorkspace(folder)
+        workspace.request({"kind":"open","sequence":1},owner)
+        copied=[]
+        app=SimpleNamespace(root=None,closed=False,command_deck_preview=True,engineering_workspace=workspace,
+            last_snapshot=state,engineering_scope=lambda:owner,copy_route_system=copied.append,
+            reader=SimpleNamespace(inventory=SimpleNamespace(ship_engineering=ship)))
+        def send_export(kind,seq,**params):
+            v=workspace.view(owner,state)
+            return Desktop.request_engineering(app,dict(kind=kind,sequence=seq,scope=v["scope"],
+                revision=v["revision"],**params))
+        assert send_export("trip_mode",2,mode="ship")
+        view=workspace.view(owner,state)
+        assert view["ship"]["exportToken"]==token and "Modifiers" not in json.dumps(view)
+        for seq,fmt in enumerate(("json","edsy","coriolis"),3):
+            assert send_export("ship_export",seq,format=fmt,token=token)
+            assert copied[-1]==ship.export("Pilot",token,fmt) and workspace.result["ok"]
+        assert not workspace.store["plans"]
+        workspace.trip_hud_view(owner,state)
+        assert send_export("ship_fleet_select",6,ship=7)
+        assert "exportToken" not in workspace.view(owner,state)["ship"]
+        assert not send_export("ship_export",7,format="json",token=token)
+        assert send_export("ship_fleet_select",8,ship=None)
+        app.root=SimpleNamespace(clipboard_get=lambda:export())
+        assert send_export("ship_preview",9,compare=False)
+        assert "exportToken" not in workspace.view(owner,state)["ship"]
+        assert not send_export("ship_export",10,format="json",token=token)
+        assert send_export("ship_clear",11)
+        for wrong in ({"format":"https://example.invalid/"},{"token":0},{"build":"untrusted"}):
+            request=dict(kind="ship_export",sequence=6,scope=view["scope"],revision=view["revision"],format="edsy",token=token)
+            try:validate_request({**request,**wrong})
+            except ValueError:pass
+            else:raise AssertionError("Accepted arbitrary export request")
+        ship.observe({"event":"ModuleSwap","timestamp":t},"Pilot")
+        assert not send_export("ship_export",12,format="edsy",token=token) and len(copied)==3
+        ship.observe(event,"Pilot")
+        assert not send_export("ship_export",13,format="edsy",token=token) and len(copied)==3
+        state["shipEngineering"]=ship.snapshot()
+        assert send_export("ship_export",14,format="edsy",token=state["shipEngineering"]["exportToken"])
+        assert len(copied)==4
+        ship.observe({"event":"Shutdown","timestamp":t},"Pilot")
+        assert "exportToken" not in ship.snapshot()
+    for hull in ("mev_rhino","testbuggy","Empire_Fighter","combat_srv"):
+        ship=CurrentShipEngineering()
+        ship.observe({"event":"LoadGame","timestamp":t,"Commander":"Pilot","ShipID":7},"Pilot")
+        ship.observe({**event,"Ship":hull},"Pilot")
+        assert "exportToken" not in ship.snapshot()
+    for incomplete in (modules[:-1], [{**modules[0],"Priority":False},*modules[1:]],
+                       [{**modules[0],"On":None},*modules[1:]]):
+        ship.observe({**event,"Modules":incomplete},"Pilot")
+        assert "exportToken" not in ship.snapshot()
+    print("Fitted ship exports: both planner formats, JSON, clipboard boundary, identity and stale state passed")
+verify_ship_export()
 for app in ("EDSY","Coriolis"):
     target=import_build(export(app))
     compared=compare_build(target,current,True)

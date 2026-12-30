@@ -22,6 +22,7 @@ from ship_engineering import (import_build,compare_build,fingerprint,PAGE as SHI
                               validated_target,library_path,read_library,write_library,MAX_SAVED_BUILDS,
                               FleetArchive,historical_fingerprint)
 from ship_fleet_history import FleetScan
+from ship_build_export import FORMATS
 from personal_equipment_history import GearArchive,GearScan
 from fleet_engineering_overview import overview as fleet_overview,observations as fleet_observations,grouped_targets
 from engineer_progress import instant
@@ -225,7 +226,7 @@ def validate_request(v):
         if set(v)!={"kind","sequence"}:raise ValueError("fields")
         return {"kind":kind,"sequence":number(v["sequence"],1,MAX_REVISION)}
     trip_kinds=("trip_activate","combined_activate","trip_progress","trip_skip","trip_restore","trip_end","trip_copy","trip_page")
-    ship_kinds=("ship_preview","ship_import","ship_clear","ship_page","ship_save","ship_saved_open","ship_saved_delete","ship_refresh","ship_fleet_select","ship_fleet_page","ship_fleet_remove","ship_fleet_recover","ship_fleet_cancel")
+    ship_kinds=("ship_export","ship_preview","ship_import","ship_clear","ship_page","ship_save","ship_saved_open","ship_saved_delete","ship_refresh","ship_fleet_select","ship_fleet_page","ship_fleet_remove","ship_fleet_recover","ship_fleet_cancel")
     gear_kinds=("gear_page","gear_recover","gear_cancel","gear_remove")
     overview_kinds=("overview_select","overview_page","overview_plan","overview_targets_page","overview_materials_page","overview_build","overview_open_plan")
     if kind not in ("create","select","rename","delete","add","personal_add","edit","remove","page","assign","route","trip_mode","combined_select","combined_page","combined_route","combined_route_page")+trip_kinds+ship_kinds+overview_kinds+gear_kinds:raise ValueError("kind")
@@ -235,6 +236,7 @@ def validate_request(v):
            "trip_activate":{"plan","preview","trip","tripRevision"},"trip_progress":{"trip","tripRevision","task","completed"},
            "trip_skip":{"trip","tripRevision","stop"},"trip_restore":{"trip","tripRevision","stop"},
            "ship_preview":{"compare"},"ship_import":{"preview"},"ship_clear":set(),"ship_page":{"page"},
+           "ship_export":{"format","token"},
            "ship_save":{"preview"},"ship_saved_open":{"build","compare"},"ship_saved_delete":{"build"},"ship_refresh":{"preview","compare"},
            "ship_fleet_select":{"ship"},"ship_fleet_page":{"page"},"ship_fleet_remove":{"ship","fingerprint"},
            "ship_fleet_recover":set(),"ship_fleet_cancel":set(),"combined_select":{"plans"},"combined_page":{"page"},"combined_route":{"preference"},"combined_route_page":{"page"},"combined_activate":{"preview","trip","tripRevision"},
@@ -243,6 +245,9 @@ def validate_request(v):
            "trip_mode":{"mode"},"trip_end":{"trip","tripRevision"},"trip_copy":{"trip","tripRevision"},"trip_page":{"trip","tripRevision","page"}}[kind]
     if set(v)!=base|extra or not identifier(v["scope"]):raise ValueError("fields")
     r={k:v[k] for k in base};number(r["revision"],0,MAX_REVISION);number(r["sequence"],1,MAX_REVISION)
+    if kind=="ship_export":
+        if v["format"] not in FORMATS or not identifier(v["token"]):raise ValueError("ship export")
+        r.update(format=v["format"],token=v["token"])
     for k in ("plan","item"):
         if k in extra:
             if not (kind=="overview_plan" and k=="plan" and v[k] is None) and not identifier(v[k]):raise ValueError("identity")
@@ -497,7 +502,7 @@ class EngineeringWorkspace:
             self._cached=self._cache_inputs=None
             self._assignment_cache=self._assignment_inputs=None
             self._route=self._route_context=self._route_token=None;self._route_requested=False
-    def request(self,v,identity,snapshot=None,clipboard=None,read_build=None,history_source=None):
+    def request(self,v,identity,snapshot=None,clipboard=None,read_build=None,history_source=None,export_build=None):
         r=validate_request(v);kind=r["kind"]
         if kind=="close":self.visible=False;self.invalidate();return True
         if kind=="open":
@@ -538,7 +543,20 @@ class EngineeringWorkspace:
             elif kind.startswith("ship_"):
                 if self.mode!="ship":raise ValueError("Open Ship builds first")
                 current=(snapshot or {}).get("shipEngineering")
-                if kind in ("ship_preview","ship_saved_open","ship_refresh"):
+                if kind=="ship_export":
+                    if (not current or current.get("status")!="ready" or current.get("exportToken")!=r["token"]
+                            or self._fleet_selected is not None or self._ship_preview is not None or export_build is None):
+                        self.result={"sequence":r["sequence"],"ok":False,"message":"Select the current ship and wait for a complete loadout."}
+                        return False
+                    try:
+                        export_build(identity, r["token"], r["format"])
+                    except (ValueError,OSError):
+                        self.result={"sequence":r["sequence"],"ok":False,
+                                     "message":"Could not copy. Check the current ship and clipboard, or try Loadout JSON for a large build."}
+                        return False
+                    title={"edsy":"EDSY link","coriolis":"Coriolis link","json":"Loadout JSON"}[r["format"]]
+                    message=title+" copied. Paste into your browser." if r["format"]!="json" else "Loadout JSON copied."
+                elif kind in ("ship_preview","ship_saved_open","ship_refresh"):
                     if kind=="ship_preview":
                         self._clear_ship_preview()
                         if read_build is None:raise ValueError("Clipboard unavailable")
@@ -879,6 +897,8 @@ class EngineeringWorkspace:
                                   "source":b["target"]["source"],"exact":b["target"]["exact"]}
                                  for b in (self._ship_library or {}).get("builds",[])],
                   "savedLimit":MAX_SAVED_BUILDS,"savedError":self._ship_library_error}
+            if current and not preview and self._fleet_selected is None and identifier(current.get("exportToken")):
+                ship["exportToken"]=current["exportToken"]
             if preview:
                 count=len(preview["entries"])
                 ship["preview"]={k:preview[k] for k in ("name","hull","source","comparison","ignored")}

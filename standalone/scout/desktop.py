@@ -662,7 +662,17 @@ class Desktop:
             except tk.TclError as exc:raise ValueError("Copy one ship build link or JSON export first") from exc
         active_journal=getattr(getattr(self,"reader",None),"path",None)
         source=(self.directory,active_journal) if active_journal is not None else None
-        return workspace.request(request,self.engineering_scope(),self.last_snapshot,copy_next,read_build_clipboard,source)
+        def export_build(identity,token,target):
+            reader=self.reader
+            if not reader or self.engineering_scope()!=identity:
+                raise ValueError("Ship unavailable")
+            ship=reader.inventory.ship_engineering
+            value=ship.export(identity[1],token,target)
+            if reader is not self.reader or ship is not reader.inventory.ship_engineering or not ship.can_export(identity[1],token):
+                raise ValueError("Ship changed")
+            copy_next(value)
+        return workspace.request(request,self.engineering_scope(),self.last_snapshot,copy_next,read_build_clipboard,source,
+                                 export_build=export_build)
 
     def engineering_view(self):
         workspace=getattr(self,"engineering_workspace",None)
