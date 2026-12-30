@@ -191,6 +191,9 @@ class DeliveryCapture(CutoverCapture):
     def _claim_scope(self):
         return "p.run=?", (self.run,)
 
+    def _claim_order(self):
+        return "p.rowid"
+
     def _claim(self,now):
         db=self.connection
         db.execute("BEGIN IMMEDIATE")
@@ -201,7 +204,7 @@ class DeliveryCapture(CutoverCapture):
                 COALESCE(r.attempt,0),COALESCE(r.next_attempt,0),p.run
                 FROM reports p LEFT JOIN receipts r ON r.report_id=p.id AND r.run=p.run
                 WHERE ("""+predicate+""") AND (r.report_id IS NULL OR r.state='deferred')
-                ORDER BY p.rowid LIMIT 1""",params).fetchone()
+                ORDER BY """+self._claim_order()+" LIMIT 1",params).fetchone()
             if row is None or row[5]>now:
                 db.execute("COMMIT")
                 return None
@@ -544,6 +547,12 @@ class LiveDeliveryCapture(DeliveryCapture):
         return """p.run IN (SELECT u.id FROM runs u JOIN report_owners o ON u.id=o.run
                     WHERE u.scope=? AND o.owner_key=?)
                     AND NOT EXISTS (SELECT 1 FROM resolutions z WHERE z.report_id=p.id AND z.payload_hash=p.payload_hash)""", (self.scope,self.transport.owner_key)
+
+    def _claim_order(self):
+        # Market snapshots are independently idempotent, unlike ordered activity
+        # and mission mutations. Give them the next paced slot, but never bypass
+        # a deferred receipt or change the order of non-market reports.
+        return "CASE WHEN r.state='deferred' THEN 0 WHEN p.kind='market' THEN 1 ELSE 2 END,p.rowid"
 
     def _delivery_allowed(self):
         return (LIVE_RELEASE_ENABLED and isinstance(self.transport,WebsiteTransport)

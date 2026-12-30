@@ -67,3 +67,22 @@ assert p.snapshot(True)["latest"]=={}
 p.observe("Other",arrival)
 assert "market" not in p.latest
 print("Offline BGS, facility and market payload parity and sidecar qualification passed")
+
+# Dock metadata allows direct-only stations to satisfy large-pad and faction
+# filters. A market sidecar may omit redundant metadata, but may not contradict
+# the verified dock, MarketID or timestamp.
+p=SnapshotPreview()
+p.observe("Pilot",arrival)
+p.observe("Pilot",{**dock,"StationFaction":{"Name":"Regiment of Imperial Mongrels"},
+                   "LandingPads":{"Large":2,"Medium":3},"DistFromStarLS":515})
+p.observe("Pilot",event("Market",MarketID=42))
+p.resolve_market({**full,"MarketID":43})
+assert "market" not in p.latest
+p.resolve_market({**full,"StationName":"Wrong Port"})
+assert "market" not in p.latest
+p.resolve_market({k:v for k,v in full.items() if k not in ("StationName","StationType","StarSystem")})
+assert p.latest["market"]["maxLandingPadSize"]==3
+assert p.latest["market"]["stationControllingFaction"]=="Regiment of Imperial Mongrels"
+assert p.latest["market"]["distanceToArrivalLs"]==515
+assert p.latest["market"]["timestamp"]==market["timestamp"]
+print("Verified direct station metadata and optional sidecar identity passed")

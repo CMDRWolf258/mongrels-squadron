@@ -654,3 +654,33 @@ with patch("live_reporting.LIVE_RELEASE_ENABLED",True),patch("live_reporting._ge
     factory.return_value.close.assert_called_once()
     transport.close()
 print("In-flight connection stopped before POST without ambiguous retry")
+
+# Markets take the next paced production slot without changing relative
+# non-market ordering or bypassing a deferred receipt. Exercise the actual
+# claim transaction against a disposable SQLite fixture, with no network.
+import sqlite3
+from live_reporting import LiveDeliveryCapture
+from report_rehearsal import canonical,digest
+with TemporaryDirectory() as tmp:
+    cap=LiveDeliveryCapture(Path(tmp),transport=None)
+    cap.run="r"
+    db=cap.connection=sqlite3.connect(":memory:",isolation_level=None)
+    db.execute("CREATE TABLE reports (id TEXT PRIMARY KEY,run TEXT,kind TEXT,payload TEXT,payload_hash TEXT)")
+    DeliveryCapture._before_new_run(cap,db)
+    for key,kind in (("a","activity"),("b","facility_visit"),("m","market"),("c","activity")):
+        payload={"id":key}
+        db.execute("INSERT INTO reports VALUES(?,?,?,?,?)",(key,"r",kind,canonical(payload),digest(payload)))
+    db.execute("INSERT INTO receipts VALUES('a','r',1,'deferred',100,'rate_limited')")
+    assert cap._claim(99) is None
+    first=cap._claim(100)
+    assert first[0]=="a"
+    db.execute("UPDATE receipts SET state='acknowledged' WHERE report_id='a'")
+    market_claim=cap._claim(101)
+    assert market_claim[0]=="m" and market_claim[1]=="market"
+    db.execute("UPDATE receipts SET state='acknowledged' WHERE report_id='m'")
+    assert cap._claim(102)[0]=="b"
+    db.execute("UPDATE receipts SET state='acknowledged' WHERE report_id='b'")
+    assert cap._claim(103)[0]=="c"
+    db.close()
+    cap.connection=None
+print("Live market priority, deferred receipt ordering, and non-market order passed")

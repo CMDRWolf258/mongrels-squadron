@@ -9,6 +9,7 @@
   const radius=$('[data-loop-radius]');
   const legs=$('[data-loop-legs]');
   const cargo=$('[data-loop-cargo]');
+  const ranking=$('[data-loop-ranking]');
   const pad=$('[data-loop-pad]');
   const carriers=$('[data-loop-carriers]');
   const priority=$('[data-loop-priority]');
@@ -20,6 +21,7 @@
   const resultsHead=$('[data-loop-results-head]');
   const resultsSummary=$('[data-loop-results-summary]');
   const warning=$('[data-loop-warning]');
+  const updates=$('[data-loop-scout-updates]');
   const STORAGE_KEY='mongrels-trade-loop-search-v1';
   const FRESHNESS_POLICY_VERSION=5;
   let viewer=null;
@@ -56,6 +58,7 @@
     legs.value=Number(saved.legCount)===3?'3':'2';
     radius.value=Number(saved.radiusLy)>0?saved.radiusLy:50;
     cargo.value=Number(saved.cargoCapacity)>0?Number(saved.cargoCapacity).toLocaleString('en-US'):'784';
+    ranking.value=saved.rankingMode==='profit_per_ton'?'profit_per_ton':'profit_per_run';
     pad.value=['0','1','2','3'].includes(String(saved.minPad))?String(saved.minPad):'3';
     carriers.value=['include','exclude','only'].includes(saved.carrierMode)?saved.carrierMode:'exclude';
     const savedPriority=['critical','high','standard','low'].includes(saved.priority)?saved.priority:'';
@@ -82,6 +85,7 @@
       legCount,
       radiusLy:same?0:Math.max(1,Math.min(radiusCap,numberValue(radius.value)||50)),
       cargoCapacity:Math.max(1,Math.min(2000,numberValue(cargo.value)||784)),
+      rankingMode:ranking.value,
       minPad:Number(pad.value)||0,
       carrierMode:carriers.value,
       priority:priority.value,
@@ -110,6 +114,10 @@
         ?'3-leg triangles are limited to 100 ly maximum per leg.'
         :'Maximum distance from the start system; each loop returns to it.';
 
+    const rankingHelp=$('[data-loop-ranking-help]');
+    if(rankingHelp)rankingHelp.textContent=ranking.value==='profit_per_ton'
+      ?'Ranks by quoted margin per ton, even on partial loads. Bulk-sale price risk remains flagged.'
+      :'Prefers destination demand of at least '+fmt(Math.max(1,Math.min(2000,numberValue(cargo.value)||784))*4)+' t on each leg to reduce bulk-sale price risk. Supply limits the actual load.';
     const hardWindow=priority.value==='critical'||priority.value==='high';
     age.disabled=!hardWindow;
     const ageHelp=$('[data-loop-age-help]');
@@ -129,6 +137,7 @@
     results.replaceChildren();
     resultsHead.hidden=true;
     warning.hidden=true;
+    if(updates){updates.hidden=true;updates.textContent='';}
     form.querySelector('button[type="submit"]').disabled=true;
     try{
       const response=await fetch('/api/trade-loops/search',{
@@ -159,9 +168,18 @@
     resultsSummary.textContent=currentResults.length
       ?'Top '+currentResults.length+' · '+fmt(payload.stationCount)+' market stations analyzed'
       :'No qualifying complete loops';
+    const rankingSummary=$('[data-loop-ranking-summary]');
+    if(rankingSummary)rankingSummary.textContent=currentSettings.rankingMode==='profit_per_ton'?'Ranked by quoted credit margin per ton; stale markets last.':'Fresh markets first, then bulk-price demand qualification and estimated profit per run.';
     if(payload.warning){
       warning.hidden=false;
       warning.textContent=payload.warning;
+    }
+    if(updates){
+      const recent=Array.isArray(payload.scoutMarketUpdates)?payload.scoutMarketUpdates:[];
+      updates.hidden=false;
+      updates.textContent=recent.length
+        ?'Latest direct Scout market updates in this search: '+recent.map(stop=>stop.stationName+' · '+ageLabel(stop.observedAt)).join(' | ')
+        :'No direct Scout market updates matched this search yet. Open the station’s Commodity Market with Scout website reporting active; wait for the report to be accepted, then search again.';
     }
     if(!currentResults.length){
       results.innerHTML='<div class="trade-loop-empty">No profitable '+currentSettings.legCount+'-leg loop could be completed with the current pad, freshness, cargo, distance'+(currentSettings.mongrelOnly?', and Mongrel-ownership':'')+' settings.</div>';
@@ -175,20 +193,22 @@
     article.className='trade-loop-card'+(route.needsScouting?' needs-scouting':'');
     const legHtml=(route.legs||[]).map((leg,legIndex)=>`
       <div class="trade-loop-leg">
-        <div class="trade-loop-stop"><span>Leg ${legIndex+1} · Load</span><strong>${safe(leg.sourceStation)}</strong><small>${safe(leg.sourceSystem)}</small>${leg.sourceFaction?`<small class="trade-loop-owner">${safe(leg.sourceFaction)}</small>`:''}</div>
+        <div class="trade-loop-stop"><span>Leg ${legIndex+1} · Load</span><strong>${safe(leg.sourceStation)}</strong><small>${safe(leg.sourceSystem)}</small><small>${safe(leg.sourceMarketSource||'Market')} · ${ageLabel(leg.sourceObservedAt)}</small>${leg.sourceFaction?`<small class="trade-loop-owner">${safe(leg.sourceFaction)}</small>`:''}</div>
         <div class="trade-loop-leg-arrow">→</div>
-        <div class="trade-loop-stop"><span>Deliver</span><strong>${safe(leg.destinationStation)}</strong><small>${safe(leg.destinationSystem)}</small>${leg.destinationFaction?`<small class="trade-loop-owner">${safe(leg.destinationFaction)}</small>`:''}</div>
-        <div class="trade-loop-cargo"><strong>${safe(leg.commodity)}</strong><span>Buy ${fmt(leg.buyPrice)} · Sell ${fmt(leg.sellPrice)} Cr/t</span><span>+${fmt(leg.profitPerTon)} Cr/t</span><span>${fmt(leg.quantity)} t used</span><span>${fmt(leg.tripProfit)} Cr leg profit</span></div>
+        <div class="trade-loop-stop"><span>Deliver</span><strong>${safe(leg.destinationStation)}</strong><small>${safe(leg.destinationSystem)}</small><small>${safe(leg.destinationMarketSource||'Market')} · ${ageLabel(leg.destinationObservedAt)}</small>${leg.destinationFaction?`<small class="trade-loop-owner">${safe(leg.destinationFaction)}</small>`:''}</div>
+        <div class="trade-loop-cargo"><strong>${safe(leg.commodity)}</strong><span>Buy ${fmt(leg.buyPrice)} · Sell ${fmt(leg.sellPrice)} Cr/t</span><span>+${fmt(leg.profitPerTon)} Cr/t</span><span>${fmt(leg.quantity)} / ${fmt(route.cargoCapacity)} t loaded</span><span>Supply ${fmt(leg.sourceSupply)} · Demand ${fmt(leg.destinationDemand)} t</span>${leg.bulkPriceRisk?`<span class="trade-loop-scout-flag">Bulk-sale price risk · suggested load ≤ ${fmt(leg.bulkSafeQuantity)} t</span>`:''}<span>${fmt(leg.tripProfit)} Cr leg profit</span></div>
       </div>`).join('');
     article.innerHTML=`
       <div class="trade-loop-card-head">
         <div class="trade-loop-card-rank"><span>#${index+1}</span><strong>${route.legCount}-leg loop</strong>${route.needsScouting?'<em class="trade-loop-scout-flag">NEEDS SCOUTING</em>':''}</div>
-        <div class="trade-loop-profit"><strong>${fmt(route.loopProfit)} Cr</strong><small>estimated profit / completed loop · ${fmt(route.equivalentProfitPerTon)} Cr per cargo-ton equivalent</small></div>
+        <div class="trade-loop-profit"><strong>${fmt(route.loopProfit)} Cr</strong><small>quoted profit / completed loop · ${fmt(route.equivalentProfitPerTon)} Cr per cargo-ton equivalent</small></div>
       </div>
+      <div class="trade-loop-card-meta"><span>${route.bulkDemandQualified?'Full-hold demand threshold met':'Demand below full-hold threshold'} · target ${fmt(route.cargoCapacity*4)} t per destination</span></div>
+      ${route.bulkPriceRisk?`<div class="trade-loop-scout-note"><strong>Quoted sell price may be reduced by bulk demand.</strong><span>Suggested partial loads at observed prices: ${fmt(route.bulkSafeProfit)} Cr / loop. Actual payout is not guaranteed.</span></div>`:''}
       <div class="trade-loop-legs">${legHtml}</div>
       ${route.needsScouting?`<div class="trade-loop-scout-note"><strong>Scout before committing cargo.</strong><span>${(route.scoutStops||[]).map(stop=>safe(stop.stationName)+' · '+ageLabel(stop.observedAt)).join(' · ')||'One or more markets are older than this profile’s fresh window.'}</span></div>`:''}
       <div class="trade-loop-card-foot">
-        <div class="trade-loop-card-meta"><span>${fmtLy(route.totalDistanceLy)} ly loop</span><span>${fmt(route.cargoCapacity)} t capacity</span><span>${ageLabel(route.observedAt)}</span></div>
+        <div class="trade-loop-card-meta"><span>${fmtLy(route.totalDistanceLy)} ly loop</span><span>${fmt(route.cargoCapacity)} t capacity</span><span>Oldest stop: ${ageLabel(route.observedAt)}</span></div>
         <button class="btn btn-primary btn-compact" type="button" data-post-loop>Post Managed Route</button>
       </div>`;
     article.querySelector('[data-post-loop]')?.addEventListener('click',event=>postRoute(route,event.currentTarget));
@@ -257,6 +277,7 @@
         scope:query.scope,
         radiusLy:query.radiusLy,
         cargoCapacity:query.cargoCapacity,
+        rankingMode:query.rankingMode,
         minPad:query.minPad,
         carrierMode:query.carrierMode,
         mongrelOnly:Boolean(query.mongrelOnly),
@@ -281,5 +302,7 @@
   scope.addEventListener('change',updateMode);
   legs.addEventListener('change',updateMode);
   priority.addEventListener('change',updateMode);
+  ranking.addEventListener('change',updateMode);
+  cargo.addEventListener('input',updateMode);
   window.MongrelTradeLoops={activate};
 })();

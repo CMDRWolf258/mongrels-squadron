@@ -287,6 +287,7 @@ function normalizeRouteOptimizer(value,existing={}){
     scope,
     radiusLy:clampNumber(source.radiusLy??prior.radiusLy,0,legCount===3?100:500,0),
     cargoCapacity:clampNumber(source.cargoCapacity??prior.cargoCapacity,1,2000,784),
+    rankingMode:(source.rankingMode??prior.rankingMode)==='profit_per_ton'?'profit_per_ton':'profit_per_run',
     minPad:[0,1,2,3].includes(Number(source.minPad??prior.minPad))?Number(source.minPad??prior.minPad):3,
     carrierMode:['exclude','include','only'].includes(clean(source.carrierMode??prior.carrierMode,'exclude',20))?clean(source.carrierMode??prior.carrierMode,'exclude',20):'exclude',
     mongrelOnly:Boolean(source.mongrelOnly ?? prior.mongrelOnly),

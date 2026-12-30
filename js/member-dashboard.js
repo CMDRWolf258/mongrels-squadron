@@ -359,6 +359,7 @@
         <button class="btn btn-ghost" type="button" data-frontier-disconnect hidden>Disconnect</button>
       </div>
       <p class="member-scout-note" data-frontier-result role="status">Checking your Frontier connection status.</p>
+      <p class="member-scout-note">Sync Activity retrieves verified journal activity. Station prices, supply and demand update separately when Scout reports a Commodity Market observation.</p>
       <button class="btn btn-ghost member-feed-retry" type="button" data-feed-retry="frontier" hidden>Retry connection status</button>
 
       <div class="frontier-scout-actions" id="live-scout-setup">
@@ -521,14 +522,17 @@
       if(sync) sync.hidden=true;if(disconnect)disconnect.hidden=true;if(kpis)kpis.hidden=true;
       return;
     }
-    if (!payload.connected) {
-      badge.textContent='Not Connected';
-      setCard('Not connected','Connect Elite for reward verification.');
-      if(connection) connection.textContent='No Elite account connected to this website member yet.';
-      if(result) result.textContent='Connect once through Frontier. Mongrel Scout will then use refresh tokens between sessions until Frontier requires re-authorization.';
-      if(connect){connect.href='/api/frontier/login';connect.hidden=false;connect.removeAttribute('aria-disabled');connect.classList.remove('is-disabled');}
-      if(cardConnect){cardConnect.href='/api/frontier/login';cardConnect.hidden=false;cardConnect.removeAttribute('aria-disabled');cardConnect.classList.remove('is-disabled');}
-      if(sync)sync.hidden=true;if(disconnect)disconnect.hidden=true;if(kpis)kpis.hidden=true;
+    const reauth=Boolean(payload.requiresReauthorization||payload.account?.autoSyncReauthRequired||
+      (payload.account?.reauthDueAt&&Date.parse(payload.account.reauthDueAt)<=Date.now()));
+    if (!payload.connected||reauth) {
+      badge.textContent=reauth?'Reconnect Required':'Not Connected';
+      setCard(reauth?'Reconnect required':'Not connected',reauth?'Frontier authorization expired or was revoked. Reconnect to resume activity sync.':'Connect Elite for reward verification.');
+      if(connection) connection.textContent=reauth?'Elite account connected previously; authorization needs renewal.':'No Elite account connected to this website member yet.';
+      if(result) result.textContent=reauth?'Reconnect Elite to resume verified activity sync. Your retained history is not deleted.':'Connect once through Frontier. Mongrel Scout will then use refresh tokens between sessions until Frontier requires re-authorization.';
+      if(connect){connect.textContent=reauth?'Reconnect Elite':'Connect Elite Account';connect.href='/api/frontier/login';connect.hidden=false;connect.removeAttribute('aria-disabled');connect.classList.remove('is-disabled');}
+      if(cardConnect){cardConnect.textContent=reauth?'Reconnect Elite':'Connect Elite Account';cardConnect.href='/api/frontier/login';cardConnect.hidden=false;cardConnect.removeAttribute('aria-disabled');cardConnect.classList.remove('is-disabled');}
+      if(sync)sync.hidden=true;if(disconnect)disconnect.hidden=!payload.connected;if(kpis)kpis.hidden=true;
+      if(frontierCooldownTimer){clearInterval(frontierCooldownTimer);frontierCooldownTimer=null;}
       if(events)events.replaceChildren();
       if(orderMatches){orderMatches.replaceChildren();orderMatches.hidden=true;}
       return;
@@ -620,6 +624,7 @@
   function bindFrontierActions() {
     document.querySelector('[data-frontier-sync]')?.addEventListener('click',async event=>{
       const button=event.currentTarget;button.disabled=true;button.textContent='Syncing…';
+      let reconnect=false;
       const result=document.querySelector('[data-frontier-result]');if(result)result.textContent='Requesting Frontier journal data and checking activity against active Daily Orders and Colonization Jobs…';
       try{
         const response=await fetch('/api/frontier/sync',{method:'POST',credentials:'same-origin',cache:'no-store',headers:{Accept:'application/json','X-Mongrels-Request':'mongrel-frontier'}});
@@ -627,6 +632,14 @@
         if(response.status===429&&payload.error==='frontier_sync_cooldown'){
           applyFrontierCooldown({nextSyncAt:payload.nextSyncAt,remainingSeconds:payload.retryAfterSeconds});
           if(result)result.textContent=frontierCooldownText(payload.retryAfterSeconds);
+          return;
+        }
+        if(['frontier_not_connected','frontier_reauthorization_required'].includes(payload.error)){
+          reconnect=true;
+          // This action intentionally connects/reconnects when the journal
+          // sync discovers that authentication can no longer be used.
+          if(result)result.textContent='Opening Frontier to connect your Elite account…';
+          location.assign('/api/frontier/login');
           return;
         }
         if(!response.ok||!payload.ok)throw new Error(payload.error||`Sync failed (${response.status})`);
@@ -648,7 +661,7 @@
         console.error('Frontier Scout sync failed',error);
         if(result)result.textContent=String(error.message||'Sync failed').includes('reauthorization')?'Frontier requires you to reconnect your Elite account.':'Frontier sync could not be completed. Try again after the game session or if CAPI is temporarily unavailable.';
       }finally{
-        if(!button.textContent.startsWith('Sync available in')){
+        if(!reconnect&&!button.textContent.startsWith('Sync available in')){
           const canSync=button.dataset.claimTracking!=='false';
           button.disabled=!canSync;
           button.textContent=canSync?'Sync Activity':'Sync unavailable';

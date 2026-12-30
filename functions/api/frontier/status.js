@@ -19,6 +19,7 @@ export async function onRequestGet({request,env}) {
     ok:true,
     configured,
     connected:Boolean(account),
+    requiresReauthorization:Boolean(account?.autoSyncReauthRequired||(account?.reauthDueAt&&Date.parse(account.reauthDueAt)<=Date.now())),
     account:publicAccount(account),
     targetSystems,
     claimTrackingEnabled:true,
