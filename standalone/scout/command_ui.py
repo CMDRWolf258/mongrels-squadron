@@ -306,6 +306,12 @@ class CommandShell:
             tk.Label(p,textvariable=app.eddn_status,bg=BG,fg=MUTED,wraplength=590).pack(anchor="w")
             app.eddn_button=self.action(p,"Manage EDDN sharing",app.toggle_eddn)
             app.eddn_button.pack(anchor="w",pady=4)
+            app.eddn_market=tk.StringVar(value="")
+            tk.Label(p,textvariable=app.eddn_market,bg=BG,fg=MUTED,wraplength=590).pack(anchor="w")
+            tk.Label(p,text="Extra observations include scanner signals, settlements, docking decisions and carrier bartender offers.",
+                     bg=BG,fg=MUTED,wraplength=590).pack(anchor="w")
+            app.eddn_extra_button=self.action(p,"Enable extra observations",app.toggle_eddn_extra)
+            app.eddn_extra_button.pack(anchor="w",pady=4)
 
         self.section(p,"Recovery guidance","These are suggested next steps, not automatic repairs. Times are source observations, not proof of delivery.")
         for label,time_label in (("Journal","Last journal event"),("HUD bridge",None),("Squadron feed","Last verified read"),("Raven Colonial","Requirements updated"),("Surveyor",None),("Scout Link",None)):

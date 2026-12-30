@@ -286,7 +286,7 @@ class JournalReader:
         self._clock_presentation_safe=False
         self._clock_blocked=False
         if not preserve_surveyor:
-            self.eddn_collector.reset()
+            self.eddn_collector.reset(self.eddn_reporter)
             self.inara_collector.reset()
             self._fresh_append=None
             self.hud.reset()
@@ -538,7 +538,7 @@ class JournalReader:
                         break
                     complete = line.endswith(b"\n")
                     if self.discarding or len(line) > MAX_LINE:
-                        self.eddn_collector.reset()
+                        self.eddn_collector.reset(self.eddn_reporter)
                         self.inara_collector.reset()
                         self._fresh_append=None
                         self.hud.reset()
@@ -570,7 +570,7 @@ class JournalReader:
                     try:
                         event = json.loads(line)
                     except (ValueError, UnicodeError, RecursionError):
-                        self.eddn_collector.reset()
+                        self.eddn_collector.reset(self.eddn_reporter)
                         self.inara_collector.reset()
                         self._fresh_append=None
                         self.hud.reset()
@@ -592,7 +592,7 @@ class JournalReader:
                             self.report_capture.halt("journal_gap")
                         continue
                     if not isinstance(event,dict):
-                        self.eddn_collector.reset()
+                        self.eddn_collector.reset(self.eddn_reporter)
                         self.inara_collector.reset()
                         self._fresh_append=None
                         self.hud.reset()
@@ -703,7 +703,7 @@ class JournalReader:
                                 datetime.now(timezone.utc))
                         except Exception:
                             # An optional public feed must not interrupt the HUD or journal.
-                            self.eddn_collector.reset()
+                            self.eddn_collector.reset(self.eddn_reporter)
                         if self.inara_collector.feed is not None:
                             try:
                                 self.inara_collector.observe(event,
@@ -864,7 +864,7 @@ class JournalReader:
                     try:
                         self.eddn_collector.resolve(self.directory,self.eddn_reporter,datetime.now(timezone.utc))
                     except Exception:
-                        self.eddn_collector.reset()
+                        self.eddn_collector.reset(self.eddn_reporter)
                     self.inventory.resolve(self.directory)
                     self.route.resolve(self.directory)
                     if self.snapshot_preview is not None:
@@ -880,7 +880,7 @@ class JournalReader:
                 return self.snapshot("observed", unread=replaying or size > self.offset, replaying=replaying,
                     drained_prior_shutdown=drained_shutdown)
         except OSError:
-            self.eddn_collector.reset()
+            self.eddn_collector.reset(self.eddn_reporter)
             self.inara_collector.reset()
             self._caught_up=False
             self._append_continuity=False

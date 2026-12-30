@@ -105,6 +105,10 @@ def frame(snapshot,bridge,*,age,bridge_open=False,reporting_capable=False,report
     public=mapping(setup.get("eddn"))
     if type(public.get("available")) is bool and type(public.get("enabled")) is bool:
         connection_state["eddn"]={k:public[k] for k in ("available","enabled")}
+        connection_state["eddn"]["extra"]=public["enabled"] and public.get("extra") is True
+        if public["enabled"] and public.get("marketStatus"):
+            connection_state["eddn"].update({k:label(public.get(k)) for k in
+                                              ("marketStatus","marketStation","marketObserved")})
         connection_state["eddn"].update(status=label(public.get("status")),lastSuccess=label(public.get("lastSuccess")),
             **{k:public[k] for k in ("sent","pending","dropped") if type(public.get(k)) is int and 0<=public[k]<=10**9})
     from hud_application import STATUS_MESSAGES
