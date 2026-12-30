@@ -367,21 +367,33 @@ print("Connection lifecycle: real map/target journal append, HTTP pause, no feed
 # Exercise the actual Advanced HUD polling loop's typed HTTP catch-up handling.
 # A healthy 3-second-old observation must still provide passive presentation;
 # an ordinary 503 must not. No navigation/event authority survives either gap.
-import importlib.util
-spec=importlib.util.spec_from_file_location("hud_connection_regression",ROOT/"downloads/mongrel-hud/mongrel_hud.py")
-hud=importlib.util.module_from_spec(spec)
-sys.modules[spec.name]=hud
-spec.loader.exec_module(hud)
+# Site smoke runners intentionally do not install Tk. Compile the exact
+# production methods and constants (same approach as HUD refinement tests)
+# without constructing a desktop/window or loading optional OCR libraries.
+import ast
+import http.client
+import urllib.request
+import urllib.error
+source=ROOT/"downloads/mongrel-hud/mongrel_hud.py"
+tree=ast.parse(source.read_text(encoding="utf-8"))
+constants={"POLL_SECONDS","SCOUT_PRESENTATION_GRACE"}
+nodes=[node for node in tree.body if isinstance(node,ast.Assign)
+       and any(isinstance(t,ast.Name) and t.id in constants for t in node.targets)]
+nodes.extend(node for node in tree.body if isinstance(node,ast.FunctionDef) and node.name=="scout_transport_interrupted")
+nodes.extend(method for node in tree.body if isinstance(node,ast.ClassDef) and node.name=="MongrelHudApp"
+             for method in node.body if isinstance(method,ast.FunctionDef) and method.name in ("poll_scout","_scout_display_catchup"))
+scope={"time":time,"urllib":urllib,"http":http,"json":json}
+exec(compile(ast.Module(body=nodes,type_ignores=[]),str(source),"exec"),scope)
 session="fixture-session"
 def poll_once(error,age):
-    prior=hud.ScoutSnapshot({"sessionId":session},True,"")
+    prior=SimpleNamespace(data={"sessionId":session},connected=True,error="")
     client=SimpleNamespace(lock=RLock(),snapshot=prior,navigation_arrival={"old":True},
         last_scout_success_monotonic=time.monotonic()-age,_scout_poll_count=lambda *_:None)
-    client._scout_display_catchup=lambda exc:hud.MongrelHudApp._scout_display_catchup(client,exc)
+    client._scout_display_catchup=lambda exc:scope["_scout_display_catchup"](client,exc)
     def reject_state():raise error
     client._read_scout_state=reject_state
-    with patch.object(hud.time,"sleep",side_effect=StopIteration):
-        try:hud.MongrelHudApp.poll_scout(client)
+    with patch.object(time,"sleep",side_effect=StopIteration):
+        try:scope["poll_scout"](client)
         except StopIteration:pass
     assert client.snapshot.connected is False and client.navigation_arrival=={}
     return client
