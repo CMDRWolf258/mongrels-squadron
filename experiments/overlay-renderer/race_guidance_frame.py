@@ -20,9 +20,9 @@ def sanitize_race_guidance(row,frame,*,now=None):
     run=row.get("runId");vehicle=row.get("vehicle");phase=row.get("phase");state=row.get("state")
     datum=row.get("datum")
     if (not isinstance(run,str) or not re.fullmatch(r"[0-9a-f]{32}",run)
-            or vehicle not in ("Ship","SRV") or phase not in ("armed","running","finished")
+            or vehicle not in ("Ship","Fighter","SRV") or phase not in ("armed","running","finished")
             or state not in STATES or (state=="finished")!=(phase=="finished")
-            or datum not in (("radius","terrain") if vehicle=="Ship" else ("horizontal",))):return None
+            or datum not in (("radius","terrain") if vehicle in ("Ship","Fighter") else ("horizontal",))):return None
     lap,laps,index,count=(row.get(k) for k in ("lap","laps","index","count"))
     radius=num(row.get("gateRadius"),1,10000)
     if (not bounded_int(laps,1,50) or not bounded_int(lap,1,laps) or not bounded_int(count,2,64)

@@ -44,10 +44,12 @@ scope=(Path("."),"session","Pilot","epoch",state["system"]["address"],"test 1 a"
 authored=race_authoring_sample(base,source,scope,0,now)
 assert authored["reportedAgeSeconds"]==20 and authored["altitude"]==36 and authored["altitudeDatum"]=="terrain"
 assert authored["latitude"]==17.2 and authored["longitude"]==64.3
+fighter=race_authoring_sample(base,{**source,"Flags":(1<<25)|(1<<21)},scope,0,now)
+assert fighter["vehicle"]=="Fighter" and fighter["altitude"]==36 and fighter["eligible"]
 assert race_authoring_sample(base,source,(*scope[:5],None,*scope[6:]),0,now)==authored
 for change in ({"timestamp":(boundary-timedelta(seconds=1)).isoformat()},
                {"timestamp":(now+timedelta(seconds=1)).isoformat()},
-               {"bodyName":"Test 1 B"},{"Flags":(1<<25)|(1<<21)},{"Flags":(1<<24)|(1<<21)|(1<<4)},
+               {"bodyName":"Test 1 B"},{"Flags":(1<<25)|(1<<24)|(1<<21)},{"Flags":(1<<24)|(1<<21)|(1<<4)},
                {"Flags2":1<<12},{"status":"changing"},{"latitude":91}):
     assert race_authoring_sample(base,{**source,**change},scope,0,now) is None,change
 # No live eligibility for the same old direct data; authoring does not relax
@@ -185,6 +187,12 @@ for _ in range(3):
 app.last_snapshot["dashboard"]={"status":"observed","Flags":1<<25,"timestamp":datetime.now(timezone.utc).isoformat()}
 capture,reason=current_fix(app,scope)
 assert capture is None and "fighter" in reason
+# Compatibility bridge cannot imply fighter authority. Production explicit
+# scoped report can support it without falling back to a mothership fix.
+app.hud_bridge=SimpleNamespace(race_capture_observation=lambda: fighter,read_state=lambda:(live,0))
+capture,reason=current_fix(app,scope)
+assert reason is None and capture["vehicle"]=="Fighter"
+app.hud_bridge=SimpleNamespace(read_state=lambda:(live,0))
 del app.last_snapshot["dashboard"]
 live["surfaceMining"]["surfaceObservedAt"]=(datetime.now(timezone.utc)-timedelta(seconds=10)).isoformat()
 capture,reason=current_fix(app,scope)
@@ -206,7 +214,7 @@ assert not same_report(capture,{**capture,"latitude":0})
 assert not same_report(capture,{**capture,"scopeToken":"different"})
 app.last_snapshot=None
 assert "commander journal" in capture_unavailable(app,scope)
-print("Race capture: stationary fresh fix, fighter rejection, stale timestamp and specific rejection diagnostics passed.")
+print("Race capture: stationary fresh fix, verified fighter capture, stale timestamp and specific rejection diagnostics passed.")
 
 if "--ui" in sys.argv:
     import tkinter as tk
@@ -288,7 +296,7 @@ if "--ui" in sys.argv:
             at=monotonic()
             sample={**fix,"commander":"Pilot","latitude":0.,"longitude":degrees(-100),"vehicle":"Ship","eligible":True,
                     "altitude":100,"altitudeDatum":"radius","scopeToken":"race","sourceTime":1000.,"sampleTime":at}
-            approach={**sample,"scopeToken":(0,"scope"),"reportedAgeSeconds":20}
+            approach={**sample,"scopeToken":(0,0,"scope"),"reportedAgeSeconds":20}
             # A parked pilot can arm before the next timing-eligible report.
             app.hud_bridge=SimpleNamespace(race_observation=lambda:None,race_capture_observation=lambda:dict(approach),read_state=lambda:(live,0))
             dialog.arm();assert dialog.run.active and dialog.run.last is None

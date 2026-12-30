@@ -1,18 +1,18 @@
 # Race courses — Phase 3: altitude-aware practice and HUD guidance
 
 **Scout → Navigation → Race courses**. Private original courses and timed
-practice for ships and SRVs. No automatic flight control, route/clipboard
+practice for ships, ship-launched fighters and SRVs. No automatic flight control, route/clipboard
 activation, surface-destination writes, telemetry upload, shared archive
 writes. Keep the race window open during practice (it can be minimized);
 closing it explicitly aborts.
 
 ## Authoring
 
-Create a course on a qualified current surface body. The editor selects Ship
-or SRV based on the reported vehicle; change it if needed. Choose Point-to-point
-(one lap) or Circuit (1–50 laps). **Capture checkpoint** adds a new gate at the
+Create a course on a qualified current surface body. The editor selects Ship,
+Fighter or SRV based on the reported vehicle; change it if needed. Choose Point-to-point
+(one lap) or Circuit (1–50 laps). **Capture current** adds a new gate at the
 reported position, names it Start/Checkpoint N unless you enter a new name,
-and retains the previous gate range. Default range is 500 m for Ship (a
+and retains the previous gate range. Default range is 500 m for Ship/Fighter (a
 forgiving first test), 50 m for SRV. You can also enter coordinates and range
 (1–10,000 m) manually. A consecutive duplicate is rejected immediately.
 Select and apply changes, reorder, or remove; save explicitly. Unapplied
@@ -21,7 +21,7 @@ shows practice readiness and keeps Arm disabled for incomplete courses. The comp
 system address, full body and observed mean radius are immutable body
 identity; a later matching capture may fill a previously unavailable radius.
 
-Ship gates require a signed altitude in meters and an explicit reference:
+Ship and Fighter gates require a signed altitude in meters and an explicit reference:
 
 * **Planet radius**: Status Flags bit 29 (AltitudeFromAverageRadius) is
   set. The altitude is above the mean planetary radius; the modeled gate
@@ -37,10 +37,14 @@ leave coordinates and the timestamp unchanged while a vehicle is stationary;
 no movement is required to author a course. The editor shows the report age
 if over five seconds, and asks the pilot to confirm the displayed coordinates
 if a checkpoint report is over 30 seconds old. It rechecks the scope and
-position after confirmation. The original five-second limit still applies to
+position after confirmation. Fighter mode requires the player-controlled fighter flag and a complete direct
+body/coordinate fix; it never substitutes mothership coordinates. Player-controlled
+fighter launch/switch journal events fence authoring and practice independently
+of the shared display. If Elite does not provide these fields for a fighter,
+Scout cannot qualify that position. The original five-second limit still applies to
 race timing and guidance; course capture cannot renew a runtime lease.
 Capture records available signed altitude and reference from the same frame. If unavailable, enter a height
-manually using a known reference; existing 2D ship courses remain editable
+manually using a known reference; existing 2D flight courses remain editable
 but cannot arm until every checkpoint has height. SRV gates only require
 horizontal coordinates and ignore altitude. Latitude and longitude alone
 cannot determine terrain elevation or convert AGL to radial altitude.
@@ -54,11 +58,11 @@ great-circle surface distance, not canyon following or 3D flight distance.
 ## Practice
 
 1. Save/open a defined course with an observed radius; get into the matching
-   live ship (not landed, supercruise, glide or docked) or SRV on its body.
+   live ship/fighter (not landed, supercruise, glide or docked) or SRV on its body.
 2. Choose **Arm practice**. The frozen course revision cannot be edited
    during the session. A parked pilot can arm with the same-body authoring
    report; the runtime then waits for a fresh, matching approach before giving
-   guidance or crediting any gates. A scope/vehicle change aborts. Enable
+   guidance or crediting any gates. A scope/vehicle change aborts, even an out-and-back switch between reads. Enable
    **Surface Navigation** in the active Advanced HUD profile. Approach the
    start from behind, then cross the first checkpoint plane in the forward
    direction; being inside a gate or reversing does not count. If the first
@@ -118,7 +122,7 @@ also exercises real Status.json file reads, stationary authoring, saved
 course reopen, queued arm, fresh approach, gate crossing, HUD receiver and
 persisted personal best. Real gameplay remains outstanding.
 The race practice engine and its personal best remain independent of the
-Advanced HUD display; physical ship/SRV testing is still required.
+Advanced HUD display; physical ship/fighter/SRV testing is still required.
 
 ## Advanced HUD flight director
 
@@ -157,7 +161,7 @@ watchdog if the pipe stalls; the existing practice engine independently
 enforces continuity and alone credits a crossing. Display animation never
 changes or predicts race timing or position.
 
-The next milestone is actual in-game canyon/SRV acceptance. The Scout course
+The next milestone is actual in-game canyon/fighter/SRV acceptance. The Scout course
 window includes an in-memory **Telemetry quality** readout during and after
 practice. It distinguishes distinct accepted fix intervals (mean/max local
 receipt gap) from changes to position or same-reference altitude. Maximum
