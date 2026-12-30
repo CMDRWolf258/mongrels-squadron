@@ -172,14 +172,18 @@ def surface_scope(snapshot,state,directory,previous=None):
         return (*prefix,previous_body,*suffix)
     if dashboard.get("status")!="observed" or dashboard.get("Flags",0)&SURFACE_UNSAFE_FLAGS:
         return None
+    # Preserve the existing display scope for ship/SRV reports, including
+    # legacy or partial Status frames without Flags2. Fighter eligibility is
+    # additive; race authority still requires the strict private race_mode.
+    has_surface_vehicle=surface_vehicle(dashboard) or race_mode(dashboard)[0]=="fighter"
     if not surface_time(dashboard,boundary,datetime.now(timezone.utc),display=True):
         # A slower poll can precede the journal's embark/dock fence. Keep
         # only the unresolved *new* scope for a direct post-fence fix.
         # No prior fix crosses the boundary, and a fresh fast read is required.
-        return (*prefix,None,*suffix) if race_mode(dashboard)[0] else None
+        return (*prefix,None,*suffix) if has_surface_vehicle else None
     if isinstance(body,str) and body.casefold().startswith((system["name"]+" ").casefold()):
         return (*prefix,body.casefold(),*suffix)
-    if not body and race_mode(dashboard)[0]:
+    if not body and has_surface_vehicle:
         # A live SRV or main-ship frame can temporarily omit body/position fields.
         # No new body is inferred; the fast reader must prove the full name.
         return (*prefix,previous_body,*suffix)
