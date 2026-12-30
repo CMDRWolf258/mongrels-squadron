@@ -379,6 +379,7 @@ const rows=[
 let requestedUrl='';
 let requestedOptions=null;
 const fetchImpl=async (input,options={})=>{
+  if(!String(input).startsWith("https://spansh.co.uk/"))return new Response("[]",{status:200});
   requestedUrl=String(input);
   requestedOptions=options;
   return new Response(JSON.stringify({count:3,results:rows}),{status:200,headers:{'Content-Type':'application/json'}});
@@ -490,7 +491,7 @@ const cached=await searchTradeMarkets(env,{
   priority:'critical',
   sort:'price',
 },{fetchImpl:timeoutFetch});
-assert.equal(timeoutCalls,1);
+assert.equal(timeoutCalls,3);
 assert.equal(cached.cached,true);
 assert.equal(cached.source,'Mongrel Market Cache');
 assert.match(cached.warning,/Mongrel market cache/);
@@ -504,8 +505,8 @@ assert.doesNotMatch(html,/class="trade-market-disclosure"[^>]*\sopen(?:\s|>)/,'C
 assert.match(html,/role="combobox"/);
 assert.match(html,/data-market-commodity-menu/);
 assert.match(html,/Standard and rare commodities use the same searchable list/);
-assert.match(html,/Spansh Adapter Ready/);
-assert.match(html,/Spansh → normalized Mongrel market cache/);
+assert.match(html,/Community Market Sources Ready/);
+assert.match(html,/Spansh \+ Ardent Insight \+ Mongrel Scout/);
 assert.match(html,/data-market-result-tools/);
 assert.match(html,/inputmode="numeric"[^>]*data-market-price/);
 assert.match(html,/inputmode="numeric"[^>]*data-market-volume/);
@@ -558,7 +559,7 @@ assert.match(client,/arrival:\(a,b\)=>arrivalOf\(a\)-arrivalOf\(b\)/);
 assert.match(client,/Showing '\+first\+'–'\+last\+' of /);
 
 const tradeClient=readFileSync(new URL('../js/trading.js',import.meta.url),'utf8');
-assert.match(tradeClient,/Spansh Adapter Ready/);
+assert.match(tradeClient,/Community Market Sources Ready/);
 assert.match(tradeClient,/const fmtLy = value =>/);
 assert.match(tradeClient,/maximumFractionDigits:2/);
 assert.match(tradeClient,/health\.source/);
@@ -596,3 +597,43 @@ assert.match(searchApi,/member','officer','site_admin/);
 assert.match(searchApi,/searchTradeMarkets/);
 
 console.log('Trade market search smoke checks passed.');
+
+// Ardent returns individual orders, not a new timestamp for a full market.
+// A newer explicit zero must suppress an older profitable market.
+const communityNow=Date.now();
+const communityAt=new Date(communityNow-1000).toISOString();
+const earlierAt=new Date(communityNow-60*60000).toISOString();
+const ardentOrder=(id,name,demand,stamp=communityAt)=>({
+  marketId:id,stationName:name,systemName:'Diaba',stationType:'Coriolis',
+  commodityName:'gold',buyPrice:10000,sellPrice:65000,stock:8000,demand,updatedAt:stamp,
+  maxLandingPadSize:'L',distanceToArrival:500,systemX:1,systemY:2,systemZ:3,
+});
+const spanshOrder={id:123,market_id:123,name:'Port A',system_name:'Diaba',type:'Coriolis Starport',
+  large_pads:3,distance:0,market_updated_at:earlierAt,controlling_minor_faction:'Test Faction',
+  market:[{commodity:'Gold',category:'Metals',buy_price:30000,sell_price:80000,supply:8000,demand:8000}]};
+const communityEnv={TRADES:new FakeKV()};
+const communityQuery={commodity:'Gold',direction:'sell',referenceSystem:'Diaba',minPad:3,minVolume:1,maxAgeMinutes:1440};
+const communityFetch=async url=>new Response(JSON.stringify(String(url).includes('spansh.co.uk')?
+    {count:1,results:[spanshOrder]}:String(url).endsWith('/commodities')?
+    [ardentOrder(123,'Port A',0),ardentOrder(456,'Port B',9000)]:[]));
+const community=await searchTradeMarkets(communityEnv,communityQuery,{fetchImpl:communityFetch});
+assert.equal(community.results.length,1);
+assert.equal(community.results[0].stationName,'Port B');
+assert.equal(community.results[0].source,'Ardent Insight');
+assert.match(community.source,/Ardent Insight/);
+const cachedCommunity=await communityEnv.TRADES.get('trade-market-observations-v1:gold',{type:'json'});
+const zero=cachedCommunity.items.find(x=>x.marketId==='123');
+assert.equal(zero.demand,0);
+assert.equal(zero.stationControllingFaction,'Test Faction','price source must not erase station BGS metadata');
+const fallback=await searchTradeMarkets({TRADES:new FakeKV()},communityQuery,{fetchImpl:async url=>
+    String(url).includes('spansh.co.uk')?new Response('',{status:503}):communityFetch(url)});
+assert.equal(fallback.results[0].source,'Ardent Insight');
+assert.match(fallback.warning,/Spansh unavailable/);
+const scoutCommunityEnv={TRADES:new FakeKV()};
+await recordScoutMarketSnapshot(scoutCommunityEnv,{marketId:'123',stationName:'Port A',stationType:'Coriolis Starport',
+  systemName:'Diaba',systemAddress:'12345',starPos:[1,2,3],observedAt:new Date(communityNow).toISOString(),
+  scoutLabel:'Fixture',scoutCommander:'Fixture',commodities:[{name:'Gold',category:'Metals',buyPrice:1000,sellPrice:99999,supply:1000,demand:9000}]});
+const directCommunity=await searchTradeMarkets(scoutCommunityEnv,communityQuery,{fetchImpl:communityFetch});
+assert.equal(directCommunity.results[0].source,'Mongrel Scout');
+assert.equal(directCommunity.results[0].sellPrice,99999);
+console.log('Three-source market timestamp, explicit zero, metadata, failure fallback and Scout precedence passed.');

@@ -31,6 +31,10 @@ MAX_REPLAY_PARTS = 16
 MAX_PRIOR_BYTES = 64 * 1024 * 1024
 MAX_CLI_POLLS = 64
 MAX_CLOCK_WAIT = 30
+# These events only update display/observations; a short timestamp wait must
+# not tear down every instrument. No journal or writer authority is granted.
+DISPLAY_CLOCK_WAIT_MAX=2.0
+DISPLAY_CLOCK_EVENTS=frozenset(("ShipTargeted","Scan","FSSSignalDiscovered","FSSDiscoveryScan","FSSAllBodiesFound","SAASignalsFound","SAAScanComplete","Music","ReceiveText"))
 LIVE_APPEND_SETTLE_SECONDS = .4
 LIVE_APPEND_SETTLE_DELAYS = (.05, .10, .20)
 MAX_RESTART_HEADER_WAIT = 120
@@ -227,9 +231,13 @@ class JournalReader:
         self.partial_line = False
         self.report_capture=None
         self.local_intelligence=None
+        from eddn_reporting import EddnCollector
+        self.eddn_collector=EddnCollector()
+        self.eddn_reporter=None
         self._caught_up=False
         self._append_continuity=False
         self._clock_wait=None
+        self._clock_presentation_safe=False
         self._clock_blocked=False
         self._fresh_append=None
         self.hud=HudObservation()
@@ -273,8 +281,10 @@ class JournalReader:
         self._caught_up=False
         self._append_continuity=False
         self._clock_wait=None
+        self._clock_presentation_safe=False
         self._clock_blocked=False
         if not preserve_surveyor:
+            self.eddn_collector.reset()
             self._fresh_append=None
             self.hud.reset()
             self.mission_intelligence=MissionIntelligence()
@@ -525,6 +535,7 @@ class JournalReader:
                         break
                     complete = line.endswith(b"\n")
                     if self.discarding or len(line) > MAX_LINE:
+                        self.eddn_collector.reset()
                         self._fresh_append=None
                         self.hud.reset()
                         self.raven_shutdown=self.raven_restart=None
@@ -555,6 +566,7 @@ class JournalReader:
                     try:
                         event = json.loads(line)
                     except (ValueError, UnicodeError, RecursionError):
+                        self.eddn_collector.reset()
                         self._fresh_append=None
                         self.hud.reset()
                         self.raven_shutdown=self.raven_restart=None
@@ -575,6 +587,7 @@ class JournalReader:
                             self.report_capture.halt("journal_gap")
                         continue
                     if not isinstance(event,dict):
+                        self.eddn_collector.reset()
                         self._fresh_append=None
                         self.hud.reset()
                         self.raven_shutdown=self.raven_restart=None
@@ -605,6 +618,9 @@ class JournalReader:
                                 self._clock_wait=(key,monotonic())
                             self._clock_blocked=(ahead>MAX_CLOCK_WAIT
                                 or monotonic()-self._clock_wait[1]>=MAX_CLOCK_WAIT)
+                            self._clock_presentation_safe=(not self._clock_blocked and ahead<=DISPLAY_CLOCK_WAIT_MAX
+                                and monotonic()-self._clock_wait[1]<=DISPLAY_CLOCK_WAIT_MAX
+                                and event.get("event") in DISPLAY_CLOCK_EVENTS and bool(self._fresh_append))
                             if self._clock_blocked:
                                 if self.report_capture is not None:
                                     self.report_capture.halt("journal_clock_ahead")
@@ -613,6 +629,7 @@ class JournalReader:
                             self.offset=start
                             break
                         self._clock_wait=None
+                        self._clock_presentation_safe=False
                         self._clock_blocked=False
                         previous_commander = self.observation.commander
                         # Capture the outgoing Raven cursor BEFORE HudObservation
@@ -667,6 +684,14 @@ class JournalReader:
                                     and obs.commander and obs.game_mode in ("Open","Solo","Group")
                                     and live_version(obs.game_version)):
                                 self._fresh_append=(journal_key(newest)[0],obs.commander,obs.game_version,when)
+                        try:
+                            self.eddn_collector.observe(event,self.eddn_reporter,
+                                bool(appending and newest==latest and self._fresh_append
+                                     and not self.observation.shutdown_observed and not (self.activity and self.activity.gap)),
+                                datetime.now(timezone.utc))
+                        except Exception:
+                            # An optional public feed must not interrupt the HUD or journal.
+                            self.eddn_collector.reset()
                         if not self.observation.shutdown_observed or event.get("event") == "Shutdown":
                             self.inventory.observe(event, self.observation.commander)
                             self.navigation.observe(event, self.observation.commander)
@@ -809,6 +834,10 @@ class JournalReader:
                 size = os.fstat(stream.fileno()).st_size
                 replaying = newest != latest
                 if not replaying and stream.tell() == self.offset and size == self.offset:
+                    try:
+                        self.eddn_collector.resolve(self.directory,self.eddn_reporter,datetime.now(timezone.utc))
+                    except Exception:
+                        self.eddn_collector.reset()
                     self.inventory.resolve(self.directory)
                     self.route.resolve(self.directory)
                     if self.snapshot_preview is not None:
@@ -824,9 +853,11 @@ class JournalReader:
                 return self.snapshot("observed", unread=replaying or size > self.offset, replaying=replaying,
                     drained_prior_shutdown=drained_shutdown)
         except OSError:
+            self.eddn_collector.reset()
             self._caught_up=False
             self._append_continuity=False
             self._clock_wait=None
+            self._clock_presentation_safe=False
             self._clock_blocked=False
             self._fresh_append=None
             self.hud.reset()
@@ -878,6 +909,7 @@ class JournalReader:
                 "liveAppendCatchup": bool(status=="observed" and unread and not replaying
                     and self._append_continuity and self._fresh_append and not self._clock_blocked),
                 "journalClock": ("ahead" if self._clock_blocked else "waiting" if self._clock_wait else None),
+                "journalClockPresentationSafe":bool(self._clock_wait and not self._clock_blocked and self._clock_presentation_safe),
                 "observation": asdict(self.observation)
                 if status == "observed" else None,
                 "dashboard": dashboard,

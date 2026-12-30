@@ -266,3 +266,37 @@ assert.match(internal,/evaluateManagedTradeRoutes/);
 assert.match(internal,/managedRoutes/);
 
 console.log('Trade Loop Finder smoke checks passed.');
+
+// A single refreshed commodity must not refresh other orders at the station.
+// Hard freshness filters operate on the actual legs, not station timestamp.
+const {mergeArdentOrders,fetchTradeLoopSnapshot}=await import('../lib/trade-loop-finder.js');
+const freshAt=new Date(Date.now()-1000).toISOString(),oldAt=new Date(Date.now()-5*86400000).toISOString();
+const localQuery=normalizeLoopSearch({startSystem:'Home',scope:'same',cargoCapacity:100,minPad:3,priority:'critical',maxAgeMinutes:60},control);
+const localStation=(id,label,market)=>({...station(String(id),label,'Home',0,0,market),observedAt:oldAt});
+const communityOrder=(commodity,buyPrice,sellPrice,supply=1000,demand=1000)=>({commodity,buyPrice,sellPrice,supply,demand});
+const local=[localStation(1,'A',[communityOrder('Gold',10,5),communityOrder('Silver',90,100)]),localStation(2,'B',[communityOrder('Gold',90,100),communityOrder('Silver',20,5)])];
+const external=(id,label,commodity,buyPrice,sellPrice,stamp=freshAt,demand=1000)=>({
+  marketId:id,stationName:label,stationType:'Coriolis',systemName:'Home',commodityName:commodity,
+  maxLandingPadSize:'L',systemX:0,systemY:0,systemZ:0,buyPrice,sellPrice,stock:1000,demand,updatedAt:stamp,
+});
+const updates=[external(1,'A','gold',10,5),external(2,'B','gold',90,100)];
+const onlyGold=mergeArdentOrders(local,updates,localQuery);
+assert.equal(onlyGold.ardentOverlayCount,2);
+assert.equal(onlyGold.stations[0].observedAt,oldAt);
+assert.equal(onlyGold.stations[0].market.find(x=>x.commodity==='Silver').observedAt,oldAt);
+assert.equal(optimizeTradeLoops(onlyGold.stations,localQuery).length,0,'stale silver cannot qualify a fresh loop');
+const both=mergeArdentOrders(local,[...updates,external(1,'A','silver',90,100),external(2,'B','silver',20,5)],localQuery);
+const loops=optimizeTradeLoops(both.stations,localQuery);
+assert.ok(loops.length);
+assert.equal(loops[0].legs[0].sourceMarketSource,'Ardent Insight');
+assert.equal(loops[0].legs[1].destinationObservedAt,freshAt);
+const missing=mergeArdentOrders(local,[...updates,external(2,'B','silver',20,5,oldAt)],localQuery);
+assert.equal(missing.ardentOverlayCount,2,'an old row cannot replace a newer station observation');
+const directStation={...local[0],observedAt:new Date().toISOString(),directScout:true,source:'Mongrel Scout'};
+const directMerged=mergeArdentOrders([directStation,...local.slice(1)],updates,localQuery);
+assert.equal(directMerged.stations[0].market[0].source,'Mongrel Scout');
+const ardentFallback=await fetchTradeLoopSnapshot(localQuery,{fetchImpl:async url=>String(url).includes('spansh.co.uk')?
+  new Response('',{status:503}):new Response(JSON.stringify([...updates,external(1,'A','silver',90,100),external(2,'B','silver',20,5)]))});
+assert.equal(ardentFallback.spanshAvailable,false);
+assert.ok(optimizeTradeLoops(ardentFallback.stations,localQuery).length);
+console.log('Ardent per-order freshness, direct Scout precedence, stale suppression and source fallback passed.');

@@ -1,0 +1,394 @@
+"""Independent, opt-in, live-journal-only EDDN publisher.
+
+Protocol: EDCD/EDDN live commodity/3, outfitting/2, shipyard/2, journal/1.
+No credentials, raw journals, history replay or blocking network on the reader.
+"""
+from collections import deque
+from datetime import datetime, timezone
+import hashlib
+import http.client
+import json
+import math
+from pathlib import Path
+import re
+import threading
+import time
+import uuid
+
+from inventory import stamp
+from lifecycle import _read_preferences, _save
+from release_policy import REPORTING_CAPABLE, VERSION
+from app_support import build_identity
+from website_identity import website_tls_context
+SOFTWARE_VERSION = VERSION + "+build." + str(build_identity()["buildSequence"] or 0)
+
+MAX_AGE = 300
+MAX_SIDE = 4 * 1024 * 1024
+MAX_QUEUE = 128
+SCHEMAS = {"Market": "commodity/3", "Outfitting": "outfitting/2", "Shipyard": "shipyard/2"}
+SYSTEM_EVENTS = {"Location", "FSDJump", "CarrierJump"}
+# Deliberately project public fields, including nested objects, rather than pass
+# through arbitrary fields introduced in later Elite patches.
+SYSTEM_FIELDS = ("SystemAllegiance", "SystemEconomy", "SystemSecondEconomy",
+                 "SystemGovernment", "SystemSecurity", "Population", "Body",
+                 "BodyID", "BodyType", "PowerplayState", "ControllingPower", "Powers",
+                 "PowerplayStateControlProgress", "PowerplayStateReinforcement",
+                 "PowerplayStateUndermining")
+STATION_FIELDS = ("StationName", "StationType", "MarketID", "StationGovernment",
+                  "StationAllegiance", "StationEconomy", "StationEconomy_Localised",
+                  "StationServices", "DistFromStarLS", "LandingPads")
+FACTION_FIELDS = ("Name", "FactionState", "Government", "Influence", "Allegiance",
+                  "Happiness", "ActiveStates", "PendingStates", "RecoveringStates")
+
+
+def utc():
+    return datetime.now(timezone.utc)
+
+
+def fresh(timestamp, now, max_age=MAX_AGE):
+    when = stamp(timestamp)
+    return when is not None and 0 <= (now - when).total_seconds() <= max_age
+
+
+def integer(value):
+    return type(value) is int and value >= 0
+
+
+def name(value):
+    return value if isinstance(value, str) and value.strip() and len(value) <= 256 else None
+
+
+def symbol(value):
+    if not name(value):
+        return None
+    value = re.sub(r"^\$(.+)_name;$", r"\1", value, flags=re.I).lower()
+    return value if re.fullmatch(r"[a-z0-9_]+", value) else None
+
+
+def coords(value):
+    return isinstance(value, list) and len(value) == 3 and all(
+        type(x) in (int, float) and math.isfinite(x) for x in value)
+
+
+def pick_scalar(data, keys):
+    return {k: data[k] for k in keys if k in data and
+            (isinstance(data[k], str) or type(data[k]) in (bool, int)
+             or type(data[k]) is float and math.isfinite(data[k])) and not k.endswith("_Localised")}
+
+
+def project_faction(row):
+    out = pick_scalar(row, FACTION_FIELDS)
+    for key in ("ActiveStates", "PendingStates", "RecoveringStates"):
+        if isinstance(row.get(key), list):
+            out[key] = [pick_scalar(x, ("State", "Trend")) for x in row[key] if isinstance(x, dict)]
+    return out
+
+
+def market_rows(items):
+    if not isinstance(items, list):
+        return None
+    result = []
+    keys = ("MeanPrice", "BuyPrice", "Stock", "StockBracket", "SellPrice", "Demand", "DemandBracket")
+    seen = set()
+    for item in items:
+        if not isinstance(item, dict):
+            return None
+        key = symbol(item.get("Name"))
+        category = str(item.get("Category", "")).casefold()
+        if "nonmarketable" in category or str(item.get("categoryname", "")).casefold() == "nonmarketable" or item.get("legality") or item.get("Legality") or key in ("drones", "limpets"):
+            continue
+        # Reject a malformed partial snapshot, never turn missing values into zero.
+        if not key or key in seen or not all(integer(item.get(k)) or k in ("StockBracket", "DemandBracket") and item.get(k)=="" for k in keys):
+            return None
+        if any(item[k] not in (0,1,2,3,"") for k in ("StockBracket", "DemandBracket")):
+            return None
+        row = {"name": key, **{k[0].lower()+k[1:]:item[k] for k in keys}}
+        flags = item.get("StatusFlags", item.get("statusFlags"))
+        if isinstance(flags, list) and flags and all(name(x) for x in flags):
+            row["statusFlags"] = list(dict.fromkeys(flags))
+        seen.add(key)
+        result.append(row)
+    return result
+
+
+def station_items(kind, data):
+    if kind == "Market":
+        rows = market_rows(data.get("Items"))
+        return {"commodities": rows} if rows is not None else None
+    rows = data.get("Items" if kind == "Outfitting" else "PriceList")
+    if not isinstance(rows, list):
+        return None
+    result = []
+    for row in rows:
+        if not isinstance(row, dict):
+            return None
+        key = symbol(row.get("Name" if kind == "Outfitting" else "ShipType", row.get("name")))
+        if not key:
+            return None
+        if kind == "Outfitting":
+            sku = row.get("sku", row.get("SKU"))
+            if sku not in (None, "", "ELITE_HORIZONS_V_PLANETARY_LANDINGS") or key == "int_planetapproachsuite" or not re.search(r"(^hpt_|^int_|_armour_)", key):
+                continue
+        result.append(key)
+    return {"modules" if kind == "Outfitting" else "ships": sorted(set(result))} if result else None
+
+
+def send_message(payload):
+    """Fixed TLS/HTTP1.1 endpoint. Never forward credentials or follow redirects."""
+    conn = http.client.HTTPSConnection("eddn.edcd.io", 4430, timeout=8, context=website_tls_context())
+    try:
+        body = json.dumps(payload, ensure_ascii=False, allow_nan=False, separators=(",", ":")).encode("utf-8")
+        if len(body) > MAX_SIDE:
+            return 413
+        conn.request("POST", "/upload/", body, {"Content-Type": "application/json", "User-Agent": "MongrelScout/"+VERSION})
+        response = conn.getresponse()
+        return response.status
+    finally:
+        conn.close()
+
+
+class EddnReporter:
+    """One in-memory, bounded sender. Revocation clears unsent messages."""
+    def __init__(self, root, *, capable=REPORTING_CAPABLE, transport=send_message):
+        self.root = Path(root)
+        self.capable = capable is True
+        self.transport = transport
+        self.lock = threading.Condition()
+        self.pending = deque()
+        self.seen = deque(maxlen=512)
+        self.thread = None
+        self.closed = False
+        self.generation = 0
+        prefs, _ = _read_preferences(self.root)
+        ident = prefs.get("eddnUploaderId")
+        self.ident = ident if isinstance(ident, str) and re.fullmatch(r"[0-9a-f]{32}", ident) else ""
+        self.enabled = bool(self.capable and self.ident and prefs.get("eddnSharing") is True)
+        self.last_success = ""
+        self.status = "Waiting for fresh Elite observations" if self.enabled else "Sharing disabled"
+        self.sent = self.dropped = 0
+
+    def set_enabled(self, enabled):
+        if not self.capable or self.closed or type(enabled) is not bool:
+            return False
+        # Revoke in memory first even if the disk write cannot be completed.
+        if not enabled:
+            with self.lock:
+                self.enabled = False
+                self.pending.clear()
+                self.generation += 1
+                self.status = "Sharing disabled"
+                self.lock.notify_all()
+        prefs, state = _read_preferences(self.root)
+        if state not in ("loaded", "missing"):
+            raise OSError("Local preferences unavailable")
+        ident = self.ident or uuid.uuid4().hex
+        _save(self.root, {**prefs, "schema": 1, "eddnSharing": enabled, "eddnUploaderId": ident})
+        with self.lock:
+            self.ident = ident
+            if enabled:
+                self.generation += 1
+                self.enabled = True
+                self.status = "Waiting for fresh Elite observations"
+                self.lock.notify_all()
+        return True
+
+    def scope(self):
+        with self.lock:
+            return self.generation if self.enabled and not self.closed else None
+
+    def enqueue(self, schema, message, version, build, scope):
+        if not fresh(message.get("timestamp"), utc()):
+            return
+        with self.lock:
+            if not self.enabled or self.closed or scope != self.generation:
+                return
+            payload = {"$schemaRef": "https://eddn.edcd.io/schemas/"+schema,
+                       "header": {"uploaderID": self.ident, "softwareName": "Mongrel Scout",
+                                  "softwareVersion": SOFTWARE_VERSION, "gameversion": version, "gamebuild": build},
+                       "message": message}
+            try:
+                fingerprint = hashlib.sha256(json.dumps(payload, sort_keys=True, allow_nan=False).encode()).hexdigest()
+            except (TypeError, ValueError, OverflowError):
+                return
+            if fingerprint in self.seen:
+                return
+            self.seen.append(fingerprint)
+            if len(self.pending) >= MAX_QUEUE:
+                self.pending.popleft()
+                self.dropped += 1
+            self.pending.append((scope, payload, 0, time.monotonic()))
+            if self.thread is None:
+                self.thread = threading.Thread(target=self._run, daemon=True, name="ScoutEDDN")
+                self.thread.start()
+            self.lock.notify_all()
+
+    def _run(self):
+        while True:
+            with self.lock:
+                if self.closed:
+                    return
+                now = time.monotonic()
+                index = next((i for i, x in enumerate(self.pending) if x[3] <= now), None)
+                if index is None:
+                    self.lock.wait(timeout=1 if self.pending else None)
+                    continue
+                scope, payload, attempt, _ = self.pending[index]
+                del self.pending[index]
+                if not self.enabled or scope != self.generation or not fresh(payload["message"]["timestamp"], utc()):
+                    self.dropped += 1
+                    continue
+                self.status = "Sending community observation"
+            try:
+                status = self.transport(payload)
+            except Exception:
+                status = 0
+            with self.lock:
+                if self.closed or not self.enabled or scope != self.generation:
+                    continue
+                if status == 200:
+                    self.status = "EDDN accepted observation"
+                    self.last_success = utc().isoformat().replace("+00:00", "Z")
+                    self.sent += 1
+                elif status in (0, 408, 429, 500, 502, 503, 504) and attempt < 1 and len(self.pending) < MAX_QUEUE:
+                    self.status = "EDDN unavailable — retry in at least 60 seconds"
+                    self.pending.append((scope, payload, attempt+1, time.monotonic()+60))
+                else:
+                    self.dropped += 1
+                    self.status = "EDDN rejected observation (HTTP %s)" % status if status else "EDDN unreachable — observation dropped"
+
+    def view(self):
+        with self.lock:
+            return {"available": self.capable, "enabled": self.enabled, "status": self.status,
+                    "lastSuccess": self.last_success, "sent": self.sent, "pending": len(self.pending), "dropped": self.dropped}
+
+    def close(self):
+        with self.lock:
+            self.closed = True
+            self.enabled = False
+            self.pending.clear()
+            self.lock.notify_all()
+
+
+class EddnCollector:
+    """Journal-owned scope; historical entries establish context only."""
+    def __init__(self):
+        self.reset()
+
+    def reset(self):
+        self.version = self.build = ""
+        self.live = False
+        self.system = self.dock = None
+        self.flags = {}
+        self.pending = {}
+
+    def observe(self, event, reporter, live_append, now):
+        kind = event.get("event")
+        scope = reporter.scope() if reporter is not None and live_append else None
+        if kind == "Fileheader":
+            version = event.get("gameversion")
+            if version != self.version or event.get("part") == 1:
+                self.reset()
+            self.version = version if isinstance(version, str) else ""
+            self.build = event.get("build") if isinstance(event.get("build"), str) else ""
+            if event.get("beta") is True:
+                self.live = False
+                self.version = ""
+        elif kind == "LoadGame":
+            from journal_reader import live_version
+            self.live = bool(live_version(self.version) and event.get("GameMode") in ("Open", "Solo", "Group")
+                             and name(event.get("Commander")))
+            self.system = self.dock = None
+            self.pending.clear()
+            self.flags = {k: event[original] for k, original in (("horizons","Horizons"),("odyssey","Odyssey"))
+                          if type(event.get(original)) is bool}
+        elif kind in ("Shutdown", "Commander", "Died", "SupercruiseEntry", "Undocked"):
+            self.dock = None
+            self.pending.clear()
+            if kind in ("Shutdown", "Commander"):
+                self.live = False
+                self.system = None
+        if kind in SYSTEM_EVENTS:
+            self.system = None
+            self.dock = None
+            self.pending.clear()
+            if name(event.get("StarSystem")) and integer(event.get("SystemAddress")) and event["SystemAddress"] > 0 and coords(event.get("StarPos")):
+                self.system = (event["StarSystem"], event["SystemAddress"], list(event["StarPos"]))
+        if kind == "Docked" or kind in SYSTEM_EVENTS and event.get("Docked") is True:
+            self.dock = None
+            self.pending.clear()
+            if self.system and event.get("StarSystem") == self.system[0] and event.get("SystemAddress") == self.system[1] and name(event.get("StationName")) and integer(event.get("MarketID")) and event["MarketID"] > 0:
+                self.dock = (event["StationName"], event["MarketID"])
+        if scope is None or not self.live or not self.system or not fresh(event.get("timestamp"), now, 120):
+            return
+        if kind in SYSTEM_EVENTS or kind == "Docked":
+            if kind == "Docked" and not self.dock:
+                return
+            system, address, pos = self.system
+            public = {"timestamp": event["timestamp"], "event": kind, "StarSystem": system,
+                      "SystemAddress": address, "StarPos": pos, **self.flags}
+            public.update(pick_scalar(event, SYSTEM_FIELDS + STATION_FIELDS))
+            for k in ("Powers", "StationServices"):
+                if isinstance(event.get(k), list) and all(name(x) for x in event[k]):
+                    public[k] = event[k]
+            for k in ("SystemFaction", "StationFaction"):
+                if isinstance(event.get(k), dict):
+                    public[k] = pick_scalar(event[k], ("Name","FactionState"))
+            if isinstance(event.get("Factions"), list):
+                public["Factions"] = [project_faction(row) for row in event["Factions"] if isinstance(row, dict)]
+            if isinstance(event.get("StationEconomies"), list):
+                public["StationEconomies"] = [pick_scalar(row, ("Name","Proportion")) for row in event["StationEconomies"] if isinstance(row, dict)]
+            if isinstance(event.get("LandingPads"), dict):
+                public["LandingPads"] = pick_scalar(event["LandingPads"], ("Small","Medium","Large"))
+            reporter.enqueue("journal/1", public, self.version, self.build, scope)
+        elif kind in ("Scan", "SAASignalsFound"):
+            # An address from the actual record must agree with the current
+            # system before adding name/position (no guessed cross-system scans).
+            system,address,pos=self.system
+            if event.get("SystemAddress")!=address or event.get("StarSystem",system)!=system or not name(event.get("BodyName")):
+                return
+            public={"timestamp":event["timestamp"],"event":kind,"StarSystem":system,
+                    "SystemAddress":address,"StarPos":pos,**self.flags}
+            public.update(pick_scalar(event,("BodyName","BodyID","ScanType","DistanceFromArrivalLS",
+                "StarType","Subclass","StellarMass","AbsoluteMagnitude","Age_MY","SurfaceTemperature",
+                "Luminosity","Radius","RotationPeriod","AxialTilt","SemiMajorAxis","Eccentricity",
+                "OrbitalInclination","Periapsis","OrbitalPeriod","AscendingNode","MeanAnomaly",
+                "TidalLock","TerraformState","PlanetClass","Atmosphere","AtmosphereType",
+                "Volcanism","MassEM","SurfaceGravity","SurfacePressure","Landable",
+                "WasDiscovered","WasMapped","WasFootfalled","ReserveLevel")))
+            for key,fields in (("Rings",("Name","RingClass","MassMT","InnerRad","OuterRad")),
+                ("Materials",("Name","Percent")),("AtmosphereComposition",("Name","Percent")),
+                ("Signals",("Type","Count")),("Parents",("Null","Star","Planet","Ring","BeltCluster"))):
+                if isinstance(event.get(key),list):
+                    public[key]=[pick_scalar(row,fields) for row in event[key] if isinstance(row,dict)]
+            if isinstance(event.get("Composition"),dict):
+                public["Composition"]=pick_scalar(event["Composition"],("Ice","Rock","Metal"))
+            reporter.enqueue("journal/1",public,self.version,self.build,scope)
+        elif kind in SCHEMAS and self.dock and event.get("MarketID") == self.dock[1]:
+            if event.get("StarSystem", self.system[0]) == self.system[0] and event.get("StationName",self.dock[0]) == self.dock[0]:
+                self.pending[kind] = (event["timestamp"], self.system[0], self.dock, scope)
+
+    def resolve(self, directory, reporter, now):
+        if reporter is None:
+            self.pending.clear()
+            return
+        for kind, (timestamp, system, dock, scope) in list(self.pending.items()):
+            if not self.live or not self.system or self.system[0] != system or self.dock != dock or reporter.scope() != scope or not fresh(timestamp, now, 120):
+                del self.pending[kind]
+                continue
+            try:
+                with (Path(directory)/(kind+".json")).open("rb") as stream:
+                    raw = stream.read(MAX_SIDE+1)
+                if len(raw) > MAX_SIDE:
+                    del self.pending[kind]
+                    continue
+                data = json.loads(raw)
+            except (OSError, ValueError, UnicodeError, RecursionError):
+                continue
+            if not isinstance(data, dict) or data.get("event") != kind or data.get("timestamp") != timestamp or data.get("StarSystem") != system or data.get("StationName") != dock[0] or data.get("MarketID") != dock[1]:
+                continue
+            del self.pending[kind]
+            items = station_items(kind, data)
+            if items is not None:
+                reporter.enqueue(SCHEMAS[kind], {"timestamp": timestamp, "systemName": system,
+                    "stationName": dock[0], "marketId": dock[1], **self.flags, **items},
+                    self.version, self.build, scope)

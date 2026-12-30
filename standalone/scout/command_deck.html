@@ -1731,6 +1731,18 @@ function drawSetup(){
    return item;
   });
  }
+ const publicFeed=setup.eddn||{};
+ commitCommsCard(grid,"Community data (EDDN)",JSON.stringify(publicFeed),()=>{
+  const item=node("article","card comms-card"),heading=node("div","comms-head");
+  heading.append(node("h2","","Community data (EDDN)"),node("strong","",publicFeed.enabled?"Enabled":publicFeed.available?"Disabled":"Unavailable"));
+  item.append(heading,node("p","muted",publicFeed.status||"Optional public market and system sharing"));
+  if(publicFeed.lastSuccess)item.append(node("p","muted","Last accepted: "+mongrelDisplayTime(publicFeed.lastSuccess)));
+  if(publicFeed.enabled)item.append(node("p","muted",`Accepted: ${publicFeed.sent||0} · Pending: ${publicFeed.pending||0} · Dropped: ${publicFeed.dropped||0}`));
+  const button=node("button","action",publicFeed.enabled?"Disable sharing":"Enable sharing");button.type="button";
+  button.disabled=publicFeed.available!==true||!window.pywebview?.api?.request;
+  button.addEventListener("click",async()=>{try{await window.pywebview.api.request("eddn_toggle")}catch{text($("action-status"),"Local control unavailable.")}});
+  item.append(button);return item;
+ });
  commitCommsCard(grid,"HUD application",JSON.stringify([setup.hudApplicationMessage,setup.hudApplicationChannel]),()=>{
   const item=node("article","card comms-card"),heading=node("div","comms-head");
   heading.append(node("h2","","HUD application"),node("strong","",setup.hudApplicationChannel==="advanced"?"Advanced HUD":setup.hudApplicationChannel==="stable"?"Stable HUD":"—"));

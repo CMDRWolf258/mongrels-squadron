@@ -97,6 +97,11 @@ def frame(snapshot,bridge,*,age,bridge_open=False,reporting_capable=False,report
         settings["result"]={"sequence":result["sequence"],"key":label(result.get("key")),"ok":result["ok"],"message":label(result.get("message"))}
     setup=mapping(connections)
     connection_state={k:setup[k] for k in ("hudConnected","hudRestoring","websiteSaved","ravenSaved") if type(setup.get(k)) is bool}
+    public=mapping(setup.get("eddn"))
+    if type(public.get("available")) is bool and type(public.get("enabled")) is bool:
+        connection_state["eddn"]={k:public[k] for k in ("available","enabled")}
+        connection_state["eddn"].update(status=label(public.get("status")),lastSuccess=label(public.get("lastSuccess")),
+            **{k:public[k] for k in ("sent","pending","dropped") if type(public.get(k)) is int and 0<=public[k]<=10**9})
     from hud_application import STATUS_MESSAGES
     hud_application=setup.get("hudApplication")
     if isinstance(hud_application,str) and hud_application in STATUS_MESSAGES:

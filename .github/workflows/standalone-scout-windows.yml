@@ -21,6 +21,7 @@ jobs:
       - run: python -m pip install --disable-pip-version-check -r standalone/scout/requirements-windows.txt
       - run: python -m pip check
       - run: python scripts/test_standalone_scout_journal.py
+      - run: python scripts/test_standalone_scout_eddn.py
       - run: python scripts/test_standalone_scout_lifecycle.py
       - run: python scripts/test_standalone_scout_desktop.py
       - run: python scripts/test_standalone_scout_personal_bookmarks.py --ui

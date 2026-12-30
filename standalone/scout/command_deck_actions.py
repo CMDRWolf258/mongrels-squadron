@@ -16,6 +16,7 @@ ACTIONS={
     "activity":"Activity",
     "settings":"Settings",
     "website_dialog":None,
+    "eddn_toggle":None,
     "reporting_start":None,
     "reporting_start_share":None,
     "reporting_stop":None,
@@ -134,7 +135,7 @@ def dispatch(app,action):
     if action in PREFERENCES:
         key,value=PREFERENCES[action]
         return app.apply_deck_preference(key,value)
-    if action in ("statistics","report_review","website_dialog","raven_dialog","diagnostics","journal_dialog","hud_control","surface_destinations","personal_bookmarks","exit_scout","race_courses"):
+    if action in ("eddn_toggle","statistics","report_review","website_dialog","raven_dialog","diagnostics","journal_dialog","hud_control","surface_destinations","personal_bookmarks","exit_scout","race_courses"):
         # Routine dialogs remain desktop-owned, but do not expose the recovery
         # dashboard or accept arbitrary renderer arguments.
         return app.open_deck_dialog(action)

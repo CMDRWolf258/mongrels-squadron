@@ -645,7 +645,9 @@ class HudBridge:
             eligible=(state is None and (snapshot or {}).get("liveAppendCatchup") is True
                 and (snapshot or {}).get("status")=="observed" and (snapshot or {}).get("unread") is True
                 and (snapshot or {}).get("replayingPriorPart") is not True
-                and (snapshot or {}).get("journalClock") is None
+                and ((snapshot or {}).get("journalClock") is None
+                     or (snapshot or {}).get("journalClock")=="waiting"
+                     and (snapshot or {}).get("journalClockPresentationSafe") is True)
                 and isinstance(epoch,str) and epoch==self.reader_epoch
                 and type(latest) is int and latest>=self.reader_cursor
                 and all(v is not None and v!="" for v in scope)
