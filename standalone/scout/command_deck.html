@@ -524,7 +524,7 @@ body[data-rail=compact] .nav-toggle{justify-content:center}
 #surveyor-control{margin:10px 0;padding:12px 14px;border-radius:8px}
 #surveyor-control .operations-actions{margin-top:7px}
 #surveyor-feedback:empty,#reporting-feedback:empty{display:none}
-#eddn-connection{margin:10px 0}
+#eddn-connection,#inara-connection{margin:10px 0}
 #service-recovery{margin:12px 0;border-top:1px solid var(--line);padding-top:9px}
 #service-recovery summary{cursor:pointer;color:var(--accent);font-size:12px;font-weight:600;width:fit-content}
 #service-recovery .recovery-list{grid-template-columns:repeat(2,minmax(0,1fr));margin:8px 0 0}
@@ -628,7 +628,7 @@ body[data-rail=compact] .nav-toggle{justify-content:center}
   <details id="service-details"><summary>Service details</summary><div id="service-details-grid"></div></details>
 </section>
 <div class="section"><h2>Recent journal observation</h2></div><div class="card" style="margin-top:12px"><strong id="event">—</strong><p class="muted" id="eventTime">—</p></div></section>
-<section class="hidden" id="other"><div class="notice" id="page-note"></div><article class="card hidden" id="update-panel"><h2>Scout updates</h2><p class="muted" id="update-message" role="status">Waiting for Scout update status.</p><progress id="scout-update-progress" class="transfer-progress hidden" max="100" value="0" aria-label="Scout update download progress"></progress><div class="operations-actions"><button class="action" id="update-check" type="button">Check for updates</button><button class="action hidden" id="update-install" type="button">Update and restart</button></div><p class="muted" id="update-feedback" role="status"></p></article><div class="actionbar" id="page-actions"></div><div class="action-status" id="action-status" role="status"></div><div class="setup-grid hidden" id="setup-grid"></div><section class="setup-grid hidden" id="reporting-controls" aria-label="Reporting channels"></section><p class="action-status hidden" id="reporting-feedback" role="status"></p><article class="card hidden" id="surveyor-control" data-service="Surveyor"><div class="comms-head"><h2>Surveyor</h2><strong class="status" id="surveyor-service-state" data-tone="muted">—</strong></div><p class="muted" id="surveyor-state">—</p><div class="operations-actions"><button class="action" id="surveyor-toggle" type="button">Enable persistent Surveyor</button></div><p class="muted" id="surveyor-feedback" role="status"></p></article><section id="report-queue" class="hidden" aria-label="Local activity report queue"><div class="comms-section-title"><h2>Activity report queue</h2><p class="muted" id="report-queue-note"></p></div><div class="grid" id="report-queue-cards"></div></section><section id="eddn-connection" class="hidden" aria-label="Community data sharing"></section><details id="service-recovery" class="hidden"><summary>Connection details &amp; recovery</summary><div class="recovery-list" id="recovery-list"></div></details><section id="hud-management" class="hidden"></section><article class="card hidden" id="squadron-feed"><div class="feed-header"><div><h2>Squadron intelligence</h2></div><button class="action" type="button" id="refresh-squadron">Refresh squadron data</button></div><p class="muted" id="feed-status" role="status"></p><div class="squadron-tabs" id="feed-tabs"></div><p class="muted" id="feed-meta"></p><div class="squadron-records" id="feed-records"></div></article><div class="grid" id="page-cards"></div>
+<section class="hidden" id="other"><div class="notice" id="page-note"></div><article class="card hidden" id="update-panel"><h2>Scout updates</h2><p class="muted" id="update-message" role="status">Waiting for Scout update status.</p><progress id="scout-update-progress" class="transfer-progress hidden" max="100" value="0" aria-label="Scout update download progress"></progress><div class="operations-actions"><button class="action" id="update-check" type="button">Check for updates</button><button class="action hidden" id="update-install" type="button">Update and restart</button></div><p class="muted" id="update-feedback" role="status"></p></article><div class="actionbar" id="page-actions"></div><div class="action-status" id="action-status" role="status"></div><div class="setup-grid hidden" id="setup-grid"></div><section class="setup-grid hidden" id="reporting-controls" aria-label="Reporting channels"></section><p class="action-status hidden" id="reporting-feedback" role="status"></p><article class="card hidden" id="surveyor-control" data-service="Surveyor"><div class="comms-head"><h2>Surveyor</h2><strong class="status" id="surveyor-service-state" data-tone="muted">—</strong></div><p class="muted" id="surveyor-state">—</p><div class="operations-actions"><button class="action" id="surveyor-toggle" type="button">Enable persistent Surveyor</button></div><p class="muted" id="surveyor-feedback" role="status"></p></article><section id="report-queue" class="hidden" aria-label="Local activity report queue"><div class="comms-section-title"><h2>Activity report queue</h2><p class="muted" id="report-queue-note"></p></div><div class="grid" id="report-queue-cards"></div></section><section id="inara-connection" class="hidden" aria-label="Personal Inara sync"></section><section id="eddn-connection" class="hidden" aria-label="Community data sharing"></section><details id="service-recovery" class="hidden"><summary>Connection details &amp; recovery</summary><div class="recovery-list" id="recovery-list"></div></details><section id="hud-management" class="hidden"></section><article class="card hidden" id="squadron-feed"><div class="feed-header"><div><h2>Squadron intelligence</h2></div><button class="action" type="button" id="refresh-squadron">Refresh squadron data</button></div><p class="muted" id="feed-status" role="status"></p><div class="squadron-tabs" id="feed-tabs"></div><p class="muted" id="feed-meta"></p><div class="squadron-records" id="feed-records"></div></article><div class="grid" id="page-cards"></div>
 
 <section id="logistics-workspace" class="hidden" aria-label="Logistics flight brief">
  <article class="card">
@@ -1707,6 +1707,8 @@ function commitCommsCard(host,key,sig,make){
 }
 function drawSetup(){
  const visible=current==="Connections",grid=$("setup-grid"),eddnHost=$("eddn-connection");grid.classList.toggle("hidden",!visible);
+ const inaraHost=$("inara-connection");
+ inaraHost.classList.toggle("hidden",!visible||!model?.connections?.inara);
  eddnHost.classList.toggle("hidden",!visible||!model?.connections?.eddn);if(!visible)return;
  const setup=model?.connections||{},hud=serviceState("HUD bridge");
  const button=document.querySelector('#page-actions [data-action=hud_control]');
@@ -1733,6 +1735,24 @@ function drawSetup(){
    return item;
   });
  }
+ const inara=setup.inara;
+ if(inara)commitCommsCard(inaraHost,"Inara",JSON.stringify([inara,!!window.pywebview?.api?.request]),()=>{
+  const item=node("article","card comms-card"),heading=node("div","comms-head");
+  heading.append(node("h2","","Inara"),node("strong","",inara.enabled?"Linked":inara.available?"Personal":"Preview only"));
+  item.append(heading,node("p","muted",inara.status));
+  if(inara.enabled)item.append(node("p","muted",`Accepted ${inara.sent||0} · Queued ${inara.pending||0} · Unsent ${inara.dropped||0}`));
+  if(inara.lastSuccess)item.append(node("p","muted","Last accepted · "+mongrelDisplayTime(inara.lastSuccess)));
+  if(inara.preview)item.append(node("p","muted",`Local preview · ${inara.preview} events`));
+  const button=node("button","action",inara.available?"Manage Inara":"Open local preview");
+  button.type="button";button.id="inara-dialog";button.disabled=!window.pywebview?.api?.request;
+  button.addEventListener("click",async()=>{
+   button.disabled=true;
+   try{const ok=await window.pywebview.api.request("inara_dialog");if(!ok)text($("action-status"),"Inara settings unavailable. Try again.")}
+   catch{text($("action-status"),"Local control unavailable.")}
+   finally{if(button.isConnected)button.disabled=!window.pywebview?.api?.request}
+  });
+  item.append(button);return item;
+ });
  const publicFeed=setup.eddn;
  if(publicFeed)commitCommsCard(eddnHost,"Community data (EDDN)",JSON.stringify([publicFeed,!!window.pywebview?.api?.request]),()=>{
   const item=node("article","card comms-card"),heading=node("div","comms-head");

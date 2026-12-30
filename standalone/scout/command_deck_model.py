@@ -97,6 +97,11 @@ def frame(snapshot,bridge,*,age,bridge_open=False,reporting_capable=False,report
         settings["result"]={"sequence":result["sequence"],"key":label(result.get("key")),"ok":result["ok"],"message":label(result.get("message"))}
     setup=mapping(connections)
     connection_state={k:setup[k] for k in ("hudConnected","hudRestoring","websiteSaved","ravenSaved") if type(setup.get(k)) is bool}
+    inara=mapping(setup.get("inara"))
+    if type(inara.get("available")) is bool and type(inara.get("enabled")) is bool:
+        connection_state["inara"]={k:inara[k] for k in ("available","enabled")}
+        connection_state["inara"].update(status=label(inara.get("status")),lastSuccess=label(inara.get("lastSuccess")),
+            **{k:inara[k] for k in ("sent","pending","preview","dropped","warnings") if type(inara.get(k)) is int and 0<=inara[k]<=10**9})
     public=mapping(setup.get("eddn"))
     if type(public.get("available")) is bool and type(public.get("enabled")) is bool:
         connection_state["eddn"]={k:public[k] for k in ("available","enabled")}

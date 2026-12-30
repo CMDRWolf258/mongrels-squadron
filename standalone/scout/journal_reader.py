@@ -234,6 +234,8 @@ class JournalReader:
         from eddn_reporting import EddnCollector
         self.eddn_collector=EddnCollector()
         self.eddn_reporter=None
+        from inara_reporting import InaraCollector
+        self.inara_collector=InaraCollector()
         self._caught_up=False
         self._append_continuity=False
         self._clock_wait=None
@@ -285,6 +287,7 @@ class JournalReader:
         self._clock_blocked=False
         if not preserve_surveyor:
             self.eddn_collector.reset()
+            self.inara_collector.reset()
             self._fresh_append=None
             self.hud.reset()
             self.mission_intelligence=MissionIntelligence()
@@ -536,6 +539,7 @@ class JournalReader:
                     complete = line.endswith(b"\n")
                     if self.discarding or len(line) > MAX_LINE:
                         self.eddn_collector.reset()
+                        self.inara_collector.reset()
                         self._fresh_append=None
                         self.hud.reset()
                         self.raven_shutdown=self.raven_restart=None
@@ -567,6 +571,7 @@ class JournalReader:
                         event = json.loads(line)
                     except (ValueError, UnicodeError, RecursionError):
                         self.eddn_collector.reset()
+                        self.inara_collector.reset()
                         self._fresh_append=None
                         self.hud.reset()
                         self.raven_shutdown=self.raven_restart=None
@@ -588,6 +593,7 @@ class JournalReader:
                         continue
                     if not isinstance(event,dict):
                         self.eddn_collector.reset()
+                        self.inara_collector.reset()
                         self._fresh_append=None
                         self.hud.reset()
                         self.raven_shutdown=self.raven_restart=None
@@ -698,6 +704,14 @@ class JournalReader:
                         except Exception:
                             # An optional public feed must not interrupt the HUD or journal.
                             self.eddn_collector.reset()
+                        if self.inara_collector.feed is not None:
+                            try:
+                                self.inara_collector.observe(event,
+                                    bool(appending and newest==latest and self._fresh_append
+                                         and not self.observation.shutdown_observed and not (self.activity and self.activity.gap)),
+                                    datetime.now(timezone.utc))
+                            except Exception:
+                                self.inara_collector.reset()
                         if not self.observation.shutdown_observed or event.get("event") == "Shutdown":
                             self.inventory.observe(event, self.observation.commander)
                             self.navigation.observe(event, self.observation.commander)
@@ -867,6 +881,7 @@ class JournalReader:
                     drained_prior_shutdown=drained_shutdown)
         except OSError:
             self.eddn_collector.reset()
+            self.inara_collector.reset()
             self._caught_up=False
             self._append_continuity=False
             self._clock_wait=None
