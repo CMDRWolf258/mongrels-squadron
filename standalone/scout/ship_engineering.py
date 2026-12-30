@@ -14,6 +14,7 @@ from engineer_progress import instant, account
 from engineering_catalogue import DATA
 from ship_engineering_symbols import ITEM_GROUP, DISPLAY_GROUP
 from ship_build_links import read_link,validate_mapped_identity
+from ship_build_export import fitted_json, planner_text
 
 MAX_IMPORT = 256 * 1024
 MAX_MODULES = 96
@@ -84,9 +85,11 @@ class CurrentShipEngineering:
     def __init__(self):
         self.owner="";self.active=False;self.ship_id=None;self.load_time=None
         self.data=None;self.status="waiting";self.revision=0
+        self._export=None
         # A direct Rhino login identifies the vehicle, not the mothership.
         self.srv_login=False;self.srv_id=None;self.srv_dock_at=None
     def invalidate_continuity(self):
+        self._export=None
         self.data=None;self.status="review";self.revision+=1
         self.srv_dock_at=None
     def _craft(self,event,when):
@@ -143,7 +146,10 @@ class CurrentShipEngineering:
                     and when is not None and self.load_time is not None and when>=self.load_time):
                 self.srv_dock_at=when
             return
-        if kind=="EngineerCraft" and self._craft(event,when):return
+        if kind=="EngineerCraft" and self._craft(event,when):
+            # Progress can be known without a complete updated modifier list.
+            self._export=None
+            return
         if kind in MUTATIONS:
             self.invalidate_continuity()
             if kind in ("ShipyardSwap","ShipyardBuy","ShipyardNew","Died"):
@@ -172,8 +178,26 @@ class CurrentShipEngineering:
         self.ship_id=sid;self.load_time=when;self.revision+=1
         self.data={**result,"shipId":sid,"timestamp":event["timestamp"]}
         self.status="ready"
+        self._export=None
+        try:
+            fitted=fitted_json(event)
+            # Identical journal replay must produce an identical snapshot.
+            basis=json.dumps([self.revision,sid,event["timestamp"],fitted],separators=(",",":"))
+            self._export=(sha256(basis.encode("ascii")).hexdigest()[:32],fitted)
+        except (ValueError,TypeError,OverflowError,KeyError):
+            # Planner compatibility must never interrupt the journal or HUD.
+            pass
+    def can_export(self, commander, token):
+        source=self._export
+        return bool(source and self.status=="ready" and account(commander)==self.owner and source[0]==token)
+    def export(self, commander, token, target):
+        source=self._export
+        if not source or not self.can_export(commander,token):
+            raise ValueError("Loadout changed")
+        return planner_text(source[1],target)
     def snapshot(self):
-        return {"status":self.status,"revision":self.revision,**(deepcopy(self.data) if self.data else {})}
+        return {"status":self.status,"revision":self.revision,**(deepcopy(self.data) if self.data else {}),
+                **({"exportToken":self._export[0]} if self._export else {})}
 
 def unique_object(pairs):
     result={}

@@ -904,8 +904,14 @@ body[data-rail=compact] .nav-toggle{justify-content:center}
    </div>
   </article>
   <article class="card eng-trip hidden" id="eng-ship">
-   <div class="eng-route-head"><div><div class="eyebrow">Ship integration</div><h2 id="eng-ship-title">Current ship &amp; build import</h2></div></div>
+   <div class="eng-route-head"><div><div class="eyebrow">Ship integration</div><h2 id="eng-ship-title">Current ship &amp; build exchange</h2></div></div>
    <p class="muted" id="eng-ship-current" role="status"></p>
+   <div id="eng-ship-export" class="eng-actions" role="group" aria-label="Copy current ship build">
+    <button class="action" type="button" id="eng-copy-edsy" disabled>Copy EDSY link</button>
+    <button class="action" type="button" id="eng-copy-coriolis" disabled>Copy Coriolis link</button>
+    <button class="action" type="button" id="eng-copy-json" disabled>Copy Loadout JSON</button>
+   </div>
+   <p class="muted" id="eng-export-note"></p>
    <div class="eng-ship-library">
     <label>Observed fleet <span class="muted" id="eng-ship-fleet-count"></span><select id="eng-ship-fleet" aria-label="Observed ship"></select></label>
     <button class="action" id="eng-ship-fleet-prev" type="button">Previous ships</button>
@@ -2644,7 +2650,7 @@ async function engSend(kind,extra={}){
  const api=window.pywebview?.api,view=engModel(),navigation=kind==="open"||kind==="close";
  if(!api?.engineering_request||(!navigation&&(!engReady()||engPending)))return;
  const sequence=++engSeq,request={kind,sequence,...extra};
- if(!navigation){request.scope=view.scope;request.revision=view.revision;engPending={sequence,kind,at:performance.now()};text($("eng-feedback"),(kind==="route"||kind==="combined_route")?"Planning itinerary…":kind==="ship_preview"?"Reading build…":"Saving request…");}
+ if(!navigation){request.scope=view.scope;request.revision=view.revision;engPending={sequence,kind,at:performance.now()};text($("eng-feedback"),(kind==="route"||kind==="combined_route")?"Planning itinerary…":kind==="ship_preview"?"Reading build…":kind==="ship_export"?"Copying fitted build…":"Saving request…");}
  try{
   const accepted=await api.engineering_request(request);
   if(!accepted&&!navigation&&engPending?.sequence===sequence){engPending=null;text($("eng-feedback"),"Request not accepted. Review and try again.")}
@@ -2989,6 +2995,10 @@ function drawEngineeringShip(view){
  const ship=$("eng-ship");ship.classList.toggle("hidden",view.mode!=="ship");
  if(view.mode!=="ship")return;
  drawSavedShipBuilds(view);drawObservedFleet(view);
+ const canCopy=current&&s.exportToken&&!p&&!historical;
+ for(const format of ["edsy","coriolis","json"])$("eng-copy-"+format).disabled=!!engPending||!canCopy;
+ text($("eng-export-note"),canCopy?"Copies the fitted build only. Paste a link into your browser to share it with the planner.":
+  historical||p?"Return to the current ship to copy a fitted build.":"Waiting for a complete ship loadout from Elite. Re-enter the game in your ship to refresh it.");
  $("eng-ship-preview").disabled=!!engPending;
  $("eng-ship-compare").disabled=!baseline||!!engPending;
  if(!baseline)$("eng-ship-compare").checked=false;
@@ -3004,7 +3014,7 @@ function drawEngineeringShip(view){
  text($("eng-ship-import"),p?.wishlistCount>1?"Create "+p.wishlistCount+" wishlists":"Create wishlist");
  $("eng-ship-prev").disabled=!!engPending||!s.page;$("eng-ship-next").disabled=!!engPending||!s.more;
  const sig=JSON.stringify([view.scope,{...s,fleet:{...f,recovery:null}}]);if(sig===engShipSig)return;engShipSig=sig;
- text($("eng-ship-title"),p?p.name+" · "+p.source:historical?"Last observed loadout":"Current ship & build import");
+ text($("eng-ship-title"),p?p.name+" · "+p.source:historical?"Last observed loadout":"Current ship & build exchange");
  text($("eng-ship-current"),current?"Observed ship: "+current.name+" · "+current.hull+" · "+current.timestamp:
         s.status==="review"?"Loadout changed or journal continuity lost. Waiting for a fresh in-game Loadout.":"Waiting for the current ship’s verified journal Loadout.");
  const summary=$("eng-ship-summary"),host=$("eng-ship-rows");summary.replaceChildren();host.replaceChildren();
@@ -3345,6 +3355,12 @@ $("eng-combined-route-activate").onclick=()=>{const v=engModel(),r=v?.combined?.
 
 $("eng-ship-mode").onclick=()=>engSend("trip_mode",{mode:"ship"});
 $("eng-ship-preview").onclick=()=>engSend("ship_preview",{compare:$("eng-ship-compare").checked});
+for(const format of ["edsy","coriolis","json"]){
+ $("eng-copy-"+format).onclick=()=>{
+  const token=engModel()?.ship?.exportToken;
+  if(token)engSend("ship_export",{format,token});
+ };
+}
 $("eng-ship-fleet").onchange=()=>{const ship=$("eng-ship-fleet").value;engSend("ship_fleet_select",{ship:ship?Number(ship):null})};
 $("eng-ship-fleet-prev").onclick=()=>engSend("ship_fleet_page",{page:engModel().ship.fleet.page-1});
 $("eng-ship-fleet-next").onclick=()=>engSend("ship_fleet_page",{page:engModel().ship.fleet.page+1});

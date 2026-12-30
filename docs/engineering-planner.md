@@ -215,6 +215,33 @@ credit until a fresh qualified Loadout. This follows Frontier's
 
 An imported build never becomes observed current-ship evidence.
 
+### Copy the fitted ship to a planner
+
+1. In Live Elite, enter the ship you want to inspect. In Scout, open
+   **Engineering → Ship builds** and select **Current verified ship**.
+   If viewing a planned build, choose **Show current ship** first.
+2. Choose **Copy EDSY link** or **Copy Coriolis link**. Paste the link
+   into your browser's address bar and press Enter. In EDSY, review the
+   import and choose **Okay**. The copy action itself stays on this PC.
+3. **Copy Loadout JSON** provides the same build as text. Use this if a
+   link is too long. This is a filtered journal Loadout, suitable for
+   importing through Scout's clipboard preview.
+
+The copied build includes the hull, module symbols and slots, power settings,
+blueprints, quality, experimental effects and reported modifiers. It omits
+the commander, ship name, identifier, account and ship IDs, credits and
+location. Anyone with a link can read the included build. Your browser
+and planner can see it when you open the link. A planner may lack support
+for a particular hull, module or special engineering modification.
+
+Scout waits for a complete, verified Loadout. It never exports a saved
+target or historical fleet entry as your active ship. A module change or
+engineering craft can invalidate the full export even when Scout can
+still track blueprint progress. If buttons remain disabled, return to the
+main menu and enter Live in the ship to record a fresh Loadout.
+
+### Import a planned build
+
 To import a planned build, copy its full EDSY or Coriolis address, or
 export and copy a single JSON build (prefer SLEF, Ship Loadout Exchange
 Format). Choose **Paste build link / JSON & preview**. Scout explicitly

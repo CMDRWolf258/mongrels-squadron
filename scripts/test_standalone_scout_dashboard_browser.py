@@ -780,11 +780,15 @@ def engineering_fixture():
         assert planned["itinerary"]["status"] == "preview"
         all_regions = request("route", plan=v["active"], preference="all")
         gear = request("trip_mode", mode="gear")
+        snapshot["shipEngineering"] = {"status":"ready", "revision":1, "hull":"sidewinder",
+                                       "shipId":47, "name":"Test ship", "rows":[],
+                                       "timestamp":"2026-12-27T02:02:02Z", "exportToken":"c"*32}
+        ship = request("trip_mode", mode="ship")
         w.request({"kind": "close", "sequence": sequence+1}, identity, snapshot)
     def data(view):
         return {**fixture(), "engineering": view}
     return {"catalogue": material_catalogue(), "empty": data(empty), "planned": data(planned),
-            "all": data(all_regions), "gear": data(gear), "waiting": data({"status": "waiting"})}
+            "all": data(all_regions), "gear": data(gear), "ship":data(ship), "waiting": data({"status": "waiting"})}
 
 
 def engineering_capture(page, eng, output, name, width):
@@ -891,6 +895,25 @@ def verify_engineering(page, eng):
     expect(page.locator("#eng-upgrades-pane")).to_be_visible()
     expect(page.locator("#eng-label")).to_have_value("")
     expect(page.locator("#eng-directory-card")).not_to_be_visible()
+    ship = copy.deepcopy(eng["ship"])
+    render(page,ship)
+    for target in ("edsy","coriolis","json"):
+        button=page.locator("#eng-copy-"+target)
+        expect(button).to_be_enabled()
+        button.click()
+        request=page.evaluate("engRequests.at(-1)")
+        assert request["kind"]=="ship_export" and request["format"]==target
+        assert request["token"]=="c"*32 and set(request)=={"sequence","kind","format","scope","revision","token"}
+        ship["engineering"]["result"]={"ok":True,"sequence":request["sequence"],"message":"Copied build"}
+        render(page,ship)
+        expect(page.locator("#eng-feedback")).to_contain_text("Copied build")
+    ship["engineering"]["ship"].pop("exportToken")
+    render(page,ship)
+    expect(page.locator("#eng-copy-edsy")).to_be_disabled()
+    expect(page.locator("#eng-copy-coriolis")).to_be_disabled()
+    expect(page.locator("#eng-copy-json")).to_be_disabled()
+    expect(page.locator("#eng-export-note")).to_contain_text("complete ship loadout")
+    render(page,eng["planned"])
 
 
 def cockpit_fixture():
