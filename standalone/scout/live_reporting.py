@@ -201,12 +201,18 @@ class DeliveryCapture(CutoverCapture):
     def _send_allowed(self):
         return not self.send_blocked
 
+    def _shared_backoff(self,now,predicate,params):
+        return False
+
     def _claim(self,now):
         db=self.connection
         db.execute("BEGIN IMMEDIATE")
         try:
             # Preserve ordering; a deferred earlier report blocks later ones.
             predicate,params=self._claim_scope()
+            if self._shared_backoff(now,predicate,params):
+                db.execute("COMMIT")
+                return None
             extra,extra_params=self._claim_filter()
             row=db.execute("""SELECT p.id,p.kind,p.payload,p.payload_hash,
                 COALESCE(r.attempt,0),COALESCE(r.next_attempt,0),p.run
@@ -552,14 +558,24 @@ class LiveDeliveryCapture(DeliveryCapture):
             LEFT JOIN runs u ON p.run=u.id LEFT JOIN report_owners o ON p.run=o.run
             LEFT JOIN resolutions z ON p.id=z.report_id AND p.payload_hash=z.payload_hash
             WHERE z.report_id IS NULL AND (r.state IS NULL OR r.state!='acknowledged')""")
+        market_only_recovery=False
         for _,state,reason,scope,owner_key,kind in unresolved:
             known_unsent=(state is None or (state=="deferred" and reason in
                          ("rate_limited","connection_not_sent")))
             idempotent_market_retry=(kind=="market" and state=="deferred" and reason in
                                      ("market_server_retry","market_transport_retry"))
-            if (not self.resume_pending or not (known_unsent or idempotent_market_retry) or scope!=self.scope
-                    or owner_key!=self.transport.owner_key):
+            # Explicitly rejected, non-market receipts never authorize a
+            # replay of the rejected mutation. They can coexist with the
+            # restricted market lane after a confirmed same-owner restart.
+            known_rejection=(kind!="market" and state=="review" and
+                             reason in ("report_rejected","activity_rejected"))
+            if (not self.resume_pending or not (known_unsent or idempotent_market_retry or known_rejection)
+                    or scope!=self.scope or owner_key!=self.transport.owner_key):
                 raise PermissionError("Previous outbox requires reconciliation")
+            market_only_recovery |= known_rejection
+        if market_only_recovery:
+            self.send_blocked=True
+            self.market_only=True
 
     def _settled_archive_predicate(self):
         # Explicit operator resolutions are final too, but only for the exact
@@ -584,10 +600,21 @@ class LiveDeliveryCapture(DeliveryCapture):
         return "CASE WHEN r.state='deferred' THEN 0 WHEN p.kind='market' THEN 1 ELSE 2 END,p.rowid"
 
     def _claim_filter(self):
-        # Never resume a blocked activity or reward mutation. Only newly
-        # captured, independent market observations can proceed while a
-        # known non-market rejection awaits operator review.
-        return (" AND p.kind='market' AND p.run=?",(self.run,)) if self.market_only else ("",())
+        # Never resume a blocked activity or reward mutation. The base
+        # claim scope already limits a new run to its own rows, or an
+        # explicitly resumed run to the verified same owner/journal.
+        return (" AND p.kind='market'",()) if self.market_only else ("",())
+
+    def _shared_backoff(self,now,predicate,params):
+        # Market-only selection must not evade a prior account-wide
+        # rate limit or shared transport outage on a different report.
+        if not self.market_only:
+            return False
+        return self.connection.execute("""SELECT 1 FROM reports p
+            JOIN receipts r ON r.report_id=p.id AND r.run=p.run
+            WHERE ("""+predicate+""") AND r.state='deferred'
+            AND r.reason IN ('rate_limited','connection_not_sent','market_transport_retry')
+            AND r.next_attempt>? LIMIT 1""",params+(now,)).fetchone() is not None
 
     def _send_allowed(self):
         return not self.send_blocked or self.market_only
@@ -616,10 +643,11 @@ class LiveDeliveryCapture(DeliveryCapture):
             return None
         key=digest([self.scope,source["file"].casefold(),source["offset"],"market"])
         try:
+            predicate,params=self._claim_scope()
             row=self.connection.execute("""SELECT COALESCE(r.state,'pending'),r.reason
                 FROM reports p LEFT JOIN receipts r ON p.id=r.report_id AND p.run=r.run
-                WHERE p.id=? AND p.run=? AND p.source_hash=?""",
-                (key,self.run,source.get("sha256"))).fetchone()
+                WHERE p.id=? AND p.source_hash=? AND ("""+predicate+")",
+                (key,source.get("sha256"))+params).fetchone()
             return {"state":row[0],"reason":row[1] or ""} if row else None
         except sqlite3.Error:
             return {"state":"unavailable","reason":""}
@@ -834,7 +862,7 @@ class ReportingWorker:
             capture.close()
             raise
         self.capture,self.reader=capture,reader
-        if share_telemetry is True and transport.admin:
+        if share_telemetry is True and transport.admin and not capture.send_blocked:
             from ship_link import TelemetryPublisher
             self.telemetry=TelemetryPublisher(transport)
         return self.summary()

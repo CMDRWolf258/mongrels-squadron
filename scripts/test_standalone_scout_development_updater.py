@@ -354,6 +354,16 @@ with TemporaryDirectory() as folder:
         assert reporting.capture.delivery_stop.is_set()
         reporting.request_stop.assert_called_once()
         reporting.close.assert_called_once()
+        restricted=reporting_fixture()
+        restricted.capture.send_blocked=True
+        restricted.capture.market_only=True
+        assert close_reporting_for_restart(restricted,root,scope)==(credential_digest(token),False)
+        # A last in-flight auth failure must revoke even the restricted lease.
+        restricted=reporting_fixture()
+        restricted.capture.send_blocked=True
+        restricted.capture.market_only=True
+        restricted.capture.finish_delivery.side_effect=lambda **kw:setattr(restricted.capture,"market_only",False)
+        assert close_reporting_for_restart(restricted,root,scope)==(None,False)
         for mode in ("blocked","stopping","wrong_scope","no_credential"):
             r=reporting_fixture()
             if mode=="blocked": r.capture.send_blocked=True

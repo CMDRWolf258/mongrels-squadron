@@ -766,12 +766,67 @@ with TemporaryDirectory() as tmp:
             "SellPrice":15,"Stock":100,"Demand":50}]}),encoding="utf-8")
         append(path,market)
         reader.poll()
+        queued_source=dict(reader.snapshot_preview.sources["market"])
+        assert cap.market_receipt(queued_source)=={"state":"pending","reason":""}
+        # An already queued market must survive process restart, even with
+        # a proven rejection still awaiting review. Preserve a shared
+        # server backoff on the other pending activity.
+        deadline=int(clock[0].timestamp())+20
+        pending=cap.connection.execute("""SELECT p.id,p.run FROM reports p LEFT JOIN receipts r
+            ON p.id=r.report_id WHERE p.kind='activity' AND r.report_id IS NULL""").fetchone()
+        assert pending
+        cap.connection.execute("INSERT INTO receipts VALUES(?,?,1,'deferred',?,'rate_limited')",(*pending,deadline))
+        worker.close()
+        def reopen(resume=True):
+            fresh_reader=JournalReader(root,shadow_surveyor=Shadow())
+            fresh=LiveDeliveryCapture(root/"prefs",lambda:clock[0],
+                transport=WebsiteTransport("mscout_"+"x"*43,"Pilot",handoff_confirmed=True,connection_factory=factory),
+                resume_pending=resume)
+            fresh.arm(fresh_reader,fresh_reader.poll())
+            return fresh,fresh_reader
+        for force_resume in (False,True):
+            # Explicit resume and the same website owner are both required.
+            with patch("live_reporting._get",return_value=({"status":"ok"},
+                    {"ownerId":"test-owner" if not force_resume else "other-owner","commander":"Pilot"})):
+                try:
+                    reopen(force_resume)
+                    raise AssertionError("Unqualified restart allowed")
+                except PermissionError:
+                    pass
+        cap,reader=reopen()
+        assert cap.send_blocked and cap.market_only
+        assert cap.summary()["marketReportingEnabled"] and not cap.summary()["reportingEnabled"]
+        assert cap.tick_delivery()=="review" # prior shared backoff remains binding
+        assert factory.return_value.request.call_count==2
+        clock[0]=datetime.fromtimestamp(deadline,timezone.utc)
+        response.status=200
+        response.read.return_value=json.dumps({"ok":True,"accepted":True,"kind":"market","stored":True,
+            "marketId":"42","station":"Port","system":"Diaba","updatedAt":market["timestamp"],"commodityCount":1}).encode()
+        assert cap.tick_delivery()=="acknowledged"
+        assert cap.summary()["outboxStates"]=={"acknowledged":2,"deferred":1,"review":1}
+        assert cap.market_receipt(queued_source)=={"state":"acknowledged","reason":"snapshot_stored"}
+        assert cap.market_receipt({**queued_source,"sha256":"0"*64}) is None
+        assert factory.return_value.request.call_count==3
+        # No rejected or deferred ordered report was submitted by recovery.
+        assert cap.connection.execute("SELECT state,reason FROM receipts WHERE report_id=?", (pending[0],)).fetchone()==("deferred","rate_limited")
+        clock[0]=datetime(2026,12,13,10,2,18,tzinfo=timezone.utc)
+        market=event("Market",49,StarSystem="Diaba",StationName="Port",StationType="Coriolis",MarketID=42)
+        market["timestamp"]="2026-12-13T10:02:01Z"
+        (root/"Market.json").write_text(json.dumps({**market,"Items":[{"Name":"gold","MeanPrice":10,"BuyPrice":5,
+            "SellPrice":15,"Stock":100,"Demand":50}]}),encoding="utf-8")
+        append(path,market)
+        reader.poll()
         response.status=401
         response.read.return_value=b'{"ok":false,"error":"invalid_scout_token"}'
         assert cap.tick_delivery()=="review"
         assert not cap.market_only and not cap.summary()["marketReportingEnabled"]
-        worker.close()
-print("Known non-market rejection isolates independent market delivery, exact receipt and auth stop passed")
+        cap.close()
+        try:
+            reopen()
+            raise AssertionError("Authorization review incorrectly bypassed")
+        except PermissionError:
+            pass
+print("Known non-market rejection isolates markets before and after same-owner restart; shared backoff, exact receipts and auth stop passed")
 
 with TemporaryDirectory() as tmp:
     root=Path(tmp)

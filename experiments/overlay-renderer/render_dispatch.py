@@ -82,10 +82,14 @@ def survey_instrument_projection(frame,kind):
 def inputs(key,frame):
     fields=PANEL_INPUTS.get(key)
     if fields is None or any(name not in KNOWN_FRAME_FIELDS for name in frame):return None
-    # Keep the entire presentation list: DSS can change its own content
-    # depending on the visibility of separate exploration instruments.
+    # A different window's selection must not invalidate this instrument.
+    # Distinguish the explicit unified allowlist from legacy preview frames
+    # without an allowlist; DSS's related survey membership is handled by
+    # its actual display projection below.
     focus_key={"dss":"survey","miningCompass":"mining"}.get(key,key)
-    common=tuple((name in frame,frame.get(name)) for name in COMMON)
+    common=tuple((name in frame,frame.get(name)) for name in COMMON
+                 if name!="presentationPanels")
+    common+=(("presentationPanels" in frame,focus_key in frame.get("presentationPanels",())),)
     focus=(focus_key in frame.get("activityFocus",()),)
     if key=="dss":return common+(dss_projection(frame),)+focus
     if key in SURVEY_INSTRUMENTS:return common+(survey_instrument_projection(frame,key),)+focus
