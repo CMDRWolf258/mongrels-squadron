@@ -49,3 +49,38 @@ locations. Market search source status and incomplete coverage are visible.
   https://github.com/iaincollins/ardent-api/blob/main/README.md
 - Automated fixture tests never send synthetic data to EDDN. The first
   actual opt-in live observation is required to verify downstream receipt.
+
+## Direct market reliability follow-up
+
+Direct squadron market reports are independent of opting in to public EDDN.
+Trader's Outpost can use an acknowledged Scout snapshot even while external
+providers still show a much older market. Prices, demand and supply are
+observations, not guarantees. The exact capture timestamp does not change on
+retry.
+
+* A confirmed server-excluded activity receipt is acknowledged without credit
+  or reward. Same-owner/same-journal legacy receipts with that exact exclusion
+  reason are recoverable without replay. An explicit out-of-scope facility
+  rejection is a skipped snapshot, not a token failure.
+* An explicit non-market report rejection pauses ordered activity and reward
+  delivery for review, but newly captured market observations can proceed in
+  that same verified reporting session. Unknown authorization, integrity,
+  scope or transport-security failures still stop delivery. Ambiguous earlier
+  non-market receipts still require review before starting a new writer.
+* Only independently timestamped, idempotent market snapshots retry transient
+  server/network failures. Other ambiguous mutations remain review-only.
+* Capture the exact matching market sidecar before a subsequent dock mutation
+  in the same poll; keep the delayed sidecar resolution path. Authoritative
+  Docked identities can restore missing (not contradictory) system context.
+  Equivalent Odyssey-settlement type labels do not override exact identity.
+* Scout Reporting shows the current market capture, queued/retry/review state,
+  or exact acknowledged store receipt and observed time, separately from EDDN.
+* The settlement fixture reaches the actual direct market storage and loop
+  optimizer with a synthetic 60-day-old community observation, then verifies
+  replacement with the newer capture, updated demand/quantity, price and source.
+  It does not publish fake live observations or claim a particular live station
+  was refreshed.
+
+The server's direct market observation store and community sources still have
+bounded coverage. A live observation must reach the store to change the result;
+the app never substitutes the current clock for an old observation.

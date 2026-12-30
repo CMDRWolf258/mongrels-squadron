@@ -1149,14 +1149,18 @@ class Desktop:
 
     @staticmethod
     def format_reporting(runtime):
+        market=runtime.get("marketMessage")
+        suffix="\n"+market if isinstance(market,str) and market else ""
         if not runtime.get("reportingEnabled"):
+            if runtime.get("marketReportingEnabled"):
+                return "Activity reporting paused for review; direct market reporting active."+suffix
             reason=runtime.get("status","review required")
             friendly={"journal_clock_ahead":"Journal is ahead of the Windows clock. Sync Windows time, then review and restart reporting.",
                 "journal_cursor_changed":"Journal file or read cursor changed; review required.",
                 "journal_commander_changed":"Journal commander changed; review required.",
                 "journal_timestamp_invalid":"Journal timestamp invalid; review required."}
-            return "Reporting paused: "+friendly.get(reason,str(reason))
-        return "Reporting active · "+str(runtime.get("status","capturing"))
+            return "Reporting paused: "+friendly.get(reason,str(reason))+suffix
+        return "Reporting active · "+str(runtime.get("status","capturing"))+suffix
 
     @staticmethod
     def _start_reporting(reporting,reader,pending,token,resume_pending,share_telemetry=False):

@@ -106,8 +106,16 @@ def classify(kind,payload,status,raw,attempt=1):
         if type(delay) is int and 1<=delay<=3600 and attempt<MAX_ATTEMPTS:
             return Decision("deferred","rate_limited",max(5,delay))
         return Decision("review","rate_limit_needs_review")
+    if status==403 and kind in ("bgs","facility","facility_visit") and data and data.get("ok") is False and data.get("error")=="system_not_authorized":
+        # This token is valid but this particular system is outside its
+        # authorized scouting scope. No mutation was made on the server.
+        return Decision("simulated","snapshot_outside_authorized_scope")
     if status in (401,403) and data and data.get("ok") is False:
         return Decision("review","authorization_rejected")
+    if kind=="market" and 500<=status<600 and attempt<MAX_ATTEMPTS:
+        # A timestamped market snapshot is independently idempotent. Unlike
+        # credit/mission activity, a transient ambiguous write can be retried.
+        return Decision("deferred","market_server_retry",min(300,35*2**(attempt-1)))
     if status in (400,413,422) and data and data.get("ok") is False:
         return Decision("review","report_rejected")
     if kind=="mission_sync":
@@ -129,7 +137,10 @@ def classify(kind,payload,status,raw,attempt=1):
         if rejected:
             return Decision("review","activity_rejected")
         if excluded:
-            return Decision("review","activity_excluded")
+            # The server explicitly handled the observation and excluded it
+            # from reward accounting (e.g. carrier trading). This is not a
+            # failed delivery, and must not stop unrelated market reports.
+            return Decision("simulated","activity_excluded_no_reward")
         # "changed:false" may be a duplicate already merged; accepted
         # normalization is not proof of a reward or durable server receipt.
         return Decision("simulated","activity_normalized")

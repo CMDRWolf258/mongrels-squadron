@@ -133,6 +133,7 @@ class DeliveryCapture(CutoverCapture):
         self.transport=transport
         self.last_send=None
         self.send_blocked=False
+        self.market_only=False
         self.delivery_executor=None
         self.delivery_future=None
         self.delivery_claim=None
@@ -194,17 +195,24 @@ class DeliveryCapture(CutoverCapture):
     def _claim_order(self):
         return "p.rowid"
 
+    def _claim_filter(self):
+        return "", ()
+
+    def _send_allowed(self):
+        return not self.send_blocked
+
     def _claim(self,now):
         db=self.connection
         db.execute("BEGIN IMMEDIATE")
         try:
             # Preserve ordering; a deferred earlier report blocks later ones.
             predicate,params=self._claim_scope()
+            extra,extra_params=self._claim_filter()
             row=db.execute("""SELECT p.id,p.kind,p.payload,p.payload_hash,
                 COALESCE(r.attempt,0),COALESCE(r.next_attempt,0),p.run
                 FROM reports p LEFT JOIN receipts r ON r.report_id=p.id AND r.run=p.run
-                WHERE ("""+predicate+""") AND (r.report_id IS NULL OR r.state='deferred')
-                ORDER BY """+self._claim_order()+" LIMIT 1",params).fetchone()
+                WHERE ("""+predicate+""") AND (r.report_id IS NULL OR r.state='deferred') """+extra+"""
+                ORDER BY """+self._claim_order()+" LIMIT 1",params+extra_params).fetchone()
             if row is None or row[5]>now:
                 db.execute("COMMIT")
                 return None
@@ -216,6 +224,7 @@ class DeliveryCapture(CutoverCapture):
                     (key,run,attempt))
                 db.execute("COMMIT")
                 self.send_blocked=True
+                self.market_only=False
                 return None
             changed=db.execute("""INSERT INTO receipts VALUES(?,?,?,'sending',0,'')
                 ON CONFLICT(report_id) DO UPDATE SET attempt=excluded.attempt,state='sending',next_attempt=0,reason=''
@@ -243,6 +252,12 @@ class DeliveryCapture(CutoverCapture):
         except ConnectionNotSent:
             return (Decision("deferred","connection_not_sent",min(300,MIN_SEND_INTERVAL*2**(attempt-1)))
                     if attempt<MAX_ATTEMPTS else Decision("review","connection_retry_limit"))
+        except (ssl.SSLError, PermissionError):
+            return Decision("review","transport_security_unverified")
+        except (OSError,http.client.HTTPException):
+            if kind=="market" and attempt<MAX_ATTEMPTS:
+                return Decision("deferred","market_transport_retry",min(300,MIN_SEND_INTERVAL*2**(attempt-1)))
+            return Decision("review","transport_outcome_unknown")
         except Exception:
             return Decision("review","transport_outcome_unknown")
 
@@ -258,9 +273,11 @@ class DeliveryCapture(CutoverCapture):
                 (state,deadline,decision.reason,key,run,attempt)).rowcount
             if changed!=1 or state=="review":
                 self.send_blocked=True
+                self.market_only=False
                 return "review"
         except sqlite3.Error:
             self.send_blocked=True
+            self.market_only=False
             return "review"
         return state
 
@@ -286,7 +303,7 @@ class DeliveryCapture(CutoverCapture):
         pending=self.finish_delivery()
         if pending is not None:
             return pending
-        if (not self._delivery_allowed() or self.send_blocked or self.connection is None
+        if (not self._delivery_allowed() or not self._send_allowed() or self.connection is None
                 or self.delivery_stop.is_set()):
             return "disabled"
         now=int(self.clock().astimezone(timezone.utc).timestamp())
@@ -296,6 +313,7 @@ class DeliveryCapture(CutoverCapture):
             claim=self._claim(now)
         except (ValueError,TypeError,sqlite3.Error,RecursionError):
             self.send_blocked=True
+            self.market_only=False
             return "review"
         if claim is None:
             return "review" if self.send_blocked else "idle"
@@ -520,15 +538,26 @@ class LiveDeliveryCapture(DeliveryCapture):
             report_id TEXT PRIMARY KEY,payload_hash TEXT NOT NULL,
             disposition TEXT NOT NULL CHECK(disposition IN ('operator_confirmed_received','operator_abandoned')),
             resolved_at TEXT NOT NULL)""")
-        unresolved=db.execute("""SELECT p.id,r.state,r.reason,u.scope,o.owner_key
+        # Older releases put explicitly excluded activity in review even
+        # after receiving a valid server receipt. It was never rewardable.
+        # Repair only this proven receipt, only for the verified owner/scope;
+        # do not silently settle ambiguous sends or other review reasons.
+        db.execute("""UPDATE receipts SET state='acknowledged',reason='activity_excluded_no_reward'
+            WHERE state='review' AND reason='activity_excluded' AND report_id IN (
+            SELECT p.id FROM reports p JOIN runs u ON p.run=u.id
+            JOIN report_owners o ON p.run=o.run WHERE p.kind='activity' AND u.scope=? AND o.owner_key=?)""",
+            (self.scope,self.transport.owner_key))
+        unresolved=db.execute("""SELECT p.id,r.state,r.reason,u.scope,o.owner_key,p.kind
             FROM reports p LEFT JOIN receipts r ON p.id=r.report_id AND p.run=r.run
             LEFT JOIN runs u ON p.run=u.id LEFT JOIN report_owners o ON p.run=o.run
             LEFT JOIN resolutions z ON p.id=z.report_id AND p.payload_hash=z.payload_hash
             WHERE z.report_id IS NULL AND (r.state IS NULL OR r.state!='acknowledged')""")
-        for _,state,reason,scope,owner_key in unresolved:
+        for _,state,reason,scope,owner_key,kind in unresolved:
             known_unsent=(state is None or (state=="deferred" and reason in
                          ("rate_limited","connection_not_sent")))
-            if (not self.resume_pending or not known_unsent or scope!=self.scope
+            idempotent_market_retry=(kind=="market" and state=="deferred" and reason in
+                                     ("market_server_retry","market_transport_retry"))
+            if (not self.resume_pending or not (known_unsent or idempotent_market_retry) or scope!=self.scope
                     or owner_key!=self.transport.owner_key):
                 raise PermissionError("Previous outbox requires reconciliation")
 
@@ -553,6 +582,47 @@ class LiveDeliveryCapture(DeliveryCapture):
         # and mission mutations. Give them the next paced slot, but never bypass
         # a deferred receipt or change the order of non-market reports.
         return "CASE WHEN r.state='deferred' THEN 0 WHEN p.kind='market' THEN 1 ELSE 2 END,p.rowid"
+
+    def _claim_filter(self):
+        # Never resume a blocked activity or reward mutation. Only newly
+        # captured, independent market observations can proceed while a
+        # known non-market rejection awaits operator review.
+        return (" AND p.kind='market' AND p.run=?",(self.run,)) if self.market_only else ("",())
+
+    def _send_allowed(self):
+        return not self.send_blocked or self.market_only
+
+    def _record_delivery(self,claim,now,decision):
+        was_market_only=self.market_only
+        result=super()._record_delivery(claim,now,decision)
+        # Check the exact durable receipt before relaxing the market lane.
+        # Unknown transport/authentication, SQLite, and integrity failures
+        # still stop everything. No change to restart or reward authority.
+        if result=="review" and claim[1]!="market" and decision.reason in ("report_rejected","activity_rejected"):
+            try:
+                row=self.connection.execute("SELECT state,reason,attempt FROM receipts WHERE report_id=? AND run=?",
+                                           (claim[0],claim[4])).fetchone()
+                self.market_only=row==("review",decision.reason,claim[3])
+            except sqlite3.Error:
+                self.market_only=False
+        elif result!="review" and was_market_only:
+            self.market_only=True
+        return result
+
+    def market_receipt(self,source):
+        if not self.connection or not self.run or not isinstance(source,dict):
+            return None
+        if not isinstance(source.get("file"),str) or type(source.get("offset")) is not int:
+            return None
+        key=digest([self.scope,source["file"].casefold(),source["offset"],"market"])
+        try:
+            row=self.connection.execute("""SELECT COALESCE(r.state,'pending'),r.reason
+                FROM reports p LEFT JOIN receipts r ON p.id=r.report_id AND p.run=r.run
+                WHERE p.id=? AND p.run=? AND p.source_hash=?""",
+                (key,self.run,source.get("sha256"))).fetchone()
+            return {"state":row[0],"reason":row[1] or ""} if row else None
+        except sqlite3.Error:
+            return {"state":"unavailable","reason":""}
 
     def _delivery_allowed(self):
         return (LIVE_RELEASE_ENABLED and isinstance(self.transport,WebsiteTransport)
@@ -611,6 +681,7 @@ class LiveDeliveryCapture(DeliveryCapture):
         result=super().summary()
         result.update(deliveryMode="live_release_gated",
             reportingEnabled=self._delivery_allowed() and not self.send_blocked,
+            marketReportingEnabled=self._delivery_allowed() and self._send_allowed() and not self.delivery_stop.is_set(),
             uploadEligible=self._delivery_allowed() and not self.send_blocked,
             websiteOwnershipVerified=False)
         return result
@@ -863,8 +934,40 @@ class ReportingWorker:
         return {"credential":sha256(capture.transport._token.encode("ascii")).hexdigest(),
                 "telemetry":self.telemetry.confirmed}
 
+    def _market_message(self,result):
+        capture=self.capture
+        preview=getattr(self.reader,"snapshot_preview",None)
+        if preview is None:
+            return "Direct market: website reporting not active"
+        status=preview.market_status
+        state=status.get("state")
+        if state=="waiting":
+            return "Direct market: waiting for a new Market event"
+        station=status.get("station") or "unknown station"
+        when=status.get("observedAt") or ""
+        suffix=" · "+when if when else ""
+        prefix="Direct market · "+station
+        if state!="captured":
+            reason={"waiting_sidecar":"waiting for matching Market.json","dock_unverified":"dock identity unverified",
+                "scope_unverified":"system identity unverified","sidecar_not_captured":"market sidecar not captured before departure",
+                "invalid_commodity_list":"market commodity list invalid","invalid_commodity_row":"market commodity row invalid"}.get(state,"capture unavailable")
+            return (prefix+" · "+reason+suffix)[:180]
+        receipt=capture.market_receipt(preview.sources.get("market")) if capture else None
+        if not receipt:
+            reason="captured outside reporting boundary"
+        else:
+            reason={"pending":"queued","sending":"uploading","deferred":"retry scheduled","review":"upload needs review",
+                "unavailable":"receipt unavailable"}.get(receipt["state"],receipt["state"])
+            if receipt["state"]=="acknowledged":
+                reason=("stored by website" if receipt["reason"]=="snapshot_stored" else
+                        "website already holds same/newer snapshot" if receipt["reason"]=="snapshot_accepted_not_stored" else "website accepted")
+            elif receipt["state"] in ("pending","deferred") and not result.get("marketReportingEnabled"):
+                reason="queued; reporting paused"
+        return (prefix+" · "+reason+suffix)[:180]
+
     def summary(self):
         result=self.capture.summary() if self.capture is not None else inspect_live_outbox(self.root)
+        result["marketMessage"]=self._market_message(result)
         telemetry=self.telemetry
         capture=self.capture
         active=bool(telemetry is not None and capture is not None and capture.active

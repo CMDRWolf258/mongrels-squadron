@@ -3,6 +3,7 @@ from copy import deepcopy
 import json
 import math
 import os
+import re
 from inventory import stamp
 from navigation_observation import address, coordinates, label
 
@@ -15,6 +16,11 @@ KINDS=("bgs","facility_visit","facility","market")
 
 def text(value):
     return value.strip()[:256] if isinstance(value,str) else ""
+
+
+def station_type(value):
+    key=re.sub(r"[^a-z0-9]","",text(value).casefold())
+    return "odysseysettlement" if key in ("onfootsettlement","odysseysettlement","settlement") else key
 
 
 def integer(value):
@@ -88,6 +94,7 @@ class SnapshotPreview:
         self.system=None
         self.dock=None
         self.market_ref=None
+        self.market_status={"state":"waiting"}
         self.latest={}
         self.sources={}
         self.source_identity=None
@@ -96,6 +103,7 @@ class SnapshotPreview:
 
     def invalidate(self):
         self.system=self.dock=self.market_ref=None
+        self.market_status={"state":"scope_unverified"}
         self.latest.clear()
         self.sources.clear()
 
@@ -134,8 +142,19 @@ class SnapshotPreview:
             self.dock=self.market_ref=None
             self.retain("bgs",bgs(entry))
         if kind in ("Undocked","SupercruiseEntry","Docked"):
+            if self.market_ref is not None:
+                self.market_status={**self.market_status,"state":"sidecar_not_captured"}
             self.dock=self.market_ref=None
+        # Docked itself carries authoritative system identity. If a reader
+        # lost older arrival context, recover it here, but never overwrite
+        # conflicting known scope or invent coordinates.
+        if kind=="Docked" and self.system is None:
+            name,sid=text(entry.get("StarSystem")),address(entry.get("SystemAddress"))
+            if name and sid:
+                self.system={"name":name,"address":sid,"pos":coordinates(entry.get("StarPos"))}
         if not self.matches(entry):
+            if kind=="Market":
+                self.market_status={"state":"scope_unverified","station":text(entry.get("StationName")),"observedAt":entry["timestamp"]}
             return
         if kind=="Docked" or kind in ("Location","CarrierJump") and entry.get("Docked") is True:
             name,market,typ=text(entry.get("StationName")),address(entry.get("MarketID")),text(entry.get("StationType"))
@@ -174,10 +193,12 @@ class SnapshotPreview:
                     "latitude":lat,"longitude":lon})
         if kind=="Market":
             self.market_ref=None
+            self.market_status={"state":"dock_unverified","station":text(entry.get("StationName")),"observedAt":entry["timestamp"]}
             if (self.dock and address(entry.get("MarketID"))==self.dock["market"]
                     and ("StationName" not in entry or text(entry.get("StationName")).casefold()==self.dock["name"].casefold())
-                    and ("StationType" not in entry or text(entry.get("StationType")).casefold()==self.dock["type"].casefold())):
+                    and ("StationType" not in entry or station_type(entry.get("StationType"))==station_type(self.dock["type"]))):
                 self.market_ref={"timestamp":entry["timestamp"],"system":deepcopy(self.system),"dock":deepcopy(self.dock),"source":deepcopy(self.source_identity)}
+                self.market_status={"state":"waiting_sidecar","station":self.dock["name"],"observedAt":entry["timestamp"]}
                 if "Items" in entry:
                     self.resolve_market(entry)
 
@@ -188,19 +209,23 @@ class SnapshotPreview:
         dock,system=ref["dock"],ref["system"]
         if (address(entry.get("MarketID"))!=dock["market"]
                 or any(key in entry and text(entry.get(key)).casefold()!=expected.casefold()
-                       for key,expected in (("StationName",dock["name"]),("StarSystem",system["name"]),("StationType",dock["type"])))
+                       for key,expected in (("StationName",dock["name"]),("StarSystem",system["name"])))
+                or "StationType" in entry and station_type(entry.get("StationType"))!=station_type(dock["type"])
                 or "SystemAddress" in entry and address(entry["SystemAddress"])!=system["address"]):
             return
         items=entry.get("Items")
         if not isinstance(items,list) or not 1<=len(items)<=MAX_ROWS:
+            self.market_status={**self.market_status,"state":"invalid_commodity_list"}
             return
         rows=[]
         for item in items:
             if not isinstance(item,dict) or not text(item.get("Name") or item.get("Name_Localised")):
+                self.market_status={**self.market_status,"state":"invalid_commodity_row"}
                 return
             values={dest:integer(item.get(src)) for dest,src in (
                 ("meanPrice","MeanPrice"),("buyPrice","BuyPrice"),("sellPrice","SellPrice"),("supply","Stock"),("demand","Demand"))}
             if any(v is None for v in values.values()):
+                self.market_status={**self.market_status,"state":"invalid_commodity_row"}
                 return
             rows.append({"name":text(item.get("Name") or item.get("Name_Localised")),"nameLocalised":text(item.get("Name_Localised")),
                          "category":text(item.get("Category")),"categoryLocalised":text(item.get("Category_Localised")),**values})
@@ -210,6 +235,7 @@ class SnapshotPreview:
             "starPos":system["pos"],"station":dock["name"],"stationName":dock["name"],"stationType":dock["type"],
             "marketId":int(dock["market"]),"carrierDockingAccess":text(entry.get("CarrierDockingAccess")),"commodities":rows,
             **{key:dock[key] for key in ("maxLandingPadSize","stationControllingFaction","distanceToArrivalLs") if key in dock}})
+        self.market_status={"state":"captured","station":dock["name"],"observedAt":ref["timestamp"],"commodityCount":len(rows)}
         self.market_ref=None
 
     def resolve(self,directory):
@@ -230,4 +256,5 @@ class SnapshotPreview:
 
     def snapshot(self,unread):
         return {"historicalOnly":True,"reportingEnabled":False,"status":"recovering" if unread else "historical_preview",
-                "latest":{} if unread else deepcopy(self.latest),"sources":{} if unread else deepcopy(self.sources),"counts":dict(self.counts)}
+                "latest":{} if unread else deepcopy(self.latest),"sources":{} if unread else deepcopy(self.sources),"counts":dict(self.counts),
+                "marketStatus":{"state":"reader_catching_up"} if unread else deepcopy(self.market_status)}

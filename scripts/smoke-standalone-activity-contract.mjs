@@ -71,8 +71,8 @@ const matched=matchVerifiedActivity(actual,{orders:[order('source','Diaba','Mong
 assert.equal(matched.orderTotals.find(x=>x.orderId==='source')?.contribution,3);
 assert.equal(matched.orderTotals.find(x=>x.orderId==='secondary')?.contribution,2);
 const classifications=JSON.parse(execFileSync('python3',['scripts/qa_activity_receipts.py'],{input:JSON.stringify(receipts),encoding:'utf8'}));
-assert.deepEqual(classifications.map(x=>x.reason),['activity_normalized','activity_normalized','activity_normalized','activity_normalized','activity_normalized','activity_rejected','authorization_rejected','activity_excluded']);
-assert.deepEqual(classifications.map(x=>x.outcome),['simulated','simulated','simulated','simulated','simulated','review','review','review']);
+assert.deepEqual(classifications.map(x=>x.reason),['activity_normalized','activity_normalized','activity_normalized','activity_normalized','activity_normalized','activity_rejected','authorization_rejected','activity_excluded_no_reward']);
+assert.deepEqual(classifications.map(x=>x.outcome),['simulated','simulated','simulated','simulated','simulated','review','review','simulated']);
 console.log('Actual activity endpoint, owner-scoped KV, retry deduplication, mission INF and Scout receipt classification passed offline');
 
 // Diagnostic only: historical colonization identity may split one journal
