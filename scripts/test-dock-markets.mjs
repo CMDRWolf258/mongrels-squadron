@@ -3,6 +3,8 @@ import {DatabaseSync} from 'node:sqlite';
 import {createSession,SESSION_COOKIE} from '../lib/auth.js';
 import {finishFrontierFlow,getAccount,ensureAccessToken} from '../lib/frontier.js';
 import {dockMarketStatus,dockCommodities} from '../lib/dock-markets.js';
+import {saveInventory} from '../lib/station-stock.js';
+import {onRequestGet as searchStock} from '../functions/api/frontier/station-stock.js';
 import {onRequestPost as toggle} from '../functions/api/frontier/dock-markets.js';
 import {onRequestPost as ingest} from '../functions/api/operations/scout-ingest.js';
 import {onRequestPost as disconnect} from '../functions/api/frontier/disconnect.js';
@@ -21,7 +23,7 @@ const sql=new DatabaseSync(':memory:');
 const d1={prepare(query){
   const statement=sql.prepare(query);let args=[];
   return {bind(...values){args=values;return this;},async first(){return statement.get(...args)||null;},
-    async run(){return {meta:statement.run(...args)};}};
+    async all(){return {results:statement.all(...args)};},async run(){return {meta:statement.run(...args)};}};
 }};
 const store=new DatabaseSync(':memory:');
 const worker=new MemberActivityStore({storage:{
@@ -67,6 +69,22 @@ globalThis.fetch=async (url,init)=>{
   calls.push(path);
   if(mode==='429')return new Response('',{status:429});
   if(mode==='offline')throw Error('secret should never escape');
+  if(path==='/shipyard'){
+    if(mode==='yardDown')throw Error('offline');
+    const data={id:9901,name,systemName:system,commander:cmdr,shipId:'PRIVATE',balance:222,
+      ships:{shipyard_list:{first:{name:'PantherMkII',price:900,sku:'ELITE_V_PANTHER_MKII'},second:{name:'Type8'},third:{name:'Type8'}},
+        unavailable_list:[{name:'Cutter'}]},modules:{a:{name:'Int_Hyperdrive_Size5_Class5'},
+        b:{name:'Int_Hyperdrive_Overcharge_Size5_Class5',sku:'ELITE_HORIZONS_V_PLANETARY_LANDINGS'},
+        c:{name:'Int_Hyperdrive_Size4_Class5',sku:'PRIVATE'},d:{name:'PaintJob'},e:{name:'Int_PlanetApproachSuite'}}};
+    if(mode==='wrongYard')data.id=9902;
+    if(mode==='otherSystem')data.systemName='Stale';
+    if(mode==='staleYard')data.timestamp=stamp(-90000);
+    if(mode==='emptyYard'){data.ships={shipyard_list:[]};data.modules=null;}
+    if(mode==='partialYard'){data.ships.shipyard_list.first={};delete data.modules.a;}
+    if(mode==='fewerShips')delete data.ships.shipyard_list.first;
+    if(mode==='revokeStock')await preference(false);
+    return Response.json(data,{headers:{Date:new Date(now).toUTCString()}});
+  }
   const data=structuredClone(path==='/profile'?profile:market);
   if(path==='/profile'){
     if(mode==='pilot')data.commander.id=24;
@@ -74,6 +92,7 @@ globalThis.fetch=async (url,init)=>{
     if(mode==='undocked')data.commander.docked=false;
     if(mode==='station')data.lastStarport.name='Other';
     if(mode==='service')data.lastStarport.services={};
+    if(mode==='noServices')data.lastStarport.services={commodities:true};
   }else{
     assert.equal(path,'/market');
     if(mode==='mismatch')data.id=9902;
@@ -162,7 +181,107 @@ await dock();await finish();gate=null;
 assert.equal((await status()).last.result,'already_current');assert.equal((await stored()).observedAt,newer);
 now+=61000;mode='disabled';await dock();await finish();
 assert.equal((await status()).enabled,false);assert.equal((await stored()).observedAt,newer);
+// A price opt-in never enables inventories. Equipment can also run by itself.
+const equipmentStatus=()=>dockMarketStatus(env,owner,account,'equipment');
+const preference=(on,service='equipment',at=account.authorizedAt)=>toggle({env,
+  request:new Request(site+'/api/frontier/dock-markets',{method:'POST',headers:{Cookie:SESSION_COOKIE+'='+session,
+    Origin:site,'Content-Type':'application/json','X-Mongrels-Request':'mongrel-frontier'},
+    body:JSON.stringify({enabled:on,service,authorizedAt:at})})});
+async function stock(query,authenticated=true,expected=200){
+  const res=await searchStock({env,request:new Request(site+'/api/frontier/station-stock?'+new URLSearchParams(query),
+    {headers:authenticated?{Cookie:SESSION_COOKIE+'='+session}:{}})});
+  assert.equal(res.status,expected);
+  assert.match(res.headers.get('Cache-Control'),/no-store/);
+  return res.json();
+}
+const ship={kind:'ships',item:'panthermkii'};
+const moduleQuery={kind:'modules',item:'int_hyperdrive_size5_class5'};
+const checkStock=async query=>(await stock(query)).stations;
+assert.equal((await equipmentStatus()).enabled,false);
+await stock(ship,false,401);
+await stock({kind:'ships',item:'__proto__'},true,400);
+await stock({kind:'modules',item:'%_'},true,400);
+assert.deepEqual(await checkStock(ship),[]);
+assert.equal((await preference(true,'other')).status,400);
+assert.equal((await preference(true,'equipment','old')).status,409);
+assert.equal((await preference(true)).status,200);
+assert.equal((await status()).enabled,false);
+assert.equal((await equipmentStatus()).enabled,true);
+profile.lastStarport.services={shipyard:true,outfitting:'1',commodities:1};
+async function visitAgain(test,extra=pad){
+  mode=test;now+=61000;calls=[];await dock(extra);await finish();
+  return (await equipmentStatus()).last;
+}
+const firstStock=await visitAgain('');
+assert.deepEqual(calls,['/profile','/shipyard']);
+assert.equal(firstStock.result,'stored');
+assert.equal(firstStock.ships,2);assert.equal(firstStock.modules,2);
+assert.equal((await stock(ship)).label,'Panther Clipper Mk II');
+assert.equal((await stock(moduleQuery)).label,'5A Frame Shift Drive');
+assert.deepEqual(await checkStock({...ship,pad:'3',system:system.toUpperCase()}),
+  [{station:name,system,pad:3,observedAt:firstStock.observedAt}]);
+assert.equal((await checkStock({...ship,system:'Other'})).length,0);
+assert.equal((await checkStock({kind:'ships',item:'cutter'})).length,0);
+assert.equal((await checkStock({kind:'modules',item:'int_hyperdrive_size4_class5'})).length,0);
+const rawStock=JSON.stringify(sql.prepare('SELECT * FROM scout_station_stock_v1').all());
+for(const secret of ['PRIVATE','unavailable_list','secret','fixture-access',cmdr,'owner','commander','shipId','balance','price','sku'])
+  assert.ok(!rawStock.includes(secret),secret);
+assert.equal((await status()).enabled,false);
+await toggleFor(true);now+=61000;calls=[];
+await Promise.all([dock(pad),dock(pad)]);await finish();
+assert.deepEqual(calls.sort(),['/market','/profile','/shipyard']);
+assert.equal((await status()).last.result,'stored');
+assert.equal((await equipmentStatus()).last.result,'stored');
+assert.equal((await visitAgain('empty')).result,'stored');
+assert.equal((await status()).last.result,'invalid_market');
+// Already having direct prices must not suppress the independent inventory lookup.
+now+=61000;
+await recordScoutMarketSnapshot(env,{marketId,systemName:system,stationName:name,stationType:'OdysseySettlement',observedAt:stamp(-1000),
+  commodities:[{name:'Gold',supply:2,buyPrice:1,sellPrice:10,demand:0}]});
+mode='';calls=[];await dock(pad);await finish();
+assert.deepEqual(calls,['/profile','/shipyard']);
+assert.equal((await status()).last.result,'already_current');
+assert.equal((await equipmentStatus()).last.result,'stored');
+const lastGood=await checkStock(ship);
+const snapshotClaim=sql.prepare('SELECT * FROM scout_dock_equipment_v1 WHERE owner=?').get(owner);
+assert.equal(await saveInventory(d1,{marketId,system,stationName:name},now-90000,'ships',['type8'],snapshotClaim),false);
+assert.deepEqual(await checkStock(ship),lastGood);
+assert.equal(await saveInventory(d1,{marketId:'9909',system,stationName:'Old'},now-31*86400000,'ships',['panthermkii'],snapshotClaim),true);
+assert.deepEqual(await checkStock(ship),lastGood);
+assert.equal(sql.prepare("SELECT COUNT(*) AS total FROM scout_station_stock_v1 WHERE market='9909'").get().total,0);
+for(const [test,reason] of Object.entries({wrongYard:'identity',staleYard:'stale',emptyYard:'invalid_equipment',
+    otherSystem:'identity',noServices:'no_equipment',station:'lag',pilot:'identity',undocked:'lag',yardDown:'frontier'})){
+  assert.equal((await visitAgain(test)).result,reason,test);
+  assert.deepEqual(await checkStock(ship),lastGood);
+  if(test==='noServices')assert.ok(!calls.includes('/shipyard'));
+  if(test==='yardDown')assert.equal((await status()).last.result,'stored');
+}
+const partial=await visitAgain('partialYard');
+assert.equal(partial.result,'partial');
+assert.equal(partial.ships,null);assert.equal(partial.modules,1);
+assert.deepEqual(await checkStock(ship),lastGood);
+assert.deepEqual(await checkStock(moduleQuery),[]);
+assert.equal((await checkStock({kind:'modules',item:'int_hyperdrive_overcharge_size5_class5'})).length,1);
+profile.lastStarport.services={shipyard:1};
+const limited=await visitAgain('fewerShips');
+assert.equal(limited.result,'stored');assert.equal(limited.modules,null);
+assert.equal((await status()).last.result,'no_market');
+assert.deepEqual(await checkStock(ship),[]);
+assert.equal((await checkStock({kind:'modules',item:'int_hyperdrive_overcharge_size5_class5'})).length,1);
+assert.equal((await visitAgain('revokeStock')),null);
+assert.equal((await equipmentStatus()).enabled,false);
+await assert.rejects(saveInventory(d1,{marketId,system,stationName:name},now,'ships',['panthermkii'],snapshotClaim),/inventory_not_confirmed/);
+assert.deepEqual(await checkStock(ship),[]);
+assert.equal((await status()).enabled,true);
+await preference(true);profile.lastStarport.services={outfitting:true};
+assert.equal((await visitAgain('')).modules,2);
+assert.deepEqual(await checkStock(ship),[]);
+assert.equal((await status()).last.result,'no_market');
+profile.lastStarport.services={commodities:'1'};
+await toggleFor(false);
+console.log('Shipyard and outfitting: independent consent, dual collection, profile reuse, per-service replacement, filtering, privacy and search passed.');
 mode='';await toggleFor(true);now+=61000;account=await link();calls=[];
+assert.equal((await equipmentStatus()).enabled,false);
 assert.equal((await status()).enabled,false);now+=61000;await dock();await finish();assert.deepEqual(calls,[]);
 await toggleFor(true);now+=61000;
 await env.DAILY_ORDERS.put('frontier-account:'+owner,JSON.stringify({...account,accessExpiresAt:stamp(-1)}));

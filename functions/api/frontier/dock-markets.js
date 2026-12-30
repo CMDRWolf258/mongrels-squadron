@@ -9,15 +9,16 @@ export async function onRequestPost({request,env}){
   if(!sameOrigin(request)||!request.headers.get('Content-Type')?.startsWith('application/json'))
     return reply({ok:false,error:'request_validation_failed'},403);
   const body=await request.json().catch(()=>null);
-  if(typeof body?.enabled!=='boolean'||typeof body.authorizedAt!=='string')
+  const service=body?.service===undefined?'prices':body.service;
+  if(!['prices','equipment'].includes(service)||typeof body?.enabled!=='boolean'||typeof body.authorizedAt!=='string')
     return reply({ok:false,error:'invalid_preference'},400);
   try{
     const owner=auth.session.sub;
     const account=await getAccount(env,owner);
-    if(!await setDockMarkets(env,owner,account,body.enabled,body.authorizedAt))
+    if(!await setDockMarkets(env,owner,account,body.enabled,body.authorizedAt,service))
       return reply({ok:false,error:'account_changed'},409);
-    const status=await dockMarketStatus(env,owner,account);
+    const status=await dockMarketStatus(env,owner,account,service);
     if(status.enabled!==body.enabled)return reply({ok:false,error:'preference_unconfirmed'},503);
-    return reply({ok:true,dockMarkets:status});
+    return reply({ok:true,[service==='equipment'?'dockEquipment':'dockMarkets']:status});
   }catch{return reply({ok:false,error:'preference_unavailable'},503);}
 }

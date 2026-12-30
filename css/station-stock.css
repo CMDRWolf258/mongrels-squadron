@@ -1,0 +1,27 @@
+.page-trading .stock-panel{padding:clamp(16px,3vw,28px);background:#0d1920;border:1px solid #284654;border-radius:12px;color:#e5f2f4;overflow-wrap:anywhere}
+.stock-panel h2{margin:0 0 8px;font-size:clamp(1.4rem,3vw,2rem)}
+.stock-panel p:not(.eyebrow){max-width:78ch;color:#b7cbd4;line-height:1.5;margin:6px 0 15px}
+.stock-panel form{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.3fr) minmax(0,1.8fr);gap:14px;align-items:end;margin:22px 0}
+.stock-panel label{display:grid;min-width:0;gap:6px;color:#c4d7de;font-size:.88rem;font-weight:600}
+.stock-panel :is(input,select){box-sizing:border-box;min-width:0;width:100%;height:46px;padding:9px;border-radius:6px;background:#081116;border:1px solid #41616f;color:#e0f3f7;font-size:1rem;text-overflow:ellipsis}
+.stock-panel input::placeholder{color:#96adb8}
+.stock-panel button{min-height:46px}
+.stock-panel button:disabled{opacity:.58;cursor:default}
+.stock-panel :is(input,select,button,a):focus-visible{outline:2px solid #7ceaff;outline-offset:3px}
+.stock-panel [data-stock-status]{padding:12px 0;border-top:1px solid #2b454e;font-weight:600}
+.stock-panel ul{padding:0;list-style:none;margin:0}
+.stock-panel li{display:grid;grid-template-columns:minmax(0,2fr) 1fr 1.25fr;align-items:center;gap:12px;padding:14px 0;border-top:1px solid #2b454e}
+.stock-panel li :is(strong,span){display:block}
+.stock-panel li span,.stock-panel .stock-help{color:#b7cbd4;font-size:.9rem}
+.stock-panel a,.stock-panel time{color:#65e0ee}
+.stock-panel time{text-align:right}
+.stock-panel time span{margin-top:3px}
+@media(max-width:900px){
+  .stock-panel form{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .stock-panel label:nth-child(3),.stock-panel button{grid-column:1/-1}
+}
+@media(max-width:580px){
+  .stock-panel form{grid-template-columns:minmax(0,1fr);gap:10px}
+  .stock-panel li{grid-template-columns:1fr 1.5fr}
+  .stock-panel li>div{grid-column:1/-1}
+}

@@ -919,6 +919,80 @@ def verify_dock_market_controls(browser,url):
         s.close()
     print("Dock price opt-in, receipt refresh, disable and failure recovery passed")
 
+def verify_station_stock(browser,url):
+    for size in (SIZES[0],SIZES[2],SIZES[-1]):
+        s=Scenario(browser,url,size,modes={FEEDS["frontier"]:"hold"})
+        p=s.page
+        prefs={"available":True,"enabled":False,"authorizedAt":"fixture"}
+        state(p,"frontier","loading")
+        s.data[FEEDS["frontier"]].update(dockEquipment=prefs,
+            dockMarkets={"available":True,"enabled":True,"authorizedAt":"fixture"})
+        s.release(FEEDS["frontier"])
+        settled(s)
+        show_workspace(p,"connections")
+        changes=[]
+        def change(route):
+            req=route.request
+            assert req.method=="POST" and req.post_data_json=={"service":"equipment","enabled":not prefs["enabled"],"authorizedAt":"fixture"}
+            changes.append(req.post_data_json["enabled"])
+            prefs.update(enabled=changes[-1],last=None)
+            route.fulfill(json={"ok":True,"dockEquipment":prefs})
+        p.route("**/api/frontier/dock-markets",change)
+        toggle=p.locator("[data-equipment-toggle]")
+        toggle.click()
+        expect(toggle).to_have_text("Disable inventory reports")
+        expect(p.locator("[data-dock-toggle]")).to_have_text("Disable automatic prices")
+        prefs["last"]={"station":"Fixture Terminal","attempt":"2026-01-01T11:00:00Z","result":"stored","ships":2,"modules":45}
+        p.locator("[data-equipment-refresh]").click()
+        expect(p.locator("[data-equipment-result]")).to_contain_text("2 ships · 45 modules reported")
+        toggle.click()
+        expect(toggle).to_have_text("Enable inventory reports")
+        assert changes==[True,False]
+        trade_fixture(s)
+        searches=[]
+        def lookup(route):
+            from urllib.parse import parse_qs
+            assert route.request.method=="GET"
+            params=parse_qs(urlparse(route.request.url).query)
+            searches.append(params)
+            ship=params["kind"]==["ships"]
+            route.fulfill(json={"ok":True,"label":"Panther Clipper Mk II" if ship else "5A Frame Shift Drive (SCO)",
+              "stations":[{"station":"<b>Fixture Terminal</b>","system":"Diaba","pad":3,
+                           "observedAt":"2026-12-30T12:01:02Z"}] if ship else [],"more":False})
+        p.route("**/api/frontier/station-stock?*",lookup)
+        p.locator("[data-dock-equipment] a").click()
+        expect(p.locator('[data-trade-workspaces]')).to_have_attribute('data-trade-active','equipment')
+        form=p.locator("[data-stock-form]")
+        status=p.locator("[data-stock-status]")
+        expect(status).to_contain_text("Choose an item")
+        assert not searches
+        form.locator('[name=filter]').fill("Panther")
+        form.locator('[name=pad]').select_option("3")
+        form.locator('[name=system]').fill("Diaba")
+        form.locator("button").click()
+        expect(status).to_contain_text("Panther Clipper Mk II")
+        results=p.locator("[data-stock-results]")
+        expect(results).to_contain_text("<b>Fixture Terminal</b>")
+        expect(results).to_contain_text("Large pad")
+        assert results.locator("b").count()==0
+        assert searches==[{"kind":["ships"],"item":["panthermkii"],"system":["Diaba"],"pad":["3"]}]
+        form.locator('[name=kind]').select_option("modules")
+        expect(results).to_be_empty()
+        form.locator('[name=filter]').fill("5a fsd")
+        expect(form.locator('[name=item] option')).to_have_count(3)
+        form.locator('[name=item]').select_option("int_hyperdrive_overcharge_size5_class5")
+        form.locator("button").click()
+        expect(status).to_contain_text("No recent matching reports")
+        assert len(searches)==2 and searches[1]["item"]==["int_hyperdrive_overcharge_size5_class5"]
+        assert p.evaluate("document.documentElement.scrollWidth<=innerWidth+2")
+        trade_nav(p,"overview")
+        p.locator('.trade-tool-card[data-trade-link="equipment"]').click()
+        expect(form).to_be_visible()
+        assert len(searches)==2
+        s.valid()
+        s.close()
+    print("Shipyard and outfitting consent, mobile and desktop finder, variant selection and safe results passed")
+
 def verify_frontier_reconnect(browser,url):
     # A stale "connected" record must lead to the same OAuth flow as the
     # explicit Connect action, without redirecting on unrelated failures.
@@ -1353,6 +1427,7 @@ def verify_trade_roles(browser,url,out):
             expect(p.locator('[data-trade-notice]')).to_be_visible()
             expect(p.locator('#commodity-search')).not_to_be_visible()
             expect(p.locator('[data-trade-navigation] [data-trade-link="market"]')).not_to_be_visible()
+            expect(p.locator('[data-trade-navigation] [data-trade-link="equipment"]')).not_to_be_visible()
             assert s.calls["/api/trade-market/commodities"]==0,s.calls
             p.goto(url+"/trading/#colonization-jobs",wait_until="domcontentloaded")
             expect(p.locator('#construction-workspace')).to_be_visible()
@@ -1911,6 +1986,7 @@ def main():
         focused_baseline=bool(baseline and b"data-portal-view" in baseline["/member/"])
         if legacy:print("Baseline failure reproduction:",verify_baseline(browser,url,baseline))
         verify_independence(browser,url);verify_timeout(browser,url);verify_roles(browser,url);verify_frontier_reconnect(browser,url);verify_dock_market_controls(browser,url)
+        verify_station_stock(browser,url)
         verify_command_navigation(browser,url,args.output)
         verify_trade_roles(browser,url,args.output)
         capture_trade_geometry(browser,url,args.base_revision,args.output)

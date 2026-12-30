@@ -1,11 +1,12 @@
 <!doctype html>
-<html lang="en" data-trading-build="98">
+<html lang="en" data-trading-build="99">
 <head>
   <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#050607">
   <link rel="icon" href="../assets/images/branding/favicon-32x32.png?v=63" sizes="32x32" type="image/png"><link rel="icon" href="../assets/images/branding/favicon-16x16.png?v=63" sizes="16x16" type="image/png"><link rel="apple-touch-icon" href="../assets/images/branding/apple-touch-icon.png?v=63">
   <title>Trader's Outpost | The Mongrels</title><meta name="description" content="Mongrel strategic hauling and member-posted Elite Dangerous trade opportunities.">
   <link rel="stylesheet" href="../css/global.css?v=71"><link rel="stylesheet" href="../css/trading-colonization.css?v=4"><link rel="stylesheet" href="../css/hauling-planner.css?v=1"><link rel="stylesheet" href="../css/trade-market.css?v=9"><link rel="stylesheet" href="../css/commodity-sourcing.css?v=1"><link rel="stylesheet" href="../css/logistics-route-planner.css?v=2"><link rel="stylesheet" href="../css/trade-cg.css?v=1"><link rel="stylesheet" href="../css/trade-loops.css?v=3"><link rel="stylesheet" href="../css/trade-control.css?v=10">
   <link rel="stylesheet" href="../css/trade-workspaces.css?v=1">
+  <link rel="stylesheet" href="../css/station-stock.css?v=1">
 </head>
 <body class="visual-page page-trading">
 <header class="site-header"><div class="container nav-wrap"><a class="brand" href="../"><img src="../assets/images/branding/mongrels-logo.png" alt="Regiment of Imperial Mongrels logo"><span class="brand-text"><strong>The Mongrels</strong><span>Regiment of Imperial Mongrels</span></span></a><button class="menu-toggle" type="button" data-menu-toggle aria-label="Toggle navigation" aria-expanded="false">MENU</button><nav class="nav-links" data-nav><a href="../">Home</a><a href="../about/">About</a><a href="../operations/">Command</a><a href="../pvp/">PvP</a><a href="../trading/" aria-current="page">Trader's Outpost</a><a href="../ships/">Ships</a><a href="../projects/">Projects</a><a href="../carriers/">Carriers</a><a href="../guides/">Guides</a><a href="../gallery/">Gallery</a><a href="../recruitment/">Join Us</a></nav></div></header>
@@ -16,6 +17,7 @@
     <a href="#trade-overview" data-trade-link="overview">Overview</a>
     <a href="#commodity-search" data-trade-link="market" hidden>Commodity search</a>
     <a href="#trade-loops" data-trade-link="loops" hidden>Trade loops</a>
+    <a href="#station-stock" data-trade-link="equipment" hidden>Ships &amp; modules</a>
     <a href="#trade-routes" data-trade-link="routes">Route board</a>
     <a href="#construction-workspace" data-trade-link="colonization">Construction</a>
     <a href="#community-goals" data-trade-link="cg" hidden>Community goals</a>
@@ -32,6 +34,7 @@
       <div class="trade-tool-grid">
         <a class="trade-tool-card trade-tool-primary" href="#commodity-search" data-trade-link="market" hidden><span class="trade-tool-kind" aria-hidden="true">⌕</span><div><h3>Commodity search</h3><p>Find buy or sell markets. Compare price, supply, travel and observation age; plan multi-market sourcing.</p></div><span class="trade-tool-arrow" aria-hidden="true">→</span></a>
         <a class="trade-tool-card trade-tool-primary" href="#trade-loops" data-trade-link="loops" hidden><span class="trade-tool-kind" aria-hidden="true">↔</span><div><h3>Trade loop finder</h3><p>Compare two-leg and triangle loops, including faction-controlled stations.</p></div><span class="trade-tool-arrow" aria-hidden="true">→</span></a>
+        <a class="trade-tool-card" href="#station-stock" data-trade-link="equipment" hidden><span class="trade-tool-kind" aria-hidden="true">◇</span><div><h3>Ships &amp; modules</h3><p>Find a ship or an exact module variant reported by the squad.</p></div></a>
         <a class="trade-tool-card" href="#trade-routes" data-trade-link="routes"><span class="trade-tool-kind" aria-hidden="true">⇄</span><div><h3>Squad &amp; member routes</h3><p>Support strategic objectives, find credit routes or share your own.</p></div><span class="trade-tool-arrow" aria-hidden="true">→</span></a>
         <a class="trade-tool-card" href="#construction-workspace" data-trade-link="colonization"><span class="trade-tool-kind" aria-hidden="true">▦</span><div><h3>Colonization jobs</h3><p>Find colonization jobs, estimate shiploads and track verified hauling.</p></div><span class="trade-tool-arrow" aria-hidden="true">→</span></a>
         <a class="trade-tool-card" href="#community-goals" data-trade-link="cg" hidden><span class="trade-tool-kind" aria-hidden="true">◎</span><div><h3>Community goals</h3><p>View active CG operations and recommended supply routes.</p></div><span class="trade-tool-arrow" aria-hidden="true">→</span></a>
@@ -39,6 +42,26 @@
       </div>
     </div>
     <p class="trade-overview-caution">Market observations and posted prices may change. Confirm stock, pad access and observation age before committing cargo.</p>
+  </div>
+</section>
+<section class="section" data-trade-view="equipment" id="station-stock" hidden>
+  <div class="container">
+    <div class="stock-panel">
+      <p class="eyebrow">Squad observations · Frontier</p>
+      <h2>Ships &amp; modules</h2>
+      <p>Find stations where the squad saw a ship or module for sale in the last 30 days. Availability and unlock requirements can change.</p>
+      <form data-stock-form>
+        <label>Looking for<select name="kind"><option value="ships">Ship</option><option value="modules">Module</option></select></label>
+        <label>Filter the list<input name="filter" type="search" maxlength="100" placeholder="Panther Clipper" autocomplete="off"></label>
+        <label>Choose an item<select name="item" required></select></label>
+        <label>Exact system (optional)<input name="system" type="search" placeholder="All reported systems" maxlength="140"></label>
+        <label>Landing pad<select name="pad"><option value="0">Any or unknown</option><option value="1">Small or larger</option><option value="2">Medium or larger</option><option value="3">Large only</option></select></label>
+        <button type="submit" class="btn btn-primary">Find stations</button>
+      </form>
+      <p data-stock-status role="status" aria-live="polite">Select an item to search squad observations.</p>
+      <ul data-stock-results></ul>
+      <p class="stock-help"><a href="/member/#member-connections">Manage reporting in Connections</a> · Contributing is optional.</p>
+    </div>
   </div>
 </section>
 <section class="section trade-market-section" data-trade-view="market" id="commodity-search" data-trade-market hidden>
@@ -412,5 +435,6 @@
   });
 })();
 </script>
-<script src="../js/trade-workspaces.js?v=1"></script><script src="../js/site.js?v=64"></script><script src="../js/auth-ui.js?v=58"></script><script src="../js/carrier-staging.js?v=2"></script><script src="../js/logistics-route-planner.js?v=2"></script><script src="../js/logistics-integrated.js?v=1"></script><script src="../js/commodity-sourcing.js?v=5"></script><script src="../js/trade-market.js?v=19"></script><script src="../js/trade-cg.js?v=1"></script><script src="../js/trade-loops.js?v=7"></script><script src="../js/trading.js?v=87"></script><script src="../js/hauling-planner.js?v=1"></script><script src="../js/trading-colonization.js?v=10"></script><script src="../js/mongrel-assistant.js?v=63"></script>
+<script type="module" src="../js/station-stock.js?v=1"></script>
+<script src="../js/trade-workspaces.js?v=2"></script><script src="../js/site.js?v=64"></script><script src="../js/auth-ui.js?v=58"></script><script src="../js/carrier-staging.js?v=2"></script><script src="../js/logistics-route-planner.js?v=2"></script><script src="../js/logistics-integrated.js?v=1"></script><script src="../js/commodity-sourcing.js?v=5"></script><script src="../js/trade-market.js?v=19"></script><script src="../js/trade-cg.js?v=1"></script><script src="../js/trade-loops.js?v=7"></script><script src="../js/trading.js?v=87"></script><script src="../js/hauling-planner.js?v=1"></script><script src="../js/trading-colonization.js?v=10"></script><script src="../js/mongrel-assistant.js?v=63"></script>
 </body></html>

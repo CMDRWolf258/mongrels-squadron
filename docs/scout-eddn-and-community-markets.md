@@ -64,6 +64,47 @@ Run `node --experimental-sqlite --experimental-default-type=module scripts/test-
 for the simulated Frontier-to-loop path. All network responses in the
 docking qualification are fixtures.
 
+## Ships and modules on docking
+
+1. Connect Elite in Member Portal → Connections. Under Shipyard and outfitting
+   on docking choose Enable inventory reports. This applies only to the
+   linked commander. Automatic prices and public EDDN are separate settings.
+2. Keep Scout website reporting active. At the next eligible dock select
+   Refresh status to view the last inventory result. If both lookups are
+   enabled they share one profile check. A current market receipt skips only
+   the price lookup. Stock collection never requires a commodity market.
+3. Open Trader’s Outpost → Ships & modules, choose Ship or Module and filter
+   the catalogue. Select an exact variant, optionally choose the minimum
+   landing pad or an exact system, then select Find stations. All members
+   can search without contributing. Results show up to 50 recent reports.
+   Verify stock and access before travelling.
+
+The website requests /shipyard only for advertised shipyard or outfitting
+services. The linked commander, system, station, market ID, response time
+and reporting scope must match. Only shipyard_list and qualifying module
+symbols are used. Unavailable ships, personal or restricted variants,
+cosmetics, loadouts and raw CAPI responses are excluded. Presence is a
+recent observation. It cannot establish current stock or individual unlocks.
+If Frontier returns an empty or malformed service list, Scout leaves the
+previous observation in place with its original date. Opening the relevant
+panel in Elite may help Frontier populate future responses. Panel events for
+public EDDN remain independent of this private member search.
+
+The existing SCOUT_AUTH_DB binding holds a separate equipment preference and
+receipt per contributor. The inventory table keeps the latest usable snapshot
+per market ID and service, with no user identifier. Searches exclude records
+over 30 days old. Successful writes prune that service to 30 days and the
+latest 3,000 stations. Disabling clears the private receipt and stops new
+lookups. Shared stock remains subject to the normal retention period.
+Data structures initialize on opt-in. No new Worker binding or operator
+migration is required. Scout 483 supplies the existing Docked report, pad
+and system details. This change is website-only.
+
+English item identities are derived from EDCD/FDevIDs shipyard.csv and
+outfitting.csv. Source blob identifiers are pinned in
+js/station-stock-catalogue.js. That catalogue only supplies item names.
+No inventory availability is inferred from it.
+
 ## Website sources
 Trader's Outpost compares Spansh, Ardent Insight v2, and recent direct Scout
 observations. Commodity search supplements local-system and bounded radius
