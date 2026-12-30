@@ -28,6 +28,7 @@ def original_summary(cap):
                   receipts=states,awaitingReceipt=result["newReports"]-sum(states.values()))
     result.update(deliveryMode="live_release_gated",
                   reportingEnabled=cap._delivery_allowed() and not cap.send_blocked,
+                  marketReportingEnabled=cap._delivery_allowed() and (not cap.send_blocked or cap.market_only) and not cap.delivery_stop.is_set(),
                   uploadEligible=cap._delivery_allowed() and not cap.send_blocked,
                   websiteOwnershipVerified=False)
     if cap.connection is not None:
