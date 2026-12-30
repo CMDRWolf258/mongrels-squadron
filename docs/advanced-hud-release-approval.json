@@ -1,9 +1,9 @@
 {
   "schema": 1,
-  "reviewedRevision": "8b87cb04c7d69949dc5373060c316885393241ab",
+  "reviewedRevision": "6ddbeab2b36239e1be7e4548f61e076ff925d4e6",
   "scopeSHA256": "630102a5679a3b3860ea7d381c5e3529f9b079d866a88e3c042e5fdceb1ef745",
   "reviewer": "ChatGPT technical package review for CMDRWolf258; established owner-authorized routine coordinated qualified release workflow and reviewed unsigned channel",
-  "reviewRecord": "docs/advanced-hud-release-review-2026-12-29-shared-overlay-stability.md",
+  "reviewRecord": "docs/advanced-hud-release-review-2026-12-30-scoped-dispatch.md",
   "sourceCorrespondenceVerified": true,
   "noticesVerified": true,
   "replacementInstructionsVerified": true,
