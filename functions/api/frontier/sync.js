@@ -40,6 +40,7 @@ export async function syncFrontierAccount({
 }={}) {
   let account = await getAccount(env, userId);
   if (!account) return json({ok:false,error:'frontier_not_connected'}, {status:409,headers:privateHeaders()});
+  if(syncSource!=='auto'&&account.autoSyncReauthRequired) return json({ok:false,error:'frontier_reauthorization_required'}, {status:401,headers:privateHeaders()});
   const previousSyncAt=account.lastSyncAt||null;
 
   const currentOrders = await readCurrentOrderCycle(env);
@@ -292,7 +293,17 @@ export async function syncFrontierAccount({
   } catch (error) {
     console.error('Frontier journal sync failed', error);
     const code=String(error?.message||'');
-    const reauth=code.includes('reauthorization');
+    const reauth=code.includes('reauthorization')||code==='frontier_journal_401';
+    if(reauth){
+      // Keep verification history, but don't advertise a revoked account as
+      // usable. A concurrent reconnect must not be overwritten by this error.
+      try{
+        const latest=await getAccount(env,userId);
+        if(latest&&latest.authorizedAt===account.authorizedAt&&latest.refreshToken===account.refreshToken){
+          await saveAccount(env,userId,{...latest,autoSyncReauthRequired:true,lastAutoSyncError:'frontier_reauthorization_required'});
+        }
+      }catch(markError){console.error('Frontier reconnect state could not be saved',markError);}
+    }
     return json({ok:false,error:reauth?'frontier_reauthorization_required':'frontier_sync_failed'}, {status:reauth?401:502,headers:privateHeaders()});
   }
 }

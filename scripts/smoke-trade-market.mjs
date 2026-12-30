@@ -8,6 +8,7 @@ import {
   normalizeSpanshObservation,
   normalizeEdDataObservation,
   recordScoutMarketSnapshot,
+  readScoutMarketStations,
   searchTradeMarkets,
 } from '../lib/trade-market.js';
 import { defaultTradeControl } from '../lib/trade-intelligence.js';
@@ -28,7 +29,7 @@ class FakeKV {
 const marketScoutEnv={TRADES:new FakeKV()};
 const marketScoutNow=Date.now();
 const marketWrite=await recordScoutMarketSnapshot(marketScoutEnv,{
-  marketId:'scout-market-1',
+  marketId:'128000001',
   systemName:'Scout Market System',
   systemAddress:'123456789',
   starPos:[1,2,3],
@@ -52,8 +53,8 @@ assert.equal(marketWrite.commodityCount,1);
 assert.equal(marketScoutEnv.TRADES.map.size,1,'One station visit should use one direct Scout market KV write key before searches');
 
 const staleScoutMarketRow=[{
-  id:'scout-market-1',
-  market_id:'scout-market-1',
+  id:'128000001',
+  market_id:'128000001',
   name:'Lucky Exchange',
   type:'Orbis Starport',
   distance_to_arrival:1200,
@@ -85,6 +86,26 @@ assert.equal(directScoutSearch.results[0].distanceLy,0,'newer Scout market data 
 assert.equal(directScoutSearch.source,'Spansh + Mongrel Scout');
 assert.equal(directScoutSearch.results[0].systemCoordsSource,'scout');
 assert.deepEqual(['systemX','systemY','systemZ'].map(k=>directScoutSearch.results[0][k]),[1,2,3]);
+const staleReplay=await recordScoutMarketSnapshot(marketScoutEnv,{
+  marketId:'128000001',systemName:'Scout Market System',stationName:'Lucky Exchange',
+  observedAt:new Date(marketScoutNow-60000).toISOString(),commodities:[{name:'Gold',supply:1,demand:1}]
+});
+assert.equal(staleReplay.stored,false);
+assert.equal((await readScoutMarketStations(marketScoutEnv))[0].market[0].supply,7654);
+await assert.rejects(recordScoutMarketSnapshot({TRADES:{get:async()=>{throw Error('KV unavailable')},put:async()=>assert.fail('must not overwrite other markets')}},{
+  marketId:'128000001',systemName:'Scout Market System',stationName:'Lucky Exchange',
+  observedAt:new Date(marketScoutNow).toISOString(),commodities:[{name:'Gold',supply:1,demand:1}]
+}),/scout_market_storage_read_failed/);
+const directOnlyEnv={TRADES:new FakeKV()};
+await recordScoutMarketSnapshot(directOnlyEnv,{
+  marketId:'128000002',systemName:'Scout Market System',stationName:'Dodec',
+  stationType:'Dodec',maxLandingPadSize:3,stationControllingFaction:'Regiment of Imperial Mongrels',
+  observedAt:new Date(marketScoutNow).toISOString(),commodities:[{name:'Gold',supply:10,demand:100}]
+});
+const [directOnly]=await readScoutMarketStations(directOnlyEnv);
+assert.equal(directOnly.maxLandingPadSize,3);
+assert.equal(directOnly.stationControllingFaction,'Regiment of Imperial Mongrels');
+assert.equal(directOnly.systemX,null,'missing coordinates remain unknown');
 const geometryQuery={commodity:'Gold',direction:'buy'};
 for(const bad of [null,'',undefined,NaN,' ',false,Infinity]){
   const x=normalizeSpanshObservation({...staleScoutMarketRow[0],system_x:bad},geometryQuery);

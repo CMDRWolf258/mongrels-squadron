@@ -43,7 +43,7 @@
       if(frontierStatus)frontierStatus.hidden=true;
       return;
     }
-    const reauthDue=data?.account?.reauthDueAt&&Date.parse(data.account.reauthDueAt)<=Date.now();
+    const reauthDue=Boolean(data.requiresReauthorization||data.account?.autoSyncReauthRequired||(data.account?.reauthDueAt&&Date.parse(data.account.reauthDueAt)<=Date.now()));
     if(!data.connected||reauthDue){
       frontierConnect.hidden=false;
       frontierConnect.textContent=reauthDue?'Reconnect Elite':'Connect Elite';
@@ -79,6 +79,11 @@
         headers:{Accept:'application/json','X-Mongrels-Request':'mongrel-frontier'},
       });
       const payload=await response.json().catch(()=>({}));
+      if(['frontier_not_connected','frontier_reauthorization_required'].includes(payload.error)){
+        setFrontierStatus('Opening Frontier to connect your Elite account…');
+        location.assign('/api/frontier/login');
+        return;
+      }
       if(response.status===429){
         await load();
         return;

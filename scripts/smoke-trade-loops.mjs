@@ -199,6 +199,35 @@ assert.equal(freshA.stationControllingFaction,'Regiment of Imperial Mongrels','f
 assert.equal(freshA.maxLandingPadSize,3);
 assert.equal(freshA.distanceLy,0);
 
+// Albatross: demand threshold is about bulk sale pricing, not four-load supply.
+const bulkQuery=normalizeLoopSearch({startSystem:'Home',scope:'same',cargoCapacity:1234},control);
+const aBulk=station('A','Alpha','Home',0,0,[
+  row('Gold',{buy:100,supply:1300}),row('Silver',{sell:300,demand:4936})
+]);
+const safeBulk=station('B','Safe Demand','Home',0,0,[
+  row('Gold',{sell:200,demand:4936}),row('Silver',{buy:100,supply:1234})
+]);
+const lowBulk=station('C','Small Demand','Home',0,0,[
+  row('Gold',{sell:20000,demand:200}),row('Silver',{buy:100,supply:1234})
+]);
+const routes=optimizeTradeLoops([aBulk,safeBulk,lowBulk],bulkQuery);
+assert.equal(routes[0].legs[0].destinationStation,'Safe Demand');
+assert.equal(routes[0].bulkDemandQualified,true);
+assert.equal(routes[0].bulkPriceRisk,false);
+assert.equal(routes[0].legs[0].quantity,1234,'one shipload source supply is sufficient');
+const small=routes.find(route=>route.legs.some(leg=>leg.destinationStation==='Small Demand'));
+assert.ok(small,'small market must remain discoverable');
+assert.equal(small.bulkDemandQualified,false);
+assert.equal(small.bulkPriceRisk,true);
+assert.equal(small.legs.find(leg=>leg.destinationStation==='Small Demand').bulkSafeQuantity,50);
+assert.equal(optimizeTradeLoops([aBulk,safeBulk,lowBulk],{...bulkQuery,rankingMode:'profit_per_ton'})[0].signature,small.signature);
+const belowThreshold={...safeBulk,market:safeBulk.market.map(row=>row.commodity==='Gold'?{...row,demand:4935}:row)};
+assert.equal(optimizeTradeLoops([aBulk,belowThreshold],bulkQuery)[0].bulkPriceRisk,true);
+const staleSafe={...safeBulk,observedAt:staleTime};
+assert.equal(optimizeTradeLoops([aBulk,staleSafe,lowBulk],bulkQuery)[0].signature,small.signature,'fresh observed market first');
+const noCoords={...freshScout,marketId:'unknown',systemName:'Unknown',systemX:null,systemY:null,systemZ:null};
+assert.equal(mergeFreshestMarketStations([A,B],[noCoords],twoQuery).stations.some(station=>station.marketId==='unknown'),false);
+
 const html=readFileSync(new URL('../trading/index.html',import.meta.url),'utf8');
 assert.match(html,/data-trade-loops/);
 assert.match(html,/Trade Loop Finder/);
@@ -208,7 +237,7 @@ assert.match(html,/data-loop-threshold/);
 assert.match(html,/data-loop-mongrel-only/);
 assert.match(html,/Mongrel Faction Routes/);
 assert.match(html,/trade-loops\.css\?v=3/);
-assert.match(html,/trade-loops\.js\?v=6/);
+assert.match(html,/trade-loops\.js\?v=7/);
 
 const client=readFileSync(new URL('../js/trade-loops.js',import.meta.url),'utf8');
 assert.match(client,/\/api\/trade-loops\/search/);

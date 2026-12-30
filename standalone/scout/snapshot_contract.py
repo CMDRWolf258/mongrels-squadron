@@ -141,6 +141,17 @@ class SnapshotPreview:
             name,market,typ=text(entry.get("StationName")),address(entry.get("MarketID")),text(entry.get("StationType"))
             if name and market and typ:
                 self.dock={"name":name,"market":market,"type":typ}
+                pads=entry.get("LandingPads")
+                if isinstance(pads,dict):
+                    pad=max((n for n,k in ((1,"Small"),(2,"Medium"),(3,"Large"))
+                        if type(pads.get(k)) is int and pads[k]>0),default=0)
+                    if pad: self.dock["maxLandingPadSize"]=pad
+                faction=entry.get("StationFaction")
+                if isinstance(faction,dict) and text(faction.get("Name")):
+                    self.dock["stationControllingFaction"]=text(faction["Name"])
+                distance=number(entry.get("DistFromStarLS"))
+                if distance is not None:
+                    self.dock["distanceToArrivalLs"]=distance
         if kind in ("Docked","DockingRequested"):
             name,market,typ=text(entry.get("StationName")),address(entry.get("MarketID")),text(entry.get("StationType"))
             if name and market and typ:
@@ -164,7 +175,8 @@ class SnapshotPreview:
         if kind=="Market":
             self.market_ref=None
             if (self.dock and address(entry.get("MarketID"))==self.dock["market"]
-                    and text(entry.get("StationName")).casefold()==self.dock["name"].casefold()):
+                    and ("StationName" not in entry or text(entry.get("StationName")).casefold()==self.dock["name"].casefold())
+                    and ("StationType" not in entry or text(entry.get("StationType")).casefold()==self.dock["type"].casefold())):
                 self.market_ref={"timestamp":entry["timestamp"],"system":deepcopy(self.system),"dock":deepcopy(self.dock),"source":deepcopy(self.source_identity)}
                 if "Items" in entry:
                     self.resolve_market(entry)
@@ -174,9 +186,9 @@ class SnapshotPreview:
         if not ref or entry.get("event")!="Market" or stamp(entry.get("timestamp"))!=stamp(ref["timestamp"]):
             return
         dock,system=ref["dock"],ref["system"]
-        if (address(entry.get("MarketID"))!=dock["market"] or text(entry.get("StationName")).casefold()!=dock["name"].casefold()
-                or text(entry.get("StarSystem")).casefold()!=system["name"].casefold()
-                or text(entry.get("StationType")).casefold()!=dock["type"].casefold()
+        if (address(entry.get("MarketID"))!=dock["market"]
+                or any(key in entry and text(entry.get(key)).casefold()!=expected.casefold()
+                       for key,expected in (("StationName",dock["name"]),("StarSystem",system["name"]),("StationType",dock["type"])))
                 or "SystemAddress" in entry and address(entry["SystemAddress"])!=system["address"]):
             return
         items=entry.get("Items")
@@ -196,7 +208,8 @@ class SnapshotPreview:
         self.retain("market",{"version":1,"kind":"market","event":"Market","timestamp":ref["timestamp"],
             "system":system["name"],"systemName":system["name"],"systemAddress":int(system["address"]),
             "starPos":system["pos"],"station":dock["name"],"stationName":dock["name"],"stationType":dock["type"],
-            "marketId":int(dock["market"]),"carrierDockingAccess":text(entry.get("CarrierDockingAccess")),"commodities":rows})
+            "marketId":int(dock["market"]),"carrierDockingAccess":text(entry.get("CarrierDockingAccess")),"commodities":rows,
+            **{key:dock[key] for key in ("maxLandingPadSize","stationControllingFaction","distanceToArrivalLs") if key in dock}})
         self.market_ref=None
 
     def resolve(self,directory):

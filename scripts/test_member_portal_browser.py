@@ -875,6 +875,32 @@ def verify_timeout(browser,url):
     assert s.calls[FEEDS["orders"]]==1 and s.calls[FEEDS["carriers"]]==2 and s.calls[FEEDS["frontier"]]==2
     s.valid();s.close()
 
+def verify_frontier_reconnect(browser,url):
+    # A stale "connected" record must lead to the same OAuth flow as the
+    # explicit Connect action, without redirecting on unrelated failures.
+    s=Scenario(browser,url,SIZES[0])
+    p=s.page;settled(s);show_workspace(p,"connections")
+    login=[]
+    def auth_login(route):
+        login.append(route.request.url)
+        route.fulfill(body="Synthetic Frontier login",content_type="text/plain")
+    p.route("**/api/frontier/login",auth_login)
+    p.route("**/api/frontier/sync",lambda route:route.fulfill(status=401,json={"ok":False,"error":"frontier_reauthorization_required"}))
+    p.locator("[data-frontier-sync]").click()
+    p.wait_for_url("**/api/frontier/login")
+    assert len(login)==1,login
+    s.valid();s.close()
+    s=Scenario(browser,url,SIZES[0],modes={FEEDS["frontier"]:"hold"})
+    p=s.page;state(p,"frontier","loading")
+    s.data[FEEDS["frontier"]]["requiresReauthorization"]=True
+    s.release(FEEDS["frontier"])
+    state(p,"frontier","ready");show_workspace(p,"connections")
+    expect(p.locator("[data-frontier-card-badge]")).to_have_text("Reconnect required")
+    expect(p.locator("[data-frontier-card-connect]")).to_have_text("Reconnect Elite")
+    assert not visible(p,"[data-frontier-sync]")
+    s.valid();s.close()
+    print("Frontier manual reconnect and stale-connected badge passed")
+
 def verify_roles(browser,url):
     for access in ("public","no_access","member","officer","site_admin"):
         s=Scenario(browser,url,SIZES[1],access=access,onboarding=access=="member")
@@ -1840,7 +1866,7 @@ def main():
         legacy=bool(baseline and b"loadDashboardFeed" not in baseline["/js/member-dashboard.js"])
         focused_baseline=bool(baseline and b"data-portal-view" in baseline["/member/"])
         if legacy:print("Baseline failure reproduction:",verify_baseline(browser,url,baseline))
-        verify_independence(browser,url);verify_timeout(browser,url);verify_roles(browser,url)
+        verify_independence(browser,url);verify_timeout(browser,url);verify_roles(browser,url);verify_frontier_reconnect(browser,url)
         verify_command_navigation(browser,url,args.output)
         verify_trade_roles(browser,url,args.output)
         capture_trade_geometry(browser,url,args.base_revision,args.output)
