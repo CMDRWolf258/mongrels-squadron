@@ -122,6 +122,8 @@ class HudObservation:
         self.load_at=None
         self.last_dashboard_invalidation=None
         self.last_surface_invalidation=None
+        self.race_vehicle_revision=0
+        self.race_vehicle_transition=None
         self.ship_link_context=None
         self.ship_link_srv_id=None
         self.ship_link_commander=None
@@ -209,6 +211,21 @@ class HudObservation:
         if kind in ("LoadGame","ShipyardSwap","ShipyardBuy","ShipyardNew","Died","StartJump",
                     "FSDJump","CarrierJump","SupercruiseEntry","LeaveBody","ApproachBody","Shutdown"):
             self.last_surface_invalidation=when
+        # Race-only fence: do not reset ship/mining/display authority for NPC
+        # fighter launches or changes of the player-controlled vehicle.
+        expected=None
+        if kind=="LaunchFighter" and event.get("PlayerControlled") is True:
+            expected="fighter"
+        elif kind=="VehicleSwitch":
+            expected={"fighter":"fighter","mothership":"ship"}.get(str(event.get("To","")).casefold())
+        elif kind in ("DockFighter","FighterDestroyed") and self.race_vehicle_transition and self.race_vehicle_transition[1]=="fighter":
+            expected="not_fighter"
+        elif kind in ("LoadGame","ShipyardSwap","ShipyardBuy","ShipyardNew","Died","Embark",
+                      "Disembark","LaunchSRV","DockSRV","FSDJump","CarrierJump","Shutdown"):
+            self.race_vehicle_transition=None
+        if expected is not None:
+            self.race_vehicle_revision+=1
+            self.race_vehicle_transition=(when.isoformat(),expected,self.race_vehicle_revision)
         if kind=="Shutdown":
             self.reset()
             return
@@ -349,6 +366,7 @@ class HudObservation:
                 "loadAt":self.load_at.isoformat() if self.load_at else None,
                 "dashboardInvalidatedAt":self.last_dashboard_invalidation.isoformat() if self.last_dashboard_invalidation else None,
                 "shipLinkContext":self.ship_link_context,
+                "raceVehicleTransition":self.race_vehicle_transition,
                 "surfaceInvalidatedAt":self.last_surface_invalidation.isoformat() if self.last_surface_invalidation else None}
 
 def dashboard_projection(snapshot,ship,cargo,now=None):
@@ -474,3 +492,4 @@ def ship_display(snapshot,ship,cargo,now=None):
                 except (ValueError,TypeError,ArithmeticError):
                     pass
     return result
+

@@ -60,11 +60,27 @@ RACE_CACHE_AGE=.25
 
 
 def race_mode(source):
-    """Private race mode; a landed/gliding ship cannot sequence gates."""
-    vehicle=surface_vehicle(source)
-    if vehicle=="ship" and (source.get("Flags",0)&(1<<1) or source.get("Flags2",0)&(1<<12)):
+    """Race-only vehicle authority; never widen mining or navigation modes."""
+    flags=source.get("Flags");flags2=source.get("Flags2")
+    if type(flags) is not int or type(flags2) is not int or flags&SURFACE_UNSAFE_FLAGS or flags2&7:
+        return None,False
+    vehicle=("fighter" if flags&(1<<25) and not flags&((1<<24)|(1<<26))
+             else surface_vehicle(source))
+    if vehicle is not None and (flags2&(1<<12) or vehicle in ("ship","fighter") and flags&(1<<1)):
         return vehicle,False
     return vehicle,vehicle is not None
+
+
+RACE_VEHICLE_NAMES={"ship":"Ship","fighter":"Fighter","srv":"SRV"}
+
+
+def race_transition_matches(source,transition):
+    if transition is None:return True
+    boundary,expected,_=transition
+    when=stamp(source.get("timestamp"))
+    mode,_=race_mode(source)
+    return (when is not None and stamp(boundary) is not None and when>=stamp(boundary)
+            and (mode in ("ship","srv") if expected=="not_fighter" else mode==expected))
 
 
 def race_sample(base,mining,source,scope_token,observed,now):
@@ -76,7 +92,7 @@ def race_sample(base,mining,source,scope_token,observed,now):
     fix=qualified_fix({**base,"surfaceMining":mining,"surfaceRead":{"state":"live"}},0,base["commander"],now)
     if fix is None:return None
     when=stamp(source["timestamp"])
-    fix.update(commander=base["commander"],vehicle="Ship" if mode=="ship" else "SRV",eligible=eligible,
+    fix.update(commander=base["commander"],vehicle=RACE_VEHICLE_NAMES[mode],eligible=eligible,
                scopeToken=scope_token,sampleTime=observed,sourceTime=when.timestamp())
     if "heading" in mining:fix["heading"]=mining["heading"]
     if "altitude" in mining:
@@ -85,13 +101,13 @@ def race_sample(base,mining,source,scope_token,observed,now):
     return fix
 
 
-def race_authoring_sample(base,source,scope,generation,now):
+def race_authoring_sample(base,source,scope,generation,now,*,fence=0):
     """Explicit course capture from a stable, post-fence Status.json report.
 
     A stale timestamp alone does not make coordinates unusable as authored
     waypoints. This function cannot authorize practice or a HUD gate crossing.
     """
-    if not isinstance(source,dict) or surface_vehicle(source) is None or source.get("Flags2",0)&(1<<12):
+    if not isinstance(source,dict) or race_mode(source)[0] is None or source.get("Flags2",0)&(1<<12):
         return None
     if scope[5] is None:
         body=source.get("bodyName")
@@ -104,8 +120,8 @@ def race_authoring_sample(base,source,scope,generation,now):
     if fix is None:return None
     when=stamp(source["timestamp"])
     fix.update(commander=base["commander"],sourceTime=when.timestamp(),
-               reportedAgeSeconds=(now-when).total_seconds(),scopeToken=(generation,scope),
-               vehicle="Ship" if surface_vehicle(source)=="ship" else "SRV",eligible=race_mode(source)[1])
+               reportedAgeSeconds=(now-when).total_seconds(),scopeToken=(generation,fence,scope),
+               vehicle=RACE_VEHICLE_NAMES[race_mode(source)[0]],eligible=race_mode(source)[1])
     if "altitude" in mining:
         fix.update(altitude=mining["altitude"],
                    altitudeDatum="radius" if source["Flags"]&ALTITUDE_FROM_RADIUS else "terrain")
@@ -160,10 +176,10 @@ def surface_scope(snapshot,state,directory,previous=None):
         # A slower poll can precede the journal's embark/dock fence. Keep
         # only the unresolved *new* scope for a direct post-fence fix.
         # No prior fix crosses the boundary, and a fresh fast read is required.
-        return (*prefix,None,*suffix) if surface_vehicle(dashboard) else None
+        return (*prefix,None,*suffix) if race_mode(dashboard)[0] else None
     if isinstance(body,str) and body.casefold().startswith((system["name"]+" ").casefold()):
         return (*prefix,body.casefold(),*suffix)
-    if not body and surface_vehicle(dashboard):
+    if not body and race_mode(dashboard)[0]:
         # A live SRV or main-ship frame can temporarily omit body/position fields.
         # No new body is inferred; the fast reader must prove the full name.
         return (*prefix,previous_body,*suffix)
@@ -527,6 +543,7 @@ class HudBridge:
         self.race_read_at=None
         self.race_mode=None
         self.race_fence=0
+        self.race_transition=None
         self.race_target=None
         self.race_target_at=None
         self.server=None
@@ -824,6 +841,8 @@ class HudBridge:
                 self.race_target=None
                 self.race_target_at=None
             self.surface_scope=scope
+            transition=(snapshot.get("hudObservation") or {}).get("raceVehicleTransition") if state is not None else None
+            self._race_transition(transition)
             if self.published is None or not 0<=self.clock()-self.published<=MAX_AGE:
                 self.bookmarks.publish(None,None,None,None)
             bookmark_scope=self.bookmarks.publish(snapshot,state,self.reader_epoch,surface_directory)
@@ -921,6 +940,28 @@ class HudBridge:
                 return {"ok":False,"error":"standalone_journal_catchup","sessionId":self.session}
             return {"ok":False,"error":"standalone_state_unavailable"}
 
+    def _race_transition(self,transition):
+        # Called under the authority lock. The occurrence revision also
+        # detects an out-and-back switch between two Status.json reads.
+        if transition!=self.race_transition:
+            self.race_transition=transition
+            self.race_fence+=1
+            self.race_mode=None
+            self.race_fix=self.race_read_at=None
+            self.race_target=self.race_target_at=None
+
+    def _race_mode_fence(self,source,scope):
+        mode=(race_mode(source),str(source.get("bodyName") or scope[5]).casefold())
+        if mode!=self.race_mode:
+            self.race_fence+=1
+            self.race_mode=mode
+            self.race_fix=self.race_read_at=None
+            self.race_target=self.race_target_at=None
+
+    def race_context_token(self):
+        with self.lock:
+            return (self.surface_generation,self.race_fence,self.surface_scope)
+
     def read_state(self):
         # /state is read by the HUD every 200 ms. Read the tiny Status.json
         # independently of the slower GUI/journal/reporting poll. Disk I/O is
@@ -929,6 +970,7 @@ class HudBridge:
             with self.lock:
                 scope=self.surface_scope
                 generation=self.surface_generation
+                transition=self.race_transition
                 base=self.state
                 age=self.clock()-self.published if self.published is not None else None
             source=status_snapshot(scope[0]) if scope is not None and base is not None and age is not None and 0<=age<=MAX_AGE else None
@@ -1028,12 +1070,12 @@ class HudBridge:
                         reason="surface_unavailable"
                     # Fence observed mode/body transitions even if they occur
                     # between native race polls. Never retain altitude or fix.
-                    if file_status=="observed" and surface_time(source,scope[-1],now):
-                        mode=(race_mode(source),str(source.get("bodyName") or scope[5]).casefold())
-                        if mode!=self.race_mode:
-                            self.race_fence+=1
-                            self.race_mode=mode
-                    self.race_fix=race_sample(base,mining,source,(generation,self.race_fence,scope),observed,now)
+                    if transition==self.race_transition:
+                        if file_status=="observed" and surface_time(source,scope[-1],now):
+                            self._race_mode_fence(source,scope)
+                        if race_transition_matches(source,transition):
+                            self.race_fix=race_sample(base,mining,source,(generation,self.race_fence,scope),observed,now)
+                    self.race_read_at=observed
                     # Separate surface capture authority from the display.
                     # This changes neither journal freshness nor flight state.
                     base={**base,"surfaceDisplay":display,"surfaceMining":mining,
@@ -1067,18 +1109,27 @@ class HudBridge:
             with self.lock:
                 scope=self.surface_scope
                 generation=self.surface_generation
+                transition=self.race_transition
                 if scope is None or self.state is None or self.published is None or not 0<=self.clock()-self.published<=MAX_AGE:
                     return None
             source=status_snapshot(scope[0])
             with self.lock:
                 if (scope!=self.surface_scope or generation!=self.surface_generation
+                        or transition!=self.race_transition or not race_transition_matches(source,transition)
                         or self.state is None or self.published is None or not 0<=self.clock()-self.published<=MAX_AGE):
                     return None
                 prior=self.surface_sample
                 if prior is not None and prior[0]==scope:
                     before=stamp(prior[2].get("timestamp"));current=stamp(source.get("timestamp"))
                     if before is not None and current is not None and current<before:return None
-                return race_authoring_sample(self.state,source,scope,generation,datetime.now(timezone.utc))
+                fix=race_authoring_sample(self.state,source,scope,generation,datetime.now(timezone.utc),fence=self.race_fence)
+                if fix is None:return None
+                # Acquire the same body and control-mode fence as a live read,
+                # without creating a live observation or renewing its lease.
+                scope=self.surface_scope=fix["scopeToken"][2]
+                self._race_mode_fence(source,scope)
+                fix["scopeToken"]=(generation,self.race_fence,scope)
+                return fix
 
     def race_observation(self):
         """Private native consumer; reuse the HUD's most recent disk read."""

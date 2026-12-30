@@ -3,7 +3,7 @@ Never sequences gates, infers camera pose, or exposes private course geometry.
 """
 import math
 from race_runtime import vector,angle,dot
-from race_courses import same_body
+from race_courses import same_body,AIRCRAFT
 
 TARGET_LEASE=.8
 FINISH_LEASE=3.
@@ -22,7 +22,7 @@ def project(target,fix,scope,now):
     if not target or target["scopeToken"]!=scope:return None
     result={k:target[k] for k in ("runId","phase","lap","laps","index","count","vehicle","system","body","elapsed")}
     p=target["gate"]
-    result.update(state="waiting",datum=p.get("altitudeDatum") if target["vehicle"]=="Ship" else "horizontal",
+    result.update(state="waiting",datum=p.get("altitudeDatum") if target["vehicle"] in AIRCRAFT else "horizontal",
                   gateRadius=p["radius"])
     if target["phase"]=="finished":
         result["state"]="finished";return result

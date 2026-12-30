@@ -7,10 +7,10 @@ from copy import deepcopy
 from uuid import uuid4
 import math
 
-from race_courses import identity,normalize,FIELDS,same_body,preview,number
+from race_courses import identity,normalize,FIELDS,same_body,preview,number,AIRCRAFT
 
 MAX_GAP=5.0
-MAX_SPEED={"Ship":2500.,"SRV":150.}
+MAX_SPEED={"Ship":2500.,"Fighter":2500.,"SRV":150.}
 MAX_RUN=86400.
 
 def dot(a,b):return sum(x*y for x,y in zip(a,b))
@@ -85,9 +85,9 @@ def prepare_course(course):
         raise ValueError(f"Add at least {minimum} checkpoints before practice.")
     if radius is None:
         raise ValueError("Capture a checkpoint with the planet radius before practice.")
-    if model["vehicle"]=="Ship":
+    if model["vehicle"] in AIRCRAFT:
         for p in model["checkpoints"]:
-            if "altitudeDatum" not in p:raise ValueError("Set an altitude reference and height for every ship gate.")
+            if "altitudeDatum" not in p:raise ValueError("Set an altitude reference and height for every flight gate.")
             if p["altitudeDatum"]=="radius" and radius+p["altitude"]<=0:
                 raise ValueError("A fixed-height gate must be above the planet center.")
     return model,radius,gates(model)
@@ -113,7 +113,7 @@ class RaceRun:
             if fix is not None or not self.matches(approach):
                 raise ValueError("Arm in the matching race vehicle on this course body, out of glide and not landed.")
             token=approach.get("scopeToken")
-            if not isinstance(token,tuple) or len(token)!=2:
+            if not isinstance(token,tuple) or len(token)!=3:
                 raise ValueError("Waiting for verified race position.")
             self.pending_scope=token
             self.token=self.last=self.last_seen=None
@@ -162,7 +162,7 @@ class RaceRun:
             if fix is None:return
             token=fix.get("scopeToken")
             if (not self.matches(fix) or not isinstance(token,tuple) or len(token)!=3
-                    or (token[0],token[2])!=self.pending_scope):
+                    or token!=self.pending_scope):
                 self.abort("Body, vehicle or journal session changed — re-arm.");return
             self.pending_scope=None
             self.token=token;self.last=deepcopy(fix)
@@ -224,7 +224,7 @@ class RaceRun:
         after=-1.
         for _ in range(len(self.gates)+1):
             gate=self.gates[self.next_index]
-            if self.course["vehicle"]=="Ship":
+            if self.course["vehicle"] in AIRCRAFT:
                 datum=gate[0]["altitudeDatum"]
                 if a.get("altitudeDatum")!=datum or b.get("altitudeDatum")!=datum:
                     self.reason="Waiting for matching altitude reference ("+datum+"). Gate not credited."
