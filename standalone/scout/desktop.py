@@ -527,8 +527,20 @@ class Desktop:
         public={"eddn":eddn.view()} if eddn is not None else {}
         service=getattr(self,"deck_credential_check",None)
         if service is not None:
-            service.poll(self.deck_identity_scope())
-            return {**public,**service.view(),"hudConnected":self.hud_bridge is not None,"hudRestoring":bool(self.restore_pending),"hudApplication":hud_application,"hudApplicationChannel":launch_channel()}
+            scope=self.deck_identity_scope()
+            bridge=getattr(self,"hud_bridge",None)
+            gap=None
+            if scope is None and bridge is not None:
+                with bridge.lock:gap=bridge.catchup_scope_locked()
+            # An incomplete same-owner append does not revoke the saved-token
+            # verification or discard the read cache. Never present it as
+            # current authority: explicit checks/refresh still require scope.
+            if gap is not None and service.can_pause((self.generation,gap[1])):
+                view=service.paused_view()
+            else:
+                service.poll(scope)
+                view=service.view()
+            return {**public,**view,"hudConnected":self.hud_bridge is not None,"hudRestoring":bool(self.restore_pending),"hudApplication":hud_application,"hudApplicationChannel":launch_channel()}
         # File presence only: do not decrypt credentials for dashboard rendering.
         from website_credentials import CredentialStore,RavenCredentialStore
         return {**public,"hudConnected":self.hud_bridge is not None,"hudRestoring":bool(self.restore_pending),"hudApplication":hud_application,"hudApplicationChannel":launch_channel(),
@@ -798,6 +810,11 @@ class Desktop:
                     from operations_view import dashboard_bridge_view
                     state=dashboard_bridge_view(bridge.state,bridge.receipt_confirmed_locked())
                     preview_state={**state,**{k:bridge.state.get(k) for k in ("shipDisplay","ship")}}
+                elif bridge.catchup_scope_locked() is not None:
+                    state=preview_state={"journalCatchup":True}
+                # Bounded process-local counters, not raw journals or telemetry.
+                state={**(state or {}),"connectionGaps":dict(bridge.connection_gaps)}
+                preview_state={**preview_state,"connectionGaps":dict(bridge.connection_gaps)}
         age=(datetime.now(timezone.utc)-self.last_poll_at).total_seconds() if self.last_poll_at else None
         dialog=getattr(self,"statistics_dialog",None)
         if dialog is not None and not dialog.closed:

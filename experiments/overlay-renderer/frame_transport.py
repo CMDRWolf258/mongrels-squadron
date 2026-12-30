@@ -35,7 +35,7 @@ MAX_AGE=5.0
 OFFLINE={"schema":1,"connected":False,"currentSystem":None}
 # Display-only transient marker; never carries telemetry or authority.
 PAUSED={**OFFLINE,"presentationPaused":True}
-PAUSE_AGE=2.0
+PAUSE_AGE=5.0
 PASSIVE_PAUSE_FIELDS=("own","survey","cargo","miningSession","carrier","logistics","mission","trade","scoutBoard","scoutNearby","localIntel","bounties","miningIntel","notes","activityFocus")
 PASSIVE_PAUSE_PANELS=frozenset(PASSIVE_PAUSE_FIELDS+("explorationSummary","exobiology","bodyIntelligence","discoveryLog","survey"))
 
@@ -277,6 +277,7 @@ class LatestFrame:
         self.received=None
         self.closed=False
         self.presentation_live=None
+        self.presentation_live_at=None
         self.presentation_pause_at=None
     def push(self,raw):
         # The normal producer emits canonical sanitized bytes. For an exact
@@ -287,6 +288,8 @@ class LatestFrame:
             if self.closed: return False
             if type(raw) is bytes and self.wire is not None and raw==self.wire:
                 self.received=self.clock()
+                if self.presentation_pause_at is None and self.presentation_live is not None:
+                    self.presentation_live_at=self.received
                 return True
         try:
             frame=decode(raw,self.limit)
@@ -301,7 +304,7 @@ class LatestFrame:
             if self.closed: return False
             now=self.clock()
             if self.received is None or not 0<=now-self.received<=PAUSE_AGE:
-                self.presentation_live=self.presentation_pause_at=None
+                self.presentation_live=self.presentation_live_at=self.presentation_pause_at=None
             self.frame=canonical
             self.wire=wire if raw==wire else None
             self.received=now
@@ -310,20 +313,21 @@ class LatestFrame:
             else:
                 self.presentation_pause_at=None
                 self.presentation_live=canonical if frame.get("connected") is True else None
+                self.presentation_live_at=now if self.presentation_live is not None else None
             return True
     def invalidate(self):
         with self.lock:
             self.frame=None
             self.wire=None
             self.received=None
-            self.presentation_live=self.presentation_pause_at=None
+            self.presentation_live=self.presentation_live_at=self.presentation_pause_at=None
     def close(self):
         with self.lock:
             self.closed=True
             self.frame=None
             self.wire=None
             self.received=None
-            self.presentation_live=self.presentation_pause_at=None
+            self.presentation_live=self.presentation_live_at=self.presentation_pause_at=None
     def presentation_snapshot(self):
         """Atomically read freshness token and the bounded pause predecessor.
 
@@ -337,9 +341,12 @@ class LatestFrame:
                 self.frame=None
                 self.wire=None
                 self.received=None
-                self.presentation_live=self.presentation_pause_at=None
+                self.presentation_live=self.presentation_live_at=self.presentation_pause_at=None
                 return None,None
-            pause=self.presentation_live if self.presentation_pause_at is not None and 0<=now-self.presentation_pause_at<=PAUSE_AGE else None
+            # The child cannot extend the grace by repeated paused frames.
+            # Bound it to the last genuinely connected frame, even if the
+            # parent transport stalls immediately before catch-up.
+            pause=self.presentation_live if self.presentation_pause_at is not None and self.presentation_live_at is not None and 0<=now-self.presentation_live_at<=PAUSE_AGE else None
             return self.frame,pause
 
     def _current_canonical(self):

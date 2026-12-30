@@ -21,6 +21,7 @@ MESSAGES={
     "invalid":"Saved website token is invalid.",
     "journal_identity_unverified":"Wait for a complete current journal observation.",
     "checking":"Checking saved website identity…",
+    "journal_catchup":"Journal catching up; saved identity check retained. Live verification paused.",
     "commander_matched":"Saved website token matches the current commander.",
     "commander_mismatch":"Website identity does not match the current commander.",
     "invalid_or_revoked":"Website rejected the saved token.",
@@ -269,6 +270,16 @@ class SavedCredentialCheck:
         if self.feed_at is not None and not 0<=self.clock()-self.feed_at<=FEED_TTL:
             self.feed=self.feed_at=None
             self.feed_status="expired"
+
+    def can_pause(self,scope):
+        """Only retain a check already bound to this exact local owner."""
+        return safe_scope(scope) and any(record is not None and record[0]==scope
+                                         for record in (self.verified,self.pending))
+
+    def paused_view(self):
+        return {**self.view(),"websiteStatus":"journal_catchup","websiteMessage":MESSAGES["journal_catchup"],
+                "websiteVerified":False,"feedStatus":"journal_catchup",
+                "feedMessage":FEED_MESSAGES["journal_catchup"],"feed":None}
 
     def view(self):
         # File presence is not DPAPI validity or ownership. The verified state
