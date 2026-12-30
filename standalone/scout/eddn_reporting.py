@@ -321,6 +321,7 @@ class EddnReporter:
         self.market_key = None
         self.market_status = ""
         self.last_success = ""
+        self.status_scope = None
         self.status = "Waiting for fresh Elite observations" if self.enabled else "Sharing disabled"
         self.sent = self.dropped = 0
 
@@ -336,6 +337,7 @@ class EddnReporter:
                 self.market_status = ""
                 self.pending.clear()
                 self.generation += 1
+                self.status_scope = None
                 self.status = "Sharing disabled"
                 self.lock.notify_all()
         prefs, state = _read_preferences(self.root)
@@ -361,6 +363,9 @@ class EddnReporter:
                 self.extra = False
                 self.extra_epoch += 1
                 self.pending = deque(job for job in self.pending if job[0] == self.generation)
+                if isinstance(self.status_scope, tuple):
+                    self.status_scope = None
+                    self.status = "Waiting for fresh Elite observations"
                 self.lock.notify_all()
         prefs, state = _read_preferences(self.root)
         if state != "loaded" or prefs.get("eddnSharing") is not True or prefs.get("eddnUploaderId") != self.ident:
@@ -413,7 +418,9 @@ class EddnReporter:
                 previous = self.pending[index][1]
                 if priority(previous) != 2 or previous["message"].get("marketId") != msg.get("marketId"):
                     continue
-                if stamp(previous["message"]["timestamp"]) > stamp(msg["timestamp"]):
+                previous_time = stamp(previous["message"]["timestamp"])
+                observed = stamp(msg["timestamp"])
+                if previous_time > observed or (attempt and previous_time == observed):
                     self._receipt(payload, "Skipped — newer prices queued")
                     self.dropped += 1
                     return False
@@ -473,6 +480,7 @@ class EddnReporter:
                     self.dropped += 1
                     self._receipt(payload, "Expired before delivery")
                     continue
+                self.status_scope = scope
                 self.status = "Sending community observation"
                 self._receipt(payload, "Sending")
             try:

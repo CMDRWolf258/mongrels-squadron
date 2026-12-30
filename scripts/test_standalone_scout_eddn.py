@@ -278,6 +278,26 @@ def extra_observations(root):
     reporter.close()
 
 
+def revoke_during_send(root):
+    started, finish = threading.Event(), threading.Event()
+    def transport(payload):
+        started.set()
+        finish.wait(5)
+        return 503
+    reporter = EddnReporter(root, capable=True, transport=transport)
+    reporter.set_enabled(True)
+    reporter.set_extra(True)
+    reporter.enqueue("dockinggranted/1", event("DockingGranted"), "4.0", "r111", reporter.extra_scope())
+    assert started.wait(2) and reporter.view()["status"].startswith("Sending")
+    reporter.set_extra(False)
+    assert reporter.view()["enabled"] and reporter.view()["status"].startswith("Waiting")
+    finish.set()
+    reporter.enqueue("journal/1", event("Location"), "4.0", "r111", reporter.scope())
+    wait_for(lambda: reporter.view()["status"].startswith("EDDN unavailable"))
+    assert len(reporter.pending) == 1 and reporter.pending[0][0] == reporter.scope()
+    reporter.close()
+
+
 def queue_pressure(root):
     gate, started = threading.Event(), threading.Event()
     calls = []
@@ -331,7 +351,10 @@ def queue_pressure(root):
 with TemporaryDirectory() as temp:
     extra_observations(Path(temp))
 with TemporaryDirectory() as temp:
+    revoke_during_send(Path(temp))
+with TemporaryDirectory() as temp:
     queue_pressure(Path(temp))
+print("Extra EDDN observations, receipt isolation, in-flight revocation and queue pressure passed")
 
 # Explicit non-Live/beta gates and malformed snapshot rejection.
 assert market_rows([{"Name":"$gold_name;","BuyPrice":1}]) is None
