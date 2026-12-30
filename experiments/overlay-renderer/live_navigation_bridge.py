@@ -516,7 +516,7 @@ class NavigationPreview:
                 try:
                     frame=capture_panels(self.app,self.surface,combat=self.combat,carrier=self.carrier,logistics=self.logistics,inventory=self.inventory,operations=self.operations,intel=self.intel,local_intel=self.local_intel,alerts=self.alerts,selected=self.selected,activity_modes=self.activity_modes,focus_latch=self.focus_latch,profile=self.studio_profile) if self.studio_visible() else OFFLINE
                     if not self.studio_visible(): frame=OFFLINE
-                    if frame.get("connected") is not True: self.focus_latch.reset()
+                    if frame.get("connected") is not True and frame!=PAUSED: self.focus_latch.reset()
                 except (AttributeError,TypeError,ValueError,OverflowError):
                     frame=OFFLINE
                     self.focus_latch.reset()

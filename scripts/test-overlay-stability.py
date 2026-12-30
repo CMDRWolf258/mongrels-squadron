@@ -143,6 +143,17 @@ for stop in ("offline","invalid","eof","stale"):
     else:tick(3)
     box.push(paused)
     assert gui.current()==wire.OFFLINE,stop
+# A producer recovery interleaved with the GUI read cannot manufacture a
+# hard offline frame between a valid pause token and its predecessor.
+box,gui=reader();box.push(live);box.push(paused)
+snapshot=box.presentation_snapshot
+def interleave():
+    pair=snapshot()
+    box.push(live)
+    return pair
+with patch.object(box,"presentation_snapshot",side_effect=interleave):
+    assert gui.current()["presentationPaused"]
+assert gui.current()["connected"] and not gui.current().get("presentationPaused")
 # All ordinary data panels use stable identity scopes; measurement updates,
 # timestamp refreshes and new totals cannot restart native visibility.
 from qt_live_combat import bounty_scope

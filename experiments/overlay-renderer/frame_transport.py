@@ -324,25 +324,26 @@ class LatestFrame:
             self.wire=None
             self.received=None
             self.presentation_live=self.presentation_pause_at=None
-    def _current_canonical(self):
-        """Return an immutable, freshness-checked display snapshot token."""
+    def presentation_snapshot(self):
+        """Atomically read freshness token and the bounded pause predecessor.
+
+        Two independent lock acquisitions would allow recovery between the
+        token and predecessor read, manufacturing an offline frame.
+        """
         with self.lock:
-            age=self.clock()-self.received if self.received is not None else None
+            now=self.clock()
+            age=now-self.received if self.received is not None else None
             if self.closed or self.frame is None or age is None or not math.isfinite(age) or not 0<=age<=MAX_AGE:
                 self.frame=None
                 self.wire=None
                 self.received=None
                 self.presentation_live=self.presentation_pause_at=None
-                return None
-            return self.frame
+                return None,None
+            pause=self.presentation_live if self.presentation_pause_at is not None and 0<=now-self.presentation_pause_at<=PAUSE_AGE else None
+            return self.frame,pause
 
-    def paused_source(self,token):
-        with self.lock:
-            if (not self.closed and token==self.frame and self.presentation_live is not None
-                    and self.presentation_pause_at is not None
-                    and 0<=self.clock()-self.presentation_pause_at<=PAUSE_AGE):
-                return self.presentation_live
-            return None
+    def _current_canonical(self):
+        return self.presentation_snapshot()[0]
 
     def current(self):
         # Preserve the public, independently mutable copy contract.
@@ -397,12 +398,11 @@ class RendererFrameReader:
         return self.mailbox.closed
 
     def current(self):
-        token=self.mailbox._current_canonical()
+        token,source=self.mailbox.presentation_snapshot()
         if token!=self._token:
             self._view=_freeze(json.loads(token) if token is not None else OFFLINE)
             self._token=token
         if self._view==PAUSED:
-            source=self.mailbox.paused_source(token)
             if source!=self._pause_source:
                 self._pause_source=source
                 frame=json.loads(source) if source is not None else OFFLINE
@@ -415,8 +415,9 @@ class RendererFrameReader:
                     self._pause_view=_freeze(passive)
                 else:self._pause_view=_freeze(OFFLINE)
             return self._pause_view
-        self._pause_source=None
-        self._pause_view=_freeze(OFFLINE)
+        if self._pause_source is not None:
+            self._pause_source=None
+            self._pause_view=_freeze(OFFLINE)
         return self._view
 
 def read_stream(stream,mailbox):
