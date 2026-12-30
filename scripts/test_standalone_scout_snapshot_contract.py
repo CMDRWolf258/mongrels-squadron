@@ -75,6 +75,11 @@ p=SnapshotPreview()
 p.observe("Pilot",arrival)
 p.observe("Pilot",{**dock,"StationFaction":{"Name":"Regiment of Imperial Mongrels"},
                    "LandingPads":{"Large":2,"Medium":3},"DistFromStarLS":515})
+assert p.latest["facility_visit"]["maxLandingPadSize"]==3
+assert p.latest["facility_visit"]["starPos"]==[1,2,3]
+p.observe("Pilot",{**dock,"event":"DockingRequested"})
+assert "maxLandingPadSize" not in p.latest["facility_visit"]
+assert "starPos" not in p.latest["facility_visit"]
 p.observe("Pilot",event("Market",MarketID=42))
 p.resolve_market({**full,"MarketID":43})
 assert "market" not in p.latest

@@ -1,6 +1,6 @@
 """Independent, opt-in, live-journal-only EDDN publisher.
 
-Protocol: EDCD/EDDN live commodity/3, outfitting/2, shipyard/2, journal/1.
+Protocol: EDCD/EDDN live station, journal and exploration schemas.
 No credentials, raw journals, history replay or blocking network on the reader.
 """
 from collections import deque
@@ -26,6 +26,11 @@ MAX_AGE = 300
 MAX_SIDE = 4 * 1024 * 1024
 MAX_QUEUE = 128
 SCHEMAS = {"Market": "commodity/3", "Outfitting": "outfitting/2", "Shipyard": "shipyard/2"}
+SURVEY_SCHEMAS = {
+    "FSSDiscoveryScan": "fssdiscoveryscan/1", "FSSAllBodiesFound": "fssallbodiesfound/1",
+    "FSSBodySignals": "fssbodysignals/1", "NavBeaconScan": "navbeaconscan/1",
+    "ScanBaryCentre": "scanbarycentre/1",
+}
 SYSTEM_EVENTS = {"Location", "FSDJump", "CarrierJump"}
 # Deliberately project public fields, including nested objects, rather than pass
 # through arbitrary fields introduced in later Elite patches.
@@ -68,6 +73,47 @@ def symbol(value):
 def coords(value):
     return isinstance(value, list) and len(value) == 3 and all(
         type(x) in (int, float) and math.isfinite(x) for x in value)
+
+
+def survey_message(event, system, flags):
+    """Project only public observations from the current, confirmed system."""
+    kind = event["event"]
+    title, address, pos = system
+    if (not integer(event.get("SystemAddress")) or event["SystemAddress"] != address
+            or any(event.get(k, title) != title for k in ("StarSystem", "SystemName"))
+            or "StarPos" in event and (not coords(event["StarPos"]) or event["StarPos"] != pos)):
+        return None
+    system_key = "SystemName" if kind in ("FSSDiscoveryScan", "FSSAllBodiesFound") else "StarSystem"
+    public = {"timestamp": event["timestamp"], "event": kind, "SystemAddress": address,
+              system_key: title, "StarPos": list(pos), **flags}
+    # In particular, Progress is personal to this commander and forbidden.
+    fields = {"FSSDiscoveryScan": ("BodyCount", "NonBodyCount"), "FSSAllBodiesFound": ("Count",),
+              "NavBeaconScan": ("NumBodies",)}.get(kind, ("BodyID",))
+    for field in fields:
+        if not integer(event.get(field)):
+            return None
+        public[field] = event[field]
+    if kind == "FSSBodySignals":
+        signals = event.get("Signals")
+        if not isinstance(signals, list) or not 0 < len(signals) <= 128:
+            return None
+        public["Signals"] = []
+        for signal in signals:
+            if (not isinstance(signal, dict) or not name(signal.get("Type"))
+                    or not integer(signal.get("Count"))):
+                return None
+            public["Signals"].append({"Type": signal["Type"], "Count": signal["Count"]})
+        if name(event.get("BodyName")):
+            public["BodyName"] = event["BodyName"]
+    elif kind == "ScanBaryCentre":
+        for field in ("SemiMajorAxis", "Eccentricity", "OrbitalInclination", "Periapsis",
+                      "OrbitalPeriod", "AscendingNode", "MeanAnomaly"):
+            if field in event:
+                value = event[field]
+                if type(value) not in (int, float) or not math.isfinite(value):
+                    return None
+                public[field] = value
+    return public
 
 
 def pick_scalar(data, keys):
@@ -340,6 +386,10 @@ class EddnCollector:
             if isinstance(event.get("LandingPads"), dict):
                 public["LandingPads"] = pick_scalar(event["LandingPads"], ("Small","Medium","Large"))
             reporter.enqueue("journal/1", public, self.version, self.build, scope)
+        elif kind in SURVEY_SCHEMAS:
+            public = survey_message(event, self.system, self.flags)
+            if public is not None:
+                reporter.enqueue(SURVEY_SCHEMAS[kind], public, self.version, self.build, scope)
         elif kind in ("Scan", "SAASignalsFound"):
             # An address from the actual record must agree with the current
             # system before adding name/position (no guessed cross-system scans).
@@ -386,9 +436,9 @@ class EddnCollector:
                 continue
             if not isinstance(data, dict) or data.get("event") != kind or data.get("timestamp") != timestamp or data.get("StarSystem") != system or data.get("StationName") != dock[0] or data.get("MarketID") != dock[1]:
                 continue
-            del self.pending[kind]
             items = station_items(kind, data)
             if items is not None:
+                del self.pending[kind]
                 reporter.enqueue(SCHEMAS[kind], {"timestamp": timestamp, "systemName": system,
                     "stationName": dock[0], "marketId": dock[1], **self.flags, **items},
                     self.version, self.build, scope)

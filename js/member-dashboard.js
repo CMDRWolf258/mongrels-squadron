@@ -212,6 +212,7 @@
     }
     if(key==='frontier'){
       if(state==='ready')return;
+      renderDockMarkets(null);
       const badge=$('[data-frontier-card-badge]'),detail=$('[data-frontier-card-status]');
       const panelBadge=$('[data-frontier-badge]'),result=$('[data-frontier-result]');
       const label=state==='loading'?'Checking…':'Unavailable';
@@ -361,6 +362,15 @@
       <p class="member-scout-note" data-frontier-result role="status">Checking your Frontier connection status.</p>
       <p class="member-scout-note">Sync Activity retrieves verified journal activity. Station prices, supply and demand update separately when Scout reports a Commodity Market observation.</p>
       <button class="btn btn-ghost member-feed-retry" type="button" data-feed-retry="frontier" hidden>Retry connection status</button>
+      <section class="frontier-scout-box" data-dock-markets hidden>
+        <strong>Station prices on docking</strong>
+        <p class="member-scout-note">With Scout website reporting active, let the squadron website check your docked location with Frontier and share station prices, stock and demand in Trader’s Outpost. This setting is separate from public EDDN sharing.</p>
+        <div class="frontier-scout-actions">
+          <button class="btn btn-ghost" type="button" data-dock-toggle hidden>Enable automatic prices</button>
+          <button class="btn btn-ghost" type="button" data-dock-refresh>Refresh status</button>
+        </div>
+        <p class="member-scout-note" data-dock-result role="status" style="overflow-wrap:anywhere"></p>
+      </section>
 
       <div class="frontier-scout-actions" id="live-scout-setup">
         <a class="btn btn-ghost" href="/mongrel-tools/#quick-start">Mongrel Tools Setup</a>
@@ -502,6 +512,7 @@
     const activityItems=recentCount+matchCount;
     if(activityCount)activityCount.textContent=`${activityItems} item${activityItems===1?'':'s'} ▾`;
     if (!badge) return;
+    renderDockMarkets(payload.connected?payload.dockMarkets:null);
     const cardBadge=$('[data-frontier-card-badge]'),cardStatus=$('[data-frontier-card-status]');
     const showActivity=$('.frontier-scout-activity');
     badge.dataset.feedState='ready';
@@ -621,7 +632,60 @@
     });
   }
 
+  let dockState=null;
+  function renderDockMarkets(state){
+    dockState=state;
+    const box=$('[data-dock-markets]'),button=$('[data-dock-toggle]'),line=$('[data-dock-result]');
+    if(!box||!button||!line)return;
+    box.hidden=!state;
+    if(!state){line.textContent='';return;}
+    const enabled=state.enabled===true;
+    button.disabled=false;
+    button.hidden=(!state.available&&!enabled)||!state.authorizedAt||typeof state.enabled!=='boolean';
+    button.textContent=enabled?'Disable automatic prices':'Enable automatic prices';
+    if(!state.available){
+      line.textContent='Automatic lookup unavailable. Open the Commodity Market to send a direct Scout report.';
+      return;
+    }
+    if(!enabled){line.textContent='Off. Opening the Commodity Market still works.';return;}
+    const last=state.last;
+    if(!last){line.textContent='On. Waiting for the next eligible Scout docking report.';return;}
+    const messages={
+      checking:'Checking Frontier…', stored:(last.commodityCount||0)+' commodities updated',
+      already_current:'An equal or newer market report is already on file.',
+      no_market:'Frontier reported no commodity service.', lag:'Frontier still shows a different dock or an undocked ship.',
+      stale:'Frontier returned an older observation.', identity:'Commander or station could not be verified.',
+      renewing:'Another Frontier renewal is in progress.',
+      access:'Frontier access expired. Use Sync Activity or reconnect Elite.',
+      rate_limited:'Frontier requested a pause.', changed:'The reporting connection changed.',
+      invalid_market:'The market data was incomplete.', storage:'Market storage did not confirm this report.',
+      interrupted:'The last check did not finish.', frontier:'Frontier did not return a usable response.'
+    };
+    const details=messages[last.result]||'Market check unavailable.';
+    const fallback=['checking','stored','already_current','no_market'].includes(last.result)?'':' Open the Commodity Market for a direct Scout report.';
+    line.textContent='On · '+last.station+' · '+frontierDate(last.observedAt||last.attempt)+' · '+details+fallback;
+  }
   function bindFrontierActions() {
+    $('[data-dock-refresh]')?.addEventListener('click',()=>loadDashboardFeed('frontier'));
+    $('[data-dock-toggle]')?.addEventListener('click',async event=>{
+      const state=dockState,button=event.currentTarget;
+      if(!state||button.disabled||button.hidden)return;
+      button.disabled=true;
+      try{
+        const res=await fetch('/api/frontier/dock-markets',{method:'POST',credentials:'same-origin',cache:'no-store',
+          headers:{'Content-Type':'application/json','X-Mongrels-Request':'mongrel-frontier'},
+          body:JSON.stringify({enabled:!state.enabled,authorizedAt:state.authorizedAt})});
+        const data=await res.json();
+        if(!res.ok||!data.ok||data.dockMarkets?.enabled!==!state.enabled)throw Error('unconfirmed');
+        if(dockState===state)renderDockMarkets(data.dockMarkets);
+        else await loadDashboardFeed('frontier');
+      }catch{
+        if(dockState===state){
+          $('[data-dock-result]').textContent='Change unconfirmed. Refresh status before trying again.';
+          button.hidden=true;
+        }
+      }
+    });
     document.querySelector('[data-frontier-sync]')?.addEventListener('click',async event=>{
       const button=event.currentTarget;button.disabled=true;button.textContent='Syncing…';
       let reconnect=false;

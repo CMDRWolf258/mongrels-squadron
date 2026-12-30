@@ -171,3 +171,6 @@ assert.equal(full.status,503);assert.equal(full.body.error,'scout_market_capacit
 assert.equal((await report(snap(1001,new Date(now+500).toISOString(),2345))).body.stored,true);
 assert.equal(env.TRADES.map.get(LEGACY_SCOUT_MARKETS_KEY),originalKV);
 console.log('Transactional market storage: authenticated migration, exact fingerprints, concurrency, SQL rollback, acknowledgment gating, restart, scoped reads, 300+ retained stations, real route refresh, capacity and outage passed.');
+
+// Exercise the docking path through the same durable storage qualification.
+await import('./test-dock-markets.mjs');

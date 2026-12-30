@@ -10,9 +10,12 @@ The uploader ID is a random installation-specific identifier. Public records
 may disclose which systems and ports have been observed. The EDDN relay
 obfuscates uploader IDs; never treat public galaxy observations as private.
 
-Initial coverage: Live journal Market.json commodity/3, Outfitting.json
+Coverage includes Live journal Market.json commodity/3, Outfitting.json
 outfitting/2, Shipyard.json shipyard/2; journal/1 Docked, Location, FSDJump,
-CarrierJump, Scan and SAASignalsFound. Public fields are explicitly projected
+CarrierJump, Scan and SAASignalsFound. Scout also publishes the v1 schemas for
+FSSDiscoveryScan, FSSAllBodiesFound, FSSBodySignals, NavBeaconScan and
+ScanBaryCentre with a confirmed current system. Personal FSS progress, raw
+routes and localized fields are excluded. Public fields are explicitly projected
 and sidecars must match event timestamp, station, system and MarketID.
 Live append qualification is independent of the website writer; historic
 replay, unsupported game modes, malformed snapshots and legacy/beta versions
@@ -22,9 +25,44 @@ HTTP 400/426, and exposes accepted/pending/dropped counts. Actual EDDN
 acceptance does not guarantee when any downstream service ingests a record.
 
 Journal-derived station market, shipyard and outfitting updates require
-opening the respective game panels. Automatic dock-triggered CAPI collection,
-additional EDDN schemas, and downstream service-specific integrations are
-separate parity work. Do not run two community publishers for the same session.
+opening the respective game panels. Scout checks for matching panel files
+before clearing a dock during a quick undock. Files arriving after departure
+cannot be attached to the next visit. Avoid two publishers for the same feed.
+
+## Automatic prices for Trader’s Outpost
+
+1. Connect Elite in Member Portal → Connections and keep Scout website reporting active.
+2. Under Station prices on docking, choose Enable automatic prices. This is
+   optional per member and Frontier authorization. Reconnecting requires a
+   new opt-in. Turning this off clears the most recent lookup receipt.
+3. Dock at an ordinary station in a system where Scout can report a visit.
+   A live Docked receipt from Scout 480 or later starts a background check.
+   Docking requests, carriers, megaships, construction ships, old visits,
+   unsupported scopes and log replays do not trigger a lookup.
+4. Choose Refresh status to see the last attempt. This reads the receipt
+   without requesting prices. Run a new search in Trader’s Outpost to see
+   the latest available observations. If the check failed, opening the
+   Commodity Market still supplies the direct Scout observation.
+
+The website needs the existing SCOUT_AUTH_DB binding, linked Frontier account
+and writable durable market store. Preferences and the last outcome use
+one row per participating member in D1. Renewal of expired Frontier access
+uses a short conditional claim per member to coordinate with journal sync.
+The lookup does not run the journal sync or change the last activity time.
+
+Scout visits must be within 90 seconds. The website allows one lookup per
+minute per opt-in and waits until seven seconds after docking for Frontier
+to settle. It checks /profile and /market against the linked commander,
+system and station, accepts a recent response timestamp or HTTP Date, and
+rejects incomplete rows. Direct observations from the visit take priority
+when present at the storage checks. The durable writer rejects older reports.
+The website never sends these Frontier responses to EDDN. Public EDDN
+station reports still require the corresponding panels. Direct Inara and
+EDSM integrations remain separate work.
+
+Run `node --experimental-sqlite --experimental-default-type=module scripts/test-scout-market-storage.mjs`
+for the simulated Frontier-to-loop path. All network responses in the
+docking qualification are fixtures.
 
 ## Website sources
 Trader's Outpost compares Spansh, Ardent Insight v2, and recent direct Scout
