@@ -264,7 +264,8 @@ def project(snapshot,bridge,*,bridge_open=False,reporting_capable=False,age=None
     elif runtime.get("reportingEnabled") is True and current:
         website=service("Website reporting","Active","good","Qualified local writer; see receipts")
     elif runtime:
-        website=service("Website reporting","Paused","warn",human(runtime.get("status"),"Review reporting"))
+        website=service("Website reporting","Activity paused" if runtime.get("marketReportingEnabled") else "Paused","warn",
+            "Direct markets active; activity needs review" if runtime.get("marketReportingEnabled") else human(runtime.get("status"),"Review reporting"))
     elif snap.get("websiteRestorePending") is True:
         website=service("Website reporting","Restoring","muted","Waiting for the same qualified journal.")
     else:
@@ -376,4 +377,4 @@ def project(snapshot,bridge,*,bridge_open=False,reporting_capable=False,age=None
         "mining":[human(mining.get("status"),"Waiting"),metric(mining.get("refinedTons")," t"),metric(mining.get("refinedPerHour")," t/h"),metric(mining.get("outputValue")," Cr")],
         "exploration":[human(sv,"Not enabled"),metric(exploration.get("knownBodies")),metric(exploration.get("personallyMappedBodies")),metric(exploration.get("confirmedSalesLifetime")," Cr")],
         "navigation":[name(nav.get("destination")),name(nav.get("nextSystem")),metric(nav.get("remainingTargets")),human(nav.get("completionStatus"),"No completion receipt")],
-        "reportDetail":("Local outbox totals, not current session rewards" if counts is not None else "Local outbox not yet available")}
+        "reportDetail":name(runtime.get("marketMessage"),"Local outbox totals, not current session rewards" if counts is not None else "Local outbox not yet available")}

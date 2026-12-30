@@ -684,3 +684,124 @@ with TemporaryDirectory() as tmp:
     db.close()
     cap.connection=None
 print("Live market priority, deferred receipt ordering, and non-market order passed")
+
+# The server explicitly excludes some legitimate activity (e.g. carrier
+# trading). It is acknowledged without a reward; unrelated reporting proceeds.
+from report_delivery import classify
+assert classify("activity",{},200,b'{"ok":true,"accepted":true,"received":1,"normalized":0,"excluded":1,"rejected":0}').reason=="activity_excluded_no_reward"
+assert classify("facility_visit",{},403,b'{"ok":false,"error":"system_not_authorized"}').reason=="snapshot_outside_authorized_scope"
+assert classify("market",{},403,b'{"ok":false,"error":"system_not_authorized"}').outcome=="review"
+assert classify("market",{},401,b'{"ok":false,"error":"invalid_scout_token"}').outcome=="review"
+assert classify("market",{},503,b'{"ok":false,"error":"storage_unavailable"}').outcome=="deferred"
+assert classify("activity",{},503,b'{"ok":false,"error":"storage_unavailable"}').outcome=="review"
+
+# One poll sees Market and Undocked. Its stable exact sidecar must be captured
+# before the later event clears docking context; no stale/mismatched sidecars.
+with TemporaryDirectory() as tmp:
+    root=Path(tmp)
+    path=root/"Journal.2026-12-13T100000.01.log"
+    append(path,event("Fileheader",part=1,gameversion="4.0"),
+        event("LoadGame",Commander="Pilot"),event("Location",StarSystem="Diaba",SystemAddress=123,
+        Docked=True,StationName="Port",StationType="Coriolis",MarketID=42))
+    reader=JournalReader(root,shadow_surveyor=Shadow())
+    clock=[datetime(2026,12,13,10,0,5,tzinfo=timezone.utc)]
+    cap=CutoverCapture(root/"prefs",lambda:clock[0])
+    cap.arm(reader,reader.poll())
+    clock[0]=datetime(2026,12,13,10,0,10,tzinfo=timezone.utc)
+    market=event("Market",7,StarSystem="Diaba",StationName="Port",StationType="Coriolis",MarketID=42)
+    (root/"Market.json").write_text(json.dumps({**market,"Items":[{"Name":"gold","MeanPrice":10,"BuyPrice":5,
+        "SellPrice":15,"Stock":100,"Demand":50}]}),encoding="utf-8")
+    append(path,market,event("Undocked",8,MarketID=42))
+    reader.poll()
+    assert cap.connection.execute("SELECT COUNT(*) FROM reports WHERE kind='market'").fetchone()[0]==1
+    assert reader.snapshot_preview.market_status["state"]=="captured"
+    cap.close()
+print("Market fast-departure capture and explicit excluded/scope receipts passed")
+
+# Market-only continuation cannot replay ordered activity, cannot activate
+# telemetry/mission authority, and cannot continue after an auth failure.
+with TemporaryDirectory() as tmp:
+    root=Path(tmp)
+    path=root/"Journal.2026-12-13T100000.01.log"
+    append(path,event("Fileheader",part=1,gameversion="4.0"),event("LoadGame",Commander="Pilot"),
+        event("Location",StarSystem="Diaba",SystemAddress=123,Docked=True,StationName="Port",StationType="Coriolis",StationFaction={"Name":"Mongrels"},MarketID=42))
+    reader=JournalReader(root,shadow_surveyor=Shadow())
+    clock=[datetime(2026,12,13,10,0,5,tzinfo=timezone.utc)]
+    factory=Mock()
+    response=factory.return_value.getresponse.return_value
+    response.getheader.return_value="application/json"
+    with patch("live_reporting.LIVE_RELEASE_ENABLED",True),patch("live_reporting._get",return_value=({"status":"ok"},{"ownerId":"test-owner","commander":"Pilot"})):
+        transport=WebsiteTransport("mscout_"+"x"*43,"Pilot",handoff_confirmed=True,connection_factory=factory)
+        cap=LiveDeliveryCapture(root/"prefs",lambda:clock[0],transport=transport)
+        cap.arm(reader,reader.poll())
+        append(path,event("RedeemVoucher",6,Type="bounty",Amount=200,Faction="Mongrels"),
+            event("RedeemVoucher",7,Type="bounty",Amount=300,Faction="Mongrels"))
+        clock[0]=datetime(2026,12,13,10,0,10,tzinfo=timezone.utc)
+        reader.poll()
+        response.status=400
+        response.read.return_value=b'{"ok":false,"error":"invalid_activity"}'
+        outcome=cap.tick_delivery(); assert outcome=="review" and cap.send_blocked and cap.market_only,(outcome,cap.summary(),cap.connection.execute("SELECT kind FROM reports").fetchall())
+        assert not cap.summary()["reportingEnabled"] and cap.summary()["marketReportingEnabled"]
+        market=event("Market",8,StarSystem="Diaba",StationName="Port",StationType="Coriolis",MarketID=42)
+        (root/"Market.json").write_text(json.dumps({**market,"Items":[{"Name":"gold","MeanPrice":10,"BuyPrice":5,
+            "SellPrice":15,"Stock":100,"Demand":50}]}),encoding="utf-8")
+        append(path,market)
+        reader.poll()
+        clock[0]=datetime(2026,12,13,10,0,46,tzinfo=timezone.utc)
+        response.status=200
+        response.read.return_value=json.dumps({"ok":True,"accepted":True,"kind":"market","stored":True,
+            "marketId":"42","station":"Port","system":"Diaba","updatedAt":market["timestamp"],"commodityCount":1}).encode()
+        assert cap.tick_delivery()=="acknowledged"
+        assert cap.market_receipt(reader.snapshot_preview.sources["market"])=={"state":"acknowledged","reason":"snapshot_stored"}
+        assert cap.summary()["outboxStates"]=={"acknowledged":1,"pending":1,"review":1}
+        worker=ReportingWorker(root/"prefs")
+        worker.capture,worker.reader=cap,reader
+        assert "stored by website" in worker.summary()["marketMessage"]
+        assert worker.mining_authority() is None
+        clock[0]=datetime(2026,12,13,10,1,22,tzinfo=timezone.utc)
+        assert cap.tick_delivery()=="review" # pending activity remains blocked
+        assert factory.return_value.request.call_count==2,factory.return_value.request.call_args_list
+        market=event("Market",49,StarSystem="Diaba",StationName="Port",StationType="Coriolis",MarketID=42)
+        (root/"Market.json").write_text(json.dumps({**market,"Items":[{"Name":"gold","MeanPrice":10,"BuyPrice":5,
+            "SellPrice":15,"Stock":100,"Demand":50}]}),encoding="utf-8")
+        append(path,market)
+        reader.poll()
+        response.status=401
+        response.read.return_value=b'{"ok":false,"error":"invalid_scout_token"}'
+        assert cap.tick_delivery()=="review"
+        assert not cap.market_only and not cap.summary()["marketReportingEnabled"]
+        worker.close()
+print("Known non-market rejection isolates independent market delivery, exact receipt and auth stop passed")
+
+with TemporaryDirectory() as tmp:
+    root=Path(tmp)
+    path=root/"Journal.2026-12-13T100000.01.log"
+    append(path,event("Fileheader",part=1,gameversion="4.0"),event("LoadGame",Commander="Pilot"),
+        event("Location",StarSystem="Diaba",SystemAddress=123,Docked=True,StationName="Port",StationType="Coriolis",StationFaction={"Name":"Mongrels"},MarketID=42))
+    reader=JournalReader(root,shadow_surveyor=Shadow())
+    clock=[datetime(2026,12,13,10,0,5,tzinfo=timezone.utc)]
+    factory=Mock()
+    with patch("live_reporting.LIVE_RELEASE_ENABLED",True),patch("live_reporting._get",return_value=({"status":"ok"},{"ownerId":"test-owner","commander":"Pilot"})):
+        def bound_transport():
+            return WebsiteTransport("mscout_"+"x"*43,"Pilot",handoff_confirmed=True,connection_factory=factory)
+        cap=LiveDeliveryCapture(root/"prefs",lambda:clock[0],transport=bound_transport())
+        cap.arm(reader,reader.poll())
+        append(path,event("RedeemVoucher",6,Type="bounty",Amount=200,Faction="Mongrels"))
+        clock[0]=datetime(2026,12,13,10,0,10,tzinfo=timezone.utc)
+        reader.poll()
+        claim=cap._claim(int(clock[0].timestamp()))
+        assert claim
+        from report_delivery import Decision
+        assert cap._record_delivery(claim,int(clock[0].timestamp()),Decision("review","activity_excluded"))=="review"
+        cap.close()
+        # The old receipt was explicitly excluded, not ambiguous. Same owner
+        # and same journal scope can reopen without replay or manual deletion.
+        reader=JournalReader(root,shadow_surveyor=Shadow())
+        cap=LiveDeliveryCapture(root/"prefs",lambda:clock[0],transport=bound_transport(),resume_pending=True)
+        cap.arm(reader,reader.poll())
+        assert cap.summary()["outboxStates"]=={"acknowledged":1}
+        assert cap.connection.execute("SELECT reason FROM receipts").fetchone()==("activity_excluded_no_reward",)
+        assert cap.tick_delivery()=="idle"
+        factory.return_value.request.assert_not_called()
+        cap.close()
+print("Existing explicit excluded receipts recover without resending activity passed")

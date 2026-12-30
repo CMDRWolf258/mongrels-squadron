@@ -798,6 +798,13 @@ class JournalReader:
                                 source_identity={"file":newest.name,"offset":start,"sha256":sha256(line).hexdigest()}
                                 self.activity.observe(self.observation.commander,event,source_identity)
                                 self.snapshot_preview.observe(self.observation.commander,event,source_identity)
+                                # Market.json is matched by exact event timestamp, dock
+                                # and MarketID. Resolve this append before a later
+                                # Undocked or Docked record can discard its reference.
+                                # The later caught-up resolution remains for a sidecar
+                                # that is still being written.
+                                if event.get("event")=="Market" and self.report_capture is not None and self.report_capture.active:
+                                    self.snapshot_preview.resolve(self.directory)
                                 if self.report_capture is not None and self.report_capture.active:
                                     shapes=[]
                                     if getattr(self.report_capture,"supports_mission_sync",False):

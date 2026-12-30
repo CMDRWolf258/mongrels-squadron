@@ -300,3 +300,57 @@ const ardentFallback=await fetchTradeLoopSnapshot(localQuery,{fetchImpl:async ur
 assert.equal(ardentFallback.spanshAvailable,false);
 assert.ok(optimizeTradeLoops(ardentFallback.stations,localQuery).length);
 console.log('Ardent per-order freshness, direct Scout precedence, stale suppression and source fallback passed.');
+
+// Full generated standalone journal payload -> direct website store -> loop
+// search. Hara is the reported type of failure; all fixture IDs, prices,
+// timestamp and volumes below are synthetic, no production write is made.
+const {execFileSync}=await import('node:child_process');
+const {recordScoutMarketSnapshot}=await import('../lib/trade-market.js');
+const internalPayload=JSON.parse(execFileSync(process.env.PYTHON||'python3',['-c',`
+import json,sys
+from datetime import datetime,timezone
+sys.path.insert(0,'standalone/scout')
+from snapshot_contract import SnapshotPreview
+p=SnapshotPreview()
+ts=datetime.now(timezone.utc).isoformat()
+identity=dict(StarSystem="Fixture System",SystemAddress=1234,StationName="Fixture Astrophysics Settlement",MarketID=1001)
+p.observe("Fixture Pilot",dict(event="Docked",timestamp=ts,StationType="OnFootSettlement",LandingPads={"Large":1},**identity))
+m=dict(event="Market",timestamp=ts,StationType="Odyssey Settlement",**identity)
+p.observe("Fixture Pilot",m)
+p.resolve_market(dict(m,Items=[
+ dict(Name="$Gold_Name;",Name_Localised="Gold",MeanPrice=100,BuyPrice=10,SellPrice=5,Stock=2000,Demand=0),
+ dict(Name="$Silver_Name;",Name_Localised="Silver",MeanPrice=100,BuyPrice=100,SellPrice=200,Stock=0,Demand=6000)]))
+print(json.dumps(p.latest["market"]))
+`],{cwd:new URL('..',import.meta.url),encoding:'utf8'}));
+const kv=new Map();
+const directEnv={TRADES:{get:async(k)=>kv.has(k)?JSON.parse(kv.get(k)):null,put:async(k,v)=>{kv.set(k,v)}}};
+const staleAt=new Date(Date.now()-60*86400000).toISOString();
+const fixtureCommunity=[
+ {market_id:1001,name:"Fixture Astrophysics Settlement",system_name:"Fixture System",type:"Settlement",
+  large_pads:1,distance:0,market_updated_at:staleAt,market:[
+    {commodity:"Gold",buy_price:150,sell_price:5,supply:1,demand:0},
+    {commodity:"Silver",buy_price:100,sell_price:200,supply:0,demand:5}]},
+ {market_id:1002,name:"Fixture Port",system_name:"Fixture System",type:"Coriolis Starport",large_pads:1,distance:0,
+  market_updated_at:freshAt,market:[
+    {commodity:"Gold",buy_price:150,sell_price:200,supply:0,demand:6000},
+    {commodity:"Silver",buy_price:10,sell_price:5,supply:2000,demand:0}]},
+];
+const {searchTradeLoops}=await import('../lib/trade-loop-finder.js');
+const fixtureFetch=async url=>String(url).includes("spansh.co.uk")?new Response(JSON.stringify({
+  count:fixtureCommunity.length,results:fixtureCommunity})):new Response('[]');
+const fixtureQuery={startSystem:"Fixture System",scope:"same",cargoCapacity:1234,minPad:3};
+const beforeMarket=await searchTradeLoops(directEnv,fixtureQuery,{fetchImpl:fixtureFetch});
+assert.ok(beforeMarket.results.length&&beforeMarket.results[0].needsScouting);
+assert.ok(beforeMarket.results[0].legs.some(x=>x.sourceObservedAt===staleAt||x.destinationObservedAt===staleAt));
+assert.equal((await recordScoutMarketSnapshot(directEnv,internalPayload)).stored,true);
+const refreshedMarket=await searchTradeLoops(directEnv,fixtureQuery,{fetchImpl:fixtureFetch});
+assert.equal(refreshedMarket.scoutMarketUpdates[0].stationName,"Fixture Astrophysics Settlement");
+assert.equal(refreshedMarket.scoutMarketUpdates[0].observedAt,new Date(internalPayload.timestamp).toISOString());
+assert.equal(refreshedMarket.results[0].needsScouting,false);
+assert.equal(refreshedMarket.results[0].bulkDemandQualified,true);
+const fromSettlement=refreshedMarket.results[0].legs.find(x=>x.sourceStation==="Fixture Astrophysics Settlement");
+assert.equal(fromSettlement.sourceMarketSource,"Mongrel Scout");
+assert.equal(fromSettlement.quantity,1234);
+assert.equal(fromSettlement.buyPrice,10);
+assert.equal(fromSettlement.sourceObservedAt,new Date(internalPayload.timestamp).toISOString());
+console.log("Direct settlement journal capture to stored snapshot to 60-day-old loop refresh passed.");
