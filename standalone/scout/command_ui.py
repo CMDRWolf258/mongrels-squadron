@@ -294,6 +294,13 @@ class CommandShell:
         app.hud_button.pack(anchor="w",pady=3)
         self.action(controls,"Website identity & credentials",app.show_website).pack(anchor="w",pady=3)
         self.action(controls,"Raven connection & credentials",app.show_raven_connection).pack(anchor="w",pady=3)
+        if hasattr(app,"eddn"):
+            self.section(p,"Community data (EDDN)","Optional public Live Elite observations; independent of squadron reporting.")
+            app.eddn_status=tk.StringVar(value=app.eddn.view()["status"])
+            tk.Label(p,textvariable=app.eddn_status,bg=BG,fg=MUTED,wraplength=590).pack(anchor="w")
+            app.eddn_button=self.action(p,"Manage EDDN sharing",app.toggle_eddn)
+            app.eddn_button.pack(anchor="w",pady=4)
+
         self.section(p,"Recovery guidance","These are suggested next steps, not automatic repairs. Times are source observations, not proof of delivery.")
         for label,time_label in (("Journal","Last journal event"),("HUD bridge",None),("Squadron feed","Last verified read"),("Raven Colonial","Requirements updated"),("Surveyor",None),("Scout Link",None)):
             self.recovery_card(p,label,time_label)

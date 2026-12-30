@@ -219,12 +219,18 @@
     const healthTitle=$('[data-trade-market-health-title]');
     const healthDetail=$('[data-trade-market-health-detail]');
     const health=payload.marketData||{};
-    if(healthTitle)healthTitle.textContent=health.lastSuccessfulFetchAt?(String(health.source||'Market Source')+' Connected'):'Spansh Adapter Ready';
+    if(healthTitle)healthTitle.textContent=health.lastSuccessfulFetchAt?(String(health.source||'Market Source')+' Connected'):'Community Market Sources Ready';
     if(healthDetail){
       if(health.lastWarning)healthDetail.textContent=health.lastWarning+' · '+fmt(health.lastReturnedCount||0)+' matches.';
       else if(health.lastError)healthDetail.textContent='Last market query error: '+health.lastError;
       else if(health.lastSuccessfulFetchAt)healthDetail.textContent='Last live fetch '+ageLabel(health.lastSuccessfulFetchAt).replace('Updated ','')+' · '+fmt(health.lastReturnedCount||0)+' matches · '+fmt(health.lastStoredCount||0)+' cached observations for that commodity.';
       else healthDetail.textContent='Waiting for the first live market query.';
+      if(health.providers){
+        const labels={available:'available',partial:'partial',unavailable:'unavailable',checked:'checked',not_requested:'not requested'};
+        const providers=[['Spansh',health.providers.spansh],['Ardent',health.providers.ardent],['Scout',health.providers.scout]]
+          .filter(([,state])=>labels[state]).map(([name,state])=>name+': '+labels[state]);
+        if(providers.length)healthDetail.textContent+=' · '+providers.join(' · ');
+      }
     }
     if(tradeWatches.length)renderTradeWatches();
   }

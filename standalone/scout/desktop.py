@@ -91,6 +91,8 @@ class Desktop:
         self.reader = None
         from live_reporting import ReportingWorker,LIVE_RELEASE_ENABLED
         self.reporting = ReportingWorker(preferences_root)
+        from eddn_reporting import EddnReporter
+        self.eddn=EddnReporter(preferences_root,capable=LIVE_RELEASE_ENABLED and dev_bridge is None)
         self.reporting_stop_future = None
         self.reporting_action = None
         self.reporting_owned = False
@@ -348,6 +350,8 @@ class Desktop:
         window=None
         confirm=lambda title,message:prompt(self.root,work,title,message)
         warn=lambda title,message:prompt(self.root,work,title,message,confirm=False)
+        if action=="eddn_toggle":
+            return self.toggle_eddn(confirm=confirm,warn=warn)
         if action=="website_dialog":
             self.show_website()
             window=self.website_dialog.window
@@ -519,13 +523,15 @@ class Desktop:
     def deck_connections_view(self):
         from hud_application import observed_launch_status,launch_channel
         hud_application=observed_launch_status(self)
+        eddn=getattr(self,"eddn",None)
+        public={"eddn":eddn.view()} if eddn is not None else {}
         service=getattr(self,"deck_credential_check",None)
         if service is not None:
             service.poll(self.deck_identity_scope())
-            return {**service.view(),"hudConnected":self.hud_bridge is not None,"hudRestoring":bool(self.restore_pending),"hudApplication":hud_application,"hudApplicationChannel":launch_channel()}
+            return {**public,**service.view(),"hudConnected":self.hud_bridge is not None,"hudRestoring":bool(self.restore_pending),"hudApplication":hud_application,"hudApplicationChannel":launch_channel()}
         # File presence only: do not decrypt credentials for dashboard rendering.
         from website_credentials import CredentialStore,RavenCredentialStore
-        return {"hudConnected":self.hud_bridge is not None,"hudRestoring":bool(self.restore_pending),"hudApplication":hud_application,"hudApplicationChannel":launch_channel(),
+        return {**public,"hudConnected":self.hud_bridge is not None,"hudRestoring":bool(self.restore_pending),"hudApplication":hud_application,"hudApplicationChannel":launch_channel(),
                 "websiteSaved":CredentialStore(self.preferences_root).path.is_file(),
                 "ravenSaved":RavenCredentialStore(self.preferences_root).path.is_file()}
 
@@ -812,6 +818,10 @@ class Desktop:
         if getattr(self,"surveyor_startup_issue",None):
             snapshot={**(snapshot or {}),"surveyorStartupIssue":self.surveyor_startup_issue}
         shell.refresh(snapshot,state,age)
+        if hasattr(self,"eddn_status"):
+            public=self.eddn.view()
+            self.eddn_status.set(public["status"]+(" · Last accepted "+public["lastSuccess"] if public["lastSuccess"] else ""))
+            self.eddn_button.configure(text="Disable EDDN sharing" if public["enabled"] else "Enable EDDN sharing",state="normal" if public["available"] else "disabled")
         deck=getattr(self,"command_deck_preview",None)
         # Consume a genuine Deck close before treating EOF as a renderer crash.
         if deck is not None and getattr(deck,"close_requested",None) is not None and deck.close_requested.is_set():
@@ -911,7 +921,7 @@ class Desktop:
         self.render(None)
 
     @staticmethod
-    def read(reader, directory, shadow_surveyor=None, reporting=None, mission_restore=None, surveyor_command=None, intelligence=None, community=None, mining_history_root=None, mining_page=0, map_request=None):
+    def read(reader, directory, shadow_surveyor=None, reporting=None, mission_restore=None, surveyor_command=None, intelligence=None, community=None, mining_history_root=None, mining_page=0, map_request=None, eddn=None):
         if reporting is not None:
             reporting.before_poll(reader)
         try:
@@ -926,6 +936,8 @@ class Desktop:
                             and reader.observation.commander==mission_restore.get("commander")
                             and capture.transport.owner_key==mission_restore.get("ownerKey")):
                         reader.cargo_missions.restore(mission_restore.get("missions",[]))
+            if eddn is not None:
+                reader.eddn_reporter=eddn
             reader.local_intelligence=intelligence
             snapshot = reader.poll(mining_page if mining_history_root is not None else 0,settle_live_append=True)
             if surveyor_command is not None:
@@ -1119,7 +1131,7 @@ class Desktop:
                 map_request=getattr(self,"map_request_pending",None)
                 self.map_request_pending=None
                 self.future=self.executor.submit(self.read,self.reader,self.directory,shadow,reporting,restore,command,intelligence,community,
-                                                 self.preferences_root,self.mining_history_page,map_request)
+                                                 self.preferences_root,self.mining_history_page,map_request,**({"eddn":self.eddn} if hasattr(self,"eddn") else {}))
             elif intelligence is not None or community is not None:
                 self.future=self.executor.submit(self.read,self.reader,self.directory,shadow,reporting,restore,command,intelligence,community)
             elif command is not None:
@@ -1591,6 +1603,23 @@ class Desktop:
             return
         self.report_review_dialog=ReportReviewDialog(self)
 
+    def toggle_eddn(self,*,confirm=None,warn=None):
+        public=getattr(self,"eddn",None)
+        if public is None or not public.capable or self.closed:
+            return False
+        confirm=confirm or (lambda title,message:messagebox.askyesno(title,message,parent=self.root))
+        warn=warn or (lambda title,message:messagebox.showwarning(title,message,parent=self.root))
+        enable=not public.view()["enabled"]
+        if enable and not confirm("Enable public EDDN sharing?",
+                "Share newly observed Live Elite commodity markets, shipyards, outfitting and public system, station and body observations for all commanders using this Scout installation. These records may reveal visited systems and stations. A random installation ID is used, not your commander name. No private squadron activity, balances or notes are sent. Disable any time in Connections."):
+            return True
+        try:
+            public.set_enabled(enable)
+        except (OSError,ValueError):
+            warn("EDDN preferences","Could not save the sharing preference. Sharing is disabled for this run if you switched it off; check local storage before restarting.")
+        self.refresh_command_shell()
+        return True
+
     def show_website(self):
         if self.website_dialog is not None and not self.website_dialog.closed:
             self.website_dialog.window.lift()
@@ -1815,6 +1844,8 @@ class Desktop:
         if remember:
             self.clean_restart_scope=self.integration_scope()
         self.closed = True
+        public=getattr(self,"eddn",None)
+        if public is not None:public.close()
         bookmark_sync=getattr(self,"bookmark_sync",None)
         if bookmark_sync is not None:bookmark_sync.close()
         workspace=getattr(self,"engineering_workspace",None)

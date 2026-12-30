@@ -266,6 +266,26 @@ def verify_comms(page, data):
     assert not page.locator("#report-queue").is_visible()
     assert page.locator("#recovery-list .card").count() == 0
     assert not page.locator("#service-recovery").evaluate("(e)=>e.open")
+    # Public community consent should not displace website controls or
+    # appear on the unrelated Reporting page. Renderer actions only request
+    # the native consent dialog; they cannot directly enable sharing.
+    assert not page.locator("#eddn-connection").is_visible()
+    controls_y=page.locator("#reporting-controls").evaluate("(e)=>e.getBoundingClientRect().top")
+    eddn=copy.deepcopy(data)
+    eddn["connections"]["eddn"]={"available":True,"enabled":False,"status":"Sharing disabled","lastSuccess":"","sent":0,"pending":0,"dropped":0}
+    render(page,eddn)
+    assert page.locator("#eddn-connection").is_visible()
+    assert page.locator("#reporting-controls").evaluate("(e)=>e.getBoundingClientRect().top")<=controls_y+1
+    expect(page.locator("#eddn-toggle")).to_have_text("Enable sharing")
+    page.locator("#eddn-toggle").click()
+    assert page.evaluate("window.testRequests.at(-1)")=="eddn_toggle"
+    page.evaluate("window.testRequests=[]")
+    eddn["connections"]["eddn"].update(enabled=True,status="EDDN accepted observation",sent=1,lastSuccess="2026-12-27T19:23:06Z")
+    render(page,eddn)
+    assert "Accepted: 1" in page.locator("#eddn-connection").inner_text()
+    expect(page.locator("#eddn-toggle")).to_have_text("Disable sharing")
+    render(page,data)
+    assert not page.locator("#eddn-connection").is_visible()
     page.evaluate("""() => {
       window.originalComms = {
         journal:document.querySelector('#setup-grid [data-service="Journal"]'),

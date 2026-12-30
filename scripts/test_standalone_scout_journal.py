@@ -571,6 +571,28 @@ with TemporaryDirectory() as directory:
         slept.assert_called_once()
         assert result["journalClock"] is None and reader.reporting_evidence(result,now=wall[0])
         assert cap.active and cap.offset==reader.offset==prior+len(ahead)
+        # Target selections and other display-only observations may briefly
+        # lead the wall clock. Preserve the renderer's HOLD notice, never the
+        # command/telemetry snapshot, while the exact record remains unread.
+        from hud_bridge import HudBridge
+        bridge=HudBridge(port=0)
+        bridge.reader_epoch=result["hudObservation"]["epoch"]
+        bridge.reader_cursor=result["hudObservation"]["latest"]
+        nav=result["navigationObservation"]["system"]
+        bridge.state={"sessionId":bridge.session,"commander":"Synthetic","system":{"name":nav["name"],"address":nav["address"]}}
+        bridge.published=bridge.clock()
+        selection=row("ShipTargeted",when=wall[0]+timedelta(milliseconds=500),TargetLocked=True,Ship="SideWinder")
+        prior=reader.offset
+        append(selection)
+        waiting=reader.poll()
+        assert waiting["journalClock"]=="waiting" and waiting["journalClockPresentationSafe"]
+        assert reader.offset==prior and not reader.reporting_evidence(waiting)
+        bridge.publish(waiting)
+        assert bridge.state is None and bridge.state_unavailable_notice()["error"]=="standalone_journal_catchup"
+        wall[0]+=timedelta(seconds=1)
+        result=reader.poll()
+        assert not result["journalClockPresentationSafe"] and reader.reporting_evidence(result)
+        # Unknown/authority-affecting records still fail closed.
         # Large clock violations remain a blocker; no future bounty is sent,
         # and no legitimate writer learns authority from the clock adjustment.
         append(row("Bounty",when=wall[0]+timedelta(seconds=90),TotalReward=999))
