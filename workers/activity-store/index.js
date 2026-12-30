@@ -1,3 +1,4 @@
+import { marketStoreRequest } from './market-store.js';
 import { reconcileActivityState } from '../../lib/frontier.js';
 import { mergeMissionSync, MISSION_SYNC_MAX_AGE_MS } from '../../lib/scout-mission-sync.js';
 
@@ -129,6 +130,10 @@ export class MemberActivityStore{
   async fetch(request){
     if(request.method!=='POST')return json({error:'method_not_allowed'},405);
     const action=new URL(request.url).pathname;
+    if(action.startsWith('/market/v2/')){
+      let body;try{body=await request.json();}catch{return json({error:'invalid_json'},400);}
+      return marketStoreRequest(this.ctx,action.slice('/market/v2/'.length),body);
+    }
     if(action.startsWith('/mission/')){
       let body;try{body=await request.json();}catch{return json({error:'invalid_json'},400);}
       return missionRequest(this.ctx,action.slice('/mission/'.length),body);
@@ -172,3 +177,4 @@ export class MemberActivityStore{
 }
 // Worker is namespace-only. No public migration or activity endpoint.
 export default {fetch(){return new Response('Not found',{status:404});}};
+
