@@ -1,3 +1,4 @@
+import { collectDockMarket } from '../../../lib/dock-markets.js';
 import { json } from '../../../lib/auth.js';
 import { buildScoutJobBoard, hasActiveScoutClaim, recordScoutObservation } from '../../../lib/scout-jobs.js';
 import { syncScoutDiscordBoard } from '../../../lib/scout-discord.js';
@@ -56,7 +57,19 @@ export async function onRequestPost(context) {
     return handleMarketSnapshot({body,auth,env});
   }
   if (isFacilityVisitPayload(body)) {
-    return handleFacilityVisitObservation({body,auth,env});
+    const response=await handleFacilityVisitObservation({body,auth,env});
+    if(response.ok&&body.event==='Docked'&&auth.ownerId&&env.SCOUT_AUTH_DB?.prepare&&
+       typeof context.waitUntil==='function'&&env.SCOUT_MARKET_STORE_MODE==='durable'){
+      const visit=normalizeScoutFacilityVisit(body);
+      const stillAuthorized=async()=>{
+        const token=(await readTokens(env)).tokens[auth.id];
+        return token?.hash===auth.hash&&token?.ownerId===auth.ownerId&&token?.ownerCommander===auth.ownerCommander&&
+          (systemAuthorized(token,visit.system)||await hasActiveScoutClaim(env,{system:visit.system,ownerId:auth.ownerId,at:new Date()}));
+      };
+      // This optional lookup has no effect on the facility or reward receipt.
+      try{context.waitUntil(collectDockMarket(env,auth,visit,stillAuthorized).catch(()=>{}));}catch{}
+    }
+    return response;
   }
   if (isFacilityHostPayload(body)) {
     return handleFacilityHostObservation({body,auth,env});

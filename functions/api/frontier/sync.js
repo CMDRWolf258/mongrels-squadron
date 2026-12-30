@@ -193,6 +193,15 @@ export async function syncFrontierAccount({
       } : {}),
       reconciledJournalDates:[...reconciled].sort().slice(-14),
     };
+    // A long journal fetch may span a disconnect, relink or dock renewal.
+    // Do not restore a previous link or overwrite rotated credentials.
+    const linked=await getAccount(env,userId);
+    if(!linked||linked.authorizedAt!==account.authorizedAt||linked.commanderId!==account.commanderId)
+      throw Error('frontier_account_changed');
+    if(linked.accessToken!==account.accessToken){
+      account={...account,accessToken:linked.accessToken,refreshToken:linked.refreshToken,
+        accessExpiresAt:linked.accessExpiresAt,tokenType:linked.tokenType};
+    }
     await saveAccount(env, userId, account);
 
     let frontierBoardRefresh=null;

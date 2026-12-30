@@ -1,4 +1,5 @@
 import { frontierConfigured, getAccount, getEvents, privateHeaders, publicAccount, requireMember, summarizeEvents, syncCooldown } from '../../../lib/frontier.js';
+import { dockMarketStatus } from '../../../lib/dock-markets.js';
 import { json } from '../../../lib/auth.js';
 import { activeOrderSystems, matchVerifiedActivity, readCurrentOrderCycle } from '../../../lib/order-activity.js';
 import { buildRewardPreview, readRewardSettings } from '../../../lib/reward-rules.js';
@@ -21,6 +22,7 @@ export async function onRequestGet({request,env}) {
     connected:Boolean(account),
     requiresReauthorization:Boolean(account?.autoSyncReauthRequired||(account?.reauthDueAt&&Date.parse(account.reauthDueAt)<=Date.now())),
     account:publicAccount(account),
+    dockMarkets:account?await dockMarketStatus(env,auth.session.sub,account):null,
     targetSystems,
     claimTrackingEnabled:true,
     summary:summarizeEvents(events),

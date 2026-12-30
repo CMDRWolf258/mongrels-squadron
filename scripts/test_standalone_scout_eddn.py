@@ -103,24 +103,55 @@ with TemporaryDirectory() as temp:
     assert all("PRIVATE" not in json.dumps(x) and "FuelLevel" not in json.dumps(x)
                and "MyReputation" not in json.dumps(x) and "Wanted" not in json.dumps(x) for x in calls)
     assert any(x["message"].get("event")=="Scan" for x in calls)
-    # Delayed market cannot cross an undock or disabled consent boundary.
+    # Public exploration events carry exact system context and no personal progress.
+    append(event("FSSDiscoveryScan",SystemAddress=12345,SystemName="Fixture System",
+                 BodyCount=7,NonBodyCount=1,Progress=0.25,Commander="PRIVATE_NAME"),
+           event("FSSAllBodiesFound",SystemAddress=12345,Count=7),
+           event("FSSBodySignals",SystemAddress=12345,BodyID=3,BodyName="Fixture System 3",
+                 Signals=[{"Type":"$SAA_SignalType_Biological;","Type_Localised":"PRIVATE","Count":2,"Other":"PRIVATE"}]),
+           event("ScanBaryCentre",SystemAddress=12345,BodyID=0,SemiMajorAxis=123.4,OrbitalInclination=-3.5,Private="PRIVATE"),
+           event("NavBeaconScan",SystemAddress=12345,NumBodies=7),
+           event("NavBeaconScan",SystemAddress=99999,NumBodies=11),
+           event("FSSDiscoveryScan",SystemAddress=12345,BodyCount=1,NonBodyCount=1,SystemName="Other"),
+           event("FSSAllBodiesFound",SystemAddress=12345,Count=True),
+           event("FSSBodySignals",SystemAddress=12345,BodyID=3,Signals=[{"Type":"test","Count":-1}]),
+           event("ScanBaryCentre",SystemAddress=12345,BodyID=1,SemiMajorAxis="bad"),
+           event("FSSBodySignals",SystemAddress=12345,BodyID=4,StarPos=[1,2,3],Signals=[{"Type":"A","Count":1}]))
+    reader.poll()
+    wait_for(lambda:reporter.view()["sent"]==11)
+    observations={p["$schemaRef"].split("/schemas/")[-1]:p["message"] for p in calls[6:]}
+    assert set(observations)=={"fssdiscoveryscan/1","fssallbodiesfound/1","fssbodysignals/1","scanbarycentre/1","navbeaconscan/1"}
+    assert "PRIVATE" not in json.dumps(observations) and "Progress" not in json.dumps(observations)
+    assert all(m["StarPos"]==system["StarPos"] and m["SystemAddress"]==12345 for m in observations.values())
+    assert observations["fssbodysignals/1"]["Signals"]==[{"Type":"$SAA_SignalType_Biological;","Count":2}]
+    assert observations["scanbarycentre/1"]["OrbitalInclination"]==-3.5
+    # Valid sidecars already on disk at departure must be processed in the same poll.
     next_market=event("Market",MarketID=42)
     append(next_market,event("Undocked",MarketID=42))
     (root/"Market.json").write_text(json.dumps({**next_market,**system,**dock,"Items":items}))
     reader.poll()
-    assert len(calls)==6
+    wait_for(lambda:reporter.view()["sent"]==12)
+    assert calls[-1]["message"]["timestamp"]==next_market["timestamp"]
+    # A file written only after undocking must still be ignored.
+    late=event("Market",MarketID=42)
+    append(event("Docked",**system,**dock),late,event("Undocked",MarketID=42))
+    reader.poll()
+    wait_for(lambda:reporter.view()["sent"]==13)
+    (root/"Market.json").write_text(json.dumps({**late,**system,**dock,"Items":items}))
+    reader.poll()
+    assert len(calls)==13
     reporter.set_enabled(False)
     append(event("FSDJump",**system))
     reader.poll()
-    assert len(calls)==6
+    assert len(calls)==13
     assert not EddnReporter(root,capable=True).view()["enabled"]
     reporter.set_enabled(True)
     append(event("FSDJump",timestamp=ts(-3600),**system))
-    reader.poll();assert len(calls)==6
+    reader.poll();assert len(calls)==13
     # Following a damaged journal, don't associate later sidecars with old scope.
     with path.open("ab") as stream:stream.write(b"bad-json\n")
     append(event("Docked",**system,**dock),event("Market",MarketID=42))
-    reader.poll();assert len(calls)==6
+    reader.poll();assert len(calls)==13
     reporter.close()
     if os.environ.get("EDDN_SCHEMA_FIXTURE_DIR"):
         # Optional local validation against exact upstream live schema copies.

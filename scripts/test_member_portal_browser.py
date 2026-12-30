@@ -875,6 +875,50 @@ def verify_timeout(browser,url):
     assert s.calls[FEEDS["orders"]]==1 and s.calls[FEEDS["carriers"]]==2 and s.calls[FEEDS["frontier"]]==2
     s.valid();s.close()
 
+def verify_dock_market_controls(browser,url):
+    for size in (SIZES[0],SIZES[-1]):
+        s=Scenario(browser,url,size,modes={FEEDS["frontier"]:"hold"})
+        p=s.page
+        state(p,"frontier","loading")
+        prefs={"available":True,"enabled":False,"authorizedAt":"fixture"}
+        s.data[FEEDS["frontier"]]["dockMarkets"]=prefs
+        s.release(FEEDS["frontier"])
+        settled(s)
+        show_workspace(p,"connections")
+        requests=[]
+        def change(route):
+            req=route.request
+            assert req.method=="POST" and req.headers["x-mongrels-request"]=="mongrel-frontier"
+            assert req.post_data_json=={"enabled":not prefs["enabled"],"authorizedAt":"fixture"}
+            requests.append(req.post_data_json["enabled"])
+            if len(requests)==3:
+                return route.fulfill(status=503,json={"ok":False})
+            prefs.update(enabled=requests[-1],last=None)
+            route.fulfill(json={"ok":True,"dockMarkets":prefs})
+        p.route("**/api/frontier/dock-markets",change)
+        toggle=p.locator("[data-dock-toggle]")
+        status=p.locator("[data-dock-result]")
+        expect(toggle).to_have_text("Enable automatic prices")
+        toggle.click()
+        expect(toggle).to_have_text("Disable automatic prices")
+        expect(status).to_contain_text("Waiting for the next eligible")
+        prefs["last"]={"station":"<b>Fixture Terminal</b>","attempt":"2026-01-01T11:00:00Z","result":"stored","commodityCount":42}
+        p.locator("[data-dock-refresh]").click()
+        expect(status).to_contain_text("<b>Fixture Terminal</b>")
+        assert status.locator("b").count()==0
+        expect(status).to_contain_text("42 commodities updated")
+        toggle.click()
+        expect(status).to_contain_text("Off.")
+        toggle.click()
+        expect(status).to_contain_text("Change unconfirmed")
+        expect(toggle).to_be_hidden()
+        p.locator("[data-dock-refresh]").click()
+        expect(toggle).to_be_visible()
+        assert requests==[True,False,True]
+        s.valid()
+        s.close()
+    print("Dock price opt-in, receipt refresh, disable and failure recovery passed")
+
 def verify_frontier_reconnect(browser,url):
     # A stale "connected" record must lead to the same OAuth flow as the
     # explicit Connect action, without redirecting on unrelated failures.
@@ -1866,7 +1910,7 @@ def main():
         legacy=bool(baseline and b"loadDashboardFeed" not in baseline["/js/member-dashboard.js"])
         focused_baseline=bool(baseline and b"data-portal-view" in baseline["/member/"])
         if legacy:print("Baseline failure reproduction:",verify_baseline(browser,url,baseline))
-        verify_independence(browser,url);verify_timeout(browser,url);verify_roles(browser,url);verify_frontier_reconnect(browser,url)
+        verify_independence(browser,url);verify_timeout(browser,url);verify_roles(browser,url);verify_frontier_reconnect(browser,url);verify_dock_market_controls(browser,url)
         verify_command_navigation(browser,url,args.output)
         verify_trade_roles(browser,url,args.output)
         capture_trade_geometry(browser,url,args.base_revision,args.output)
