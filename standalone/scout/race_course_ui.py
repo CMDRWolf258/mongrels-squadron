@@ -8,7 +8,7 @@ from tkinter import ttk,messagebox
 from command_ui import style_dialog
 from personal_bookmark_ui import scope_for
 from personal_bookmarks import observed_location
-from race_courses import (RaceCourseStore,VEHICLES,LAYOUTS,DEFAULT_RADIUS,MAX_CHECKPOINTS,
+from race_courses import (RaceCourseStore,VEHICLES,AIRCRAFT,LAYOUTS,DEFAULT_RADIUS,MAX_CHECKPOINTS,
                           FIELDS,identity,same_body,normalize,preview,new_checkpoint,
                           qualified_fix,capture_checkpoint,angular_distance)
 from race_runtime import RaceRun,prepare_course
@@ -51,7 +51,7 @@ def capture_unavailable(app,scope,state=None,age=None,*,authoring=False):
     if scope is None or scope!=scope_for(app):
         return "Waiting for verified commander journal. Stay in position and retry after Scout recovers."
     if observed_fighter(app):
-        return "Ship-launched fighter practice is not supported yet. Return to the main ship."
+        return "Elite has not supplied a verified fighter position for this body. Wait for a complete fighter Status.json report; do not use the mothership position."
     if not observed_location(app.last_snapshot):
         return "Waiting for verified current-system journal identity. Let Scout finish reading the journal."
     if getattr(app,"hud_bridge",None) is None or not isinstance(state,dict) or type(age) not in (int,float) or not 0<=age<=5:
@@ -62,7 +62,7 @@ def capture_unavailable(app,scope,state=None,age=None,*,authoring=False):
         return "Elite's last position is over 5 seconds old. Waiting for a fresh Status.json update."
     return {
         "status_read_gap":"Status.json is temporarily unreadable. Stay in position and retry after the next update.",
-        "surface_mode_changed":"Surface flight is not qualified. Leave supercruise/glide and use the main ship or SRV.",
+        "surface_mode_changed":"Surface flight is not qualified. Leave supercruise/glide and use the matching ship, fighter or SRV.",
         "qualified":"Position report is available but race vehicle or current journal identity could not be verified.",
         "body_not_current":"Status body does not match the current journal body. Wait for Scout to verify it.",
         "surface_timestamp_unqualified":"Surface timestamp is not current. If it persists, check Windows clock sync.",
@@ -75,8 +75,6 @@ def capture_unavailable(app,scope,state=None,age=None,*,authoring=False):
 
 def current_fix(app,scope):
     """Explicit editor capture; return a verified fix or a specific error."""
-    if scope is not None and scope==scope_for(app) and observed_fighter(app):
-        return None,capture_unavailable(app,scope)
     bridge=getattr(app,"hud_bridge",None)
     if scope is None or scope!=scope_for(app) or bridge is None:return None,capture_unavailable(app,scope)
     author=getattr(bridge,"race_capture_observation",None)
@@ -97,6 +95,7 @@ def current_fix(app,scope):
     if fix is not None:return fix,None
     state,age=bridge.read_state()
     if scope!=scope_for(app) or bridge is not getattr(app,"hud_bridge",None):return None,capture_unavailable(app,scope)
+    if observed_fighter(app):return None,capture_unavailable(app,scope,state,age)
     fix=qualified_fix(state,age,scope[1])
     observed=observed_location(app.last_snapshot)
     if not fix or not observed or fix["systemAddress"]!=observed["address"] or fix["system"]!=observed["system"]:
@@ -253,7 +252,11 @@ class RaceCourseDialog:
             fix=None
             try:
                 fix=current_race_fix(self.app,self.scope)
-                self.run.update(fix,time.monotonic())
+                context=getattr(getattr(self.app,"hud_bridge",None),"race_context_token",None)
+                expected=self.run.pending_scope if self.run.pending_scope is not None else self.run.token
+                if callable(context) and context()!=expected:
+                    self.run.abort("Body, vehicle or journal session changed — re-arm.")
+                else:self.run.update(fix,time.monotonic())
             except ERRORS:self.run.abort("Position unavailable — re-arm.")
             if self.run.phase=="finished" and not self.run_saved:
                 self.run_saved=True
@@ -322,7 +325,7 @@ class RaceCourseDialog:
         self.window.after_idle(update)
 
     def gate_radius(self):
-        return SHIP_GATE_RADIUS if self.vars["vehicle"].get()=="Ship" else DEFAULT_RADIUS
+        return SHIP_GATE_RADIUS if self.vars["vehicle"].get() in AIRCRAFT else DEFAULT_RADIUS
 
     def vehicle_changed(self):
         if hasattr(self,"point_vars") and self.point_index() is None and self.point_vars["radius"].get() in (str(DEFAULT_RADIUS),str(SHIP_GATE_RADIUS)):
@@ -402,7 +405,7 @@ class RaceCourseDialog:
             fix,reason=current_fix(self.app,self.scope)
             if fix is None:raise ValueError(reason)
             self.load_course({**identity(fix),"name":"New course","vehicle":fix.get("vehicle","Ship"),"layout":"Point-to-point","laps":1,"notes":"","checkpoints":[]})
-            self.status.set(("New course on current body. Add checkpoints, then save. "+report_age_text(fix)).strip())
+            self.status.set(("New course on current body. Click Capture current at the start; no motion needed. Then capture the next location and save. "+report_age_text(fix)).strip())
         except ERRORS as exc:self.status.set(str(exc) if isinstance(exc,ValueError) else "Surface fix unavailable.")
 
     def open_selected(self):
@@ -486,7 +489,7 @@ class RaceCourseDialog:
             if self.course["planetRadius"] is None and fix["planetRadius"] is not None:self.radius_evidence=fix
             self.append_point(p)
             detail=report_age_text(fix)
-            if self.vars["vehicle"].get()=="Ship" and p.get("altitude") is None:
+            if self.vars["vehicle"].get() in AIRCRAFT and p.get("altitude") is None:
                 self.status.set(("Checkpoint captured without altitude. Edit height/reference or recapture when available. "+detail).strip())
             elif detail:
                 self.status.set("Checkpoint added from latest reported position. "+detail+" Save course to keep changes.")
@@ -551,7 +554,7 @@ class RaceCourseDialog:
             text=f'{len(self.points)}/{MAX_CHECKPOINTS} checkpoints · '+readiness
             text+=" · Approx. "+distance_text(model["totalDistance"])
             if model["overlapLegs"]:text+=" · Overlapping checkpoint ranges: "+", ".join(map(str,model["overlapLegs"]))
-            if fields["vehicle"]=="Ship" and any("altitudeDatum" not in p for p in self.points):text+=" · Ship gates need height + reference"
+            if fields["vehicle"] in AIRCRAFT and any("altitudeDatum" not in p for p in self.points):text+=" · Flight gates need height + reference"
             if self.point_pending():text+=" · Unapplied checkpoint fields"
             self.summary.set(text)
             return model
@@ -606,12 +609,12 @@ class RaceCourseDialog:
         last_lap=f" · Last lap {r.laps[-1]:.2f} s" if r.laps else ""
         next_gate=(f" · Next {r.next_index+1}/{len(r.gates)}: {r.gates[r.next_index][0]['name'] or 'Checkpoint'}"
                    if r.active else "")
-        if r.active and r.course["vehicle"]=="Ship":
+        if r.active and r.course["vehicle"] in AIRCRAFT:
             target=r.gates[r.next_index][0]
             next_gate+=f' @ {target["altitude"]:.0f} m {DATUM_LABELS[target["altitudeDatum"]]}'
             if fix and "altitudeDatum" in fix:
                 next_gate+=f' · Live {fix["altitude"]:.0f} m {DATUM_LABELS[fix["altitudeDatum"]]}'
-        estimate=" · Terrain-relative gates (estimated)" if any(p.get("altitudeDatum")=="terrain" for p in r.course["checkpoints"]) and r.course["vehicle"]=="Ship" else ""
+        estimate=" · Terrain-relative gates (estimated)" if any(p.get("altitudeDatum")=="terrain" for p in r.course["checkpoints"]) and r.course["vehicle"] in AIRCRAFT else ""
         self.practice.set(f"{r.phase.title()} · Lap {r.lap}/{r.course['laps']}{elapsed}{next_gate}{last_lap}{best}{estimate} · {r.reason}")
         self.quality.set(telemetry_quality_text(r.telemetry_quality()))
 

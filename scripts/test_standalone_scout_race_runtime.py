@@ -178,7 +178,7 @@ r=RaceRun(srv,fix(-30,vehicle="SRV",datum=None,heading=90))
 g=project(target_for(r),fix(-30,vehicle="SRV",datum=None,heading=90),"scope",1000)
 assert g["datum"]=="horizontal" and g["state"]=="live" and "heightError" not in g
 # Pending arm uses an authoring scope as a fence, not a timing sample.
-parked=fix(-300,scopeToken=(3,"body"))
+parked=fix(-300,scopeToken=(3,7,"body"))
 r=RaceRun(c,None,approach=parked)
 assert r.active and r.last is None and r.started is None and target_for(r) is None
 r.update(None,100);assert r.active and r.elapsed is None
@@ -189,6 +189,8 @@ r.update(fix(200,t=103,scopeToken=(3,7,"body")),103)
 assert r.phase=="running"
 r=RaceRun(c,None,approach=parked)
 r.update(fix(-300,t=1,scopeToken=(4,7,"body")),1);assert r.phase=="aborted"
+r=RaceRun(c,None,approach=parked)
+r.update(fix(-300,t=1,scopeToken=(3,8,"body")),1);assert r.phase=="aborted"
 reject(lambda:RaceRun(c,None,approach={**parked,"eligible":False}))
 reject(lambda:RaceRun(c,None,approach={**parked,"vehicle":"SRV"}))
 # A long source gap before the start must reacquire, not interpolate or abort.
@@ -291,58 +293,133 @@ if "--bridge" in sys.argv:
     from unittest.mock import patch
     sys.path.insert(0,str(ROOT/"experiments/overlay-renderer"))
     from race_guidance_frame import sanitize_race_guidance
+    for vehicle,vehicle_flags in (("Ship",18939912),("Fighter",(1<<21)|(1<<25))):
+        with TemporaryDirectory() as temp:
+            directory=Path(temp)
+            wall=datetime.now(timezone.utc);clock=100.
+            bridge=HudBridge(port=0,clock=lambda:clock)
+            bridge.state={"commander":"Pilot","sessionId":bridge.session,"system":{"name":"Canyon","address":"42"},"status":None}
+            bridge.surface_scope=(directory,bridge.session,"Pilot","epoch","42","canyon 1",1,wall-timedelta(minutes=5))
+            bridge.published=clock
+            raw={"event":"Status","Flags":vehicle_flags,"Flags2":0,"BodyName":"Canyon 1","Latitude":0.,
+                 "Altitude":36,"PlanetRadius":R,"Heading":90}
+            def write_at(x,age=0):
+                payload={**raw,"Longitude":deg(x),"timestamp":(wall-timedelta(seconds=age)).isoformat()}
+                (directory/"Status.json").write_text(json.dumps(payload),encoding="utf-8")
+            def advance(x,seconds,age=0):
+                global wall,clock
+                wall+=timedelta(seconds=seconds);clock+=seconds;bridge.published=clock;write_at(x,age)
+            with patch("hud_bridge.datetime") as dt:
+                dt.now.side_effect=lambda *_:wall
+                write_at(0,20)
+                start=bridge.race_capture_observation()
+                assert start["reportedAgeSeconds"]==20 and start["altitude"]==36 and start["vehicle"]==vehicle
+                advance(1500,8,age=6)
+                end=bridge.race_capture_observation()
+                fields={"name":"Stationary acceptance course","vehicle":vehicle,"layout":"Point-to-point","laps":1,"notes":"",
+                        "checkpoints":[capture_checkpoint(start,start,"Start",500),capture_checkpoint(start,end,"Finish",500)]}
+                store=RaceCourseStore(directory,"Pilot")
+                saved=store.save(fields,body_fix=start)
+                reopened=store.list()[0];assert reopened==saved
+                advance(-450,10,age=8)
+                assert bridge.race_observation() is None
+                run=RaceRun(reopened,None,approach=bridge.race_capture_observation())
+                assert run.active and target_for(run) is None
+                advance(-450,1)
+                fresh=bridge.race_observation();run.update(fresh,clock)
+                assert run.phase=="armed" and run.started is None
+                assert bridge.publish_race_guidance(target_for(run))
+                public,_=bridge.read_state()
+                frame={"connected":True,"currentSystem":"Canyon"}
+                hud=sanitize_race_guidance(public["raceGuidance"],frame,now=wall.timestamp())
+                assert hud["vehicle"]==vehicle and hud["state"]=="live" and hud["index"]==1 and hud["heightError"]==0
+                advance(300,2);run.update(bridge.race_observation(),clock)
+                assert run.phase=="running" and run.next_index==1
+                assert bridge.publish_race_guidance(target_for(run))
+                public,_=bridge.read_state()
+                hud=sanitize_race_guidance(public["raceGuidance"],frame,now=wall.timestamp())
+                assert hud["index"]==2 and hud["state"]=="live"
+                advance(1800,3);run.update(bridge.race_observation(),clock)
+                assert run.phase=="finished" and run.elapsed>0
+                assert store.record_best(saved["id"],saved["revision"],run.elapsed)==run.elapsed
+                assert RaceCourseStore(directory,"Pilot").best(saved["id"],saved["revision"])==run.elapsed
+                assert bridge.publish_race_guidance(target_for(run))
+                public,_=bridge.read_state()
+                assert sanitize_race_guidance(public["raceGuidance"],frame,now=wall.timestamp())["state"]=="finished"
+                bridge.publish_race_guidance(None)
+                public,_=bridge.read_state();assert "raceGuidance" not in public
+    print("Race acceptance (Ship and Fighter): stationary authoring to persisted PB, delayed arm, two crossings, HUD handoff and clear passed.")
+
+    # Actual journal reader + bridge publication. A fighter/mothership
+    # round-trip between direct reads must invalidate the queued start and
+    # HUD lease, even if the current vehicle name is again Fighter.
+    from journal_reader import JournalReader
     with TemporaryDirectory() as temp:
         directory=Path(temp)
-        wall=datetime.now(timezone.utc);clock=100.
-        bridge=HudBridge(port=0,clock=lambda:clock)
-        bridge.state={"commander":"Pilot","sessionId":bridge.session,"system":{"name":"Canyon","address":"42"},"status":None}
-        bridge.surface_scope=(directory,bridge.session,"Pilot","epoch","42","canyon 1",1,wall-timedelta(minutes=5))
-        bridge.published=clock
-        raw={"event":"Status","Flags":18939912,"Flags2":0,"BodyName":"Canyon 1","Latitude":0.,
-             "Altitude":36,"PlanetRadius":R,"Heading":90}
-        def write_at(x,age=0):
-            payload={**raw,"Longitude":deg(x),"timestamp":(wall-timedelta(seconds=age)).isoformat()}
-            (directory/"Status.json").write_text(json.dumps(payload),encoding="utf-8")
-        def advance(x,seconds,age=0):
-            global wall,clock
-            wall+=timedelta(seconds=seconds);clock+=seconds;bridge.published=clock;write_at(x,age)
-        with patch("hud_bridge.datetime") as dt:
-            dt.now.side_effect=lambda *_:wall
-            write_at(0,20)
-            start=bridge.race_capture_observation()
-            assert start["reportedAgeSeconds"]==20 and start["altitude"]==36
-            advance(1500,8,age=6)
-            end=bridge.race_capture_observation()
-            fields={"name":"Stationary acceptance course","vehicle":"Ship","layout":"Point-to-point","laps":1,"notes":"",
-                    "checkpoints":[capture_checkpoint(start,start,"Start",500),capture_checkpoint(start,end,"Finish",500)]}
-            store=RaceCourseStore(directory,"Pilot")
-            saved=store.save(fields,body_fix=start)
-            reopened=store.list()[0];assert reopened==saved
-            advance(-450,10,age=8)
-            assert bridge.race_observation() is None
-            run=RaceRun(reopened,None,approach=bridge.race_capture_observation())
-            assert run.active and target_for(run) is None
-            advance(-450,1)
-            fresh=bridge.race_observation();run.update(fresh,clock)
-            assert run.phase=="armed" and run.started is None
-            assert bridge.publish_race_guidance(target_for(run))
-            public,_=bridge.read_state()
-            frame={"connected":True,"currentSystem":"Canyon"}
-            hud=sanitize_race_guidance(public["raceGuidance"],frame,now=wall.timestamp())
-            assert hud["state"]=="live" and hud["index"]==1 and hud["heightError"]==0
-            advance(300,2);run.update(bridge.race_observation(),clock)
-            assert run.phase=="running" and run.next_index==1
-            assert bridge.publish_race_guidance(target_for(run))
-            public,_=bridge.read_state()
-            hud=sanitize_race_guidance(public["raceGuidance"],frame,now=wall.timestamp())
-            assert hud["index"]==2 and hud["state"]=="live"
-            advance(1800,3);run.update(bridge.race_observation(),clock)
-            assert run.phase=="finished" and run.elapsed>0
-            assert store.record_best(saved["id"],saved["revision"],run.elapsed)==run.elapsed
-            assert RaceCourseStore(directory,"Pilot").best(saved["id"],saved["revision"])==run.elapsed
-            assert bridge.publish_race_guidance(target_for(run))
-            public,_=bridge.read_state()
-            assert sanitize_race_guidance(public["raceGuidance"],frame,now=wall.timestamp())["state"]=="finished"
-            bridge.publish_race_guidance(None)
-            public,_=bridge.read_state();assert "raceGuidance" not in public
-    print("Race acceptance: stationary authoring to persisted PB, delayed arm, two crossings, HUD handoff and clear passed.")
+        epoch=datetime.now(timezone.utc)-timedelta(seconds=40)
+        journal=directory/("Journal."+epoch.strftime("%Y-%m-%dT%H%M%S")+".01.log")
+        def event(sec,kind,**fields):
+            with journal.open("a",encoding="utf-8") as stream:
+                stream.write(json.dumps({"timestamp":(epoch+timedelta(seconds=sec)).isoformat(),"event":kind,**fields})+"\n")
+        def status(sec,flags,**fields):
+            (directory/"Status.json").write_text(json.dumps({
+                "event":"Status","timestamp":(epoch+timedelta(seconds=sec)).isoformat(),
+                "Flags":flags,"Flags2":0,"BodyName":"Canyon 1","Latitude":0.,
+                "Longitude":deg(-450),"Altitude":36,"PlanetRadius":R,"Heading":90,**fields}),encoding="utf-8")
+        ship_flags=(1<<21)|(1<<24)
+        fighter_flags=(1<<21)|(1<<25)
+        event(0,"Fileheader",gameversion="4.5.0.2",part=1)
+        event(1,"LoadGame",Commander="Pilot",GameMode="Solo",Ship="Type8",ShipID=42)
+        event(2,"Location",StarSystem="Canyon",SystemAddress=42,StarPos=[0,0,0])
+        event(3,"ApproachBody",StarSystem="Canyon",SystemAddress=42,Body="Canyon 1",BodyID=1)
+        event(4,"LaunchFighter",PlayerControlled=False)
+        status(35,ship_flags)
+        class ContinuityShadow:
+            def reset(self,*args):pass
+            def observe(self,*args):pass
+            def snapshot(self):return {}
+        reader=JournalReader(directory,shadow_surveyor=ContinuityShadow())
+        reader.poll() # initial historical catch-up
+        event(34,"Progress",Combat=1) # fresh append qualifies HUD compatibility
+        bridge=HudBridge(port=0,preferences_root=directory)
+        def publish():
+            snapshot=reader.poll()
+            snapshot["hudCompatibilityReady"]=reader.reporting_evidence(snapshot,require_recent=False)
+            assert snapshot["hudCompatibilityReady"]
+            bridge.publish(snapshot,surface_directory=directory)
+            return snapshot["hudObservation"]
+        initial=publish()
+        assert initial["raceVehicleTransition"] is None
+        assert bridge.race_capture_observation()["vehicle"]=="Ship"
+        event(36,"LaunchFighter",PlayerControlled=True)
+        transition=publish()["raceVehicleTransition"]
+        assert transition[1]=="fighter"
+        assert bridge.race_capture_observation() is None # old ship report
+        status(37,fighter_flags)
+        fighter=bridge.race_capture_observation()
+        assert fighter["vehicle"]=="Fighter"
+        model=course(p(0,alt=36,datum="terrain"),p(1500,alt=36,datum="terrain"),vehicle="Fighter")
+        run=RaceRun(model,None,approach=fighter)
+        event(38,"VehicleSwitch",To="Mothership")
+        event(38,"VehicleSwitch",To="Fighter")
+        switched=publish()["raceVehicleTransition"]
+        assert switched[1]=="fighter" and switched[2]==transition[2]+2
+        assert bridge.race_capture_observation() is None # same vehicle, old report
+        assert bridge.race_context_token()!=run.pending_scope
+        status(39,fighter_flags)
+        fix=bridge.race_observation()
+        assert fix is not None and fix["vehicle"]=="Fighter"
+        run.update(fix,fix["sampleTime"])
+        assert run.phase=="aborted"
+        run=RaceRun(model,fix)
+        assert bridge.publish_race_guidance(target_for(run))
+        event(39,"FighterDestroyed")
+        publish()
+        assert bridge.race_capture_observation() is None and bridge.race_observation() is None
+        assert bridge.race_context_token()!=run.token
+        assert "raceGuidance" not in bridge.read_state()[0]
+        status(40,ship_flags)
+        # This synthetic frame may be marginally future on a fast runner;
+        # the explicit capture remains subject to the regular clock check.
+        assert bridge.race_capture_observation()["vehicle"]=="Ship"
+    print("Fighter transitions: NPC launch, player launch, stale Status, round-trip vehicle switch and destruction passed through the real journal reader.")

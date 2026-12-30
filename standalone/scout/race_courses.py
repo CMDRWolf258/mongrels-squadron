@@ -16,7 +16,8 @@ from personal_bookmarks import clean, owner_key, ID
 
 MAX_COURSES=100
 MAX_CHECKPOINTS=64
-VEHICLES=("Ship","SRV")
+AIRCRAFT=("Ship","Fighter")
+VEHICLES=(*AIRCRAFT,"SRV")
 LAYOUTS=("Point-to-point","Circuit")
 DEFAULT_RADIUS=50
 FIELDS={"name","vehicle","layout","laps","notes","checkpoints"}
