@@ -125,6 +125,14 @@ def expected_flight(data,shown):
             "rows":[[r["commodity"],qty(r["aboard"]," t")+" physically aboard" if obs is not None else "Aboard unknown",
                      qty(r["tons"]," t")+" proposed"] for r in data["rows"][:shown]]}
 
+def cargo_mining_scope(frame,kind):
+    projected=projection(frame,kind)
+    d=projected.get(kind)
+    flight=projected.get("logisticsFlight")
+    flight_scope=(flight["copiedAt"],flight["stage"],flight["title"],flight["origin"],flight["destination"]) if flight else None
+    quality=tuple((d or {}).get(k) is True for k in ("lastObserved","transferTracked","partial")) if kind=="cargo" else None
+    return (frame.get("currentSystem"),(d or {}).get("status"),(d or {}).get("system"),quality,flight_scope) if (d or flight) else None
+
 class InstrumentPanel(MiningPanel):
     def on_load(self,ok):
         if not ok:
@@ -147,7 +155,7 @@ class InstrumentPanel(MiningPanel):
             changed=prior!=flight_scope
             self.flight_scope=flight_scope
         else:changed=False
-        scope=(frame.get("currentSystem"),(d or {}).get("status"),(d or {}).get("system"),flight_scope) if (d or flight) else None
+        scope=cargo_mining_scope(frame,self.kind)
         self.begin_presentation(frame,self.kind,scope!=self.body,strict=changed)
         if self.pending:
             if time.monotonic()-self.started>2: self.shutdown(self.kind+"_render_timeout",True)
@@ -191,7 +199,7 @@ class InstrumentPanel(MiningPanel):
                 self.last=signature if same and before<=.5 else None
                 return
             self.last=signature if same else None
-            self.finish_presentation(self.kind,same,scope)
+            self.finish_presentation(self.kind,same,scope,same_scope=scope is not None and cargo_mining_scope(latest,self.kind)==scope)
             self.report(event=self.kind+"_frame",visible=self.widget.isVisible(),ghost=self.ghost,counts=counts,
                         **({"flightVisible":bool(flight),"flightRowCount":len(observed["flight"]["rows"]),
                             "flightWarning":observed["flight"]["warning"]=="true"} if self.kind=="cargo" else {}),

@@ -143,6 +143,50 @@ for stop in ("offline","invalid","eof","stale"):
     else:tick(3)
     box.push(paused)
     assert gui.current()==wire.OFFLINE,stop
+# All ordinary data panels use stable identity scopes; measurement updates,
+# timestamp refreshes and new totals cannot restart native visibility.
+from qt_live_combat import bounty_scope
+from qt_live_operations import operation_scope
+from qt_live_scout_intel import intel_scope
+from qt_live_logistics import logistics_scope
+from qt_live_cargo_mining import cargo_mining_scope
+from qt_live_backpack import backpack_scope
+from qt_live_foot_missions import foot_mission_scope
+scope_cases=[
+    (lambda f:operation_scope(f,"mission"),"mission",{"state":"CURRENT","filter":"all","orders":[{"system":"Canyon","task":"Trade","progress":{"current":2}}]}, {"generatedAt":"new","orders":[{"system":"Canyon","task":"Trade","progress":{"current":3}}]}, {"orders":[{"system":"Canyon","task":"Different"}]}),
+    (lambda f:operation_scope(f,"trade"),"trade",{"state":"CURRENT","filter":"all","routes":[{"title":"Route A","legs":[],"loopProfit":2}]},{"generatedAt":"new","routes":[{"title":"Route A","legs":[],"loopProfit":3}]},{"routes":[{"title":"Route B","legs":[]}]}),
+    (lambda f:intel_scope(f,"scoutBoard"),"scoutBoard",{"state":"CURRENT","generatedAt":"old"},{"generatedAt":"new"},{"state":"STALE / UNVERIFIED"}),
+    (lambda f:intel_scope(f,"scoutNearby"),"scoutNearby",{"state":"CURRENT","origin":"Canyon","originSource":"journal"},{"generatedAt":"new"},{"origin":"Elsewhere"}),
+    (lambda f:intel_scope(f,"localIntel"),"localIntel",{"state":"JOURNAL OBSERVED","system":"Canyon","timestamp":"old"},{"timestamp":"new"},{"system":"Elsewhere"}),
+    (logistics_scope,"logistics",{"state":"CURRENT","projects":[{"name":"A"}],"projectsOmitted":0,"showShip":True,"showCarrier":False,"remaining":10},{"remaining":9},{"projects":[{"name":"B"}]}),
+    (lambda f:cargo_mining_scope(f,"cargo"),"cargo",{"used":10,"updatedAt":"old"},{"used":11,"updatedAt":"new"},{"lastObserved":True}),
+    (lambda f:cargo_mining_scope(f,"miningSession"),"miningSession",{"status":"active","elapsedSeconds":10},{"elapsedSeconds":11},{"status":"ended"}),
+    (backpack_scope,"cargo",{"mode":"FOOT","state":"CURRENT","total":10},{"total":11},{"state":"WAITING"}),
+    (foot_mission_scope,"mission",{"mode":"FOOT","state":"CURRENT","total":10},{"total":11},{"state":"WAITING"}),
+    (bounty_scope,"bounties",{"unclaimed":100,"controllingFaction":{"name":"A"}},{"unclaimed":200},{"controllingFaction":{"name":"B"}}),
+]
+for scope_fn,key,original,update,transition in scope_cases:
+    original_frame={"schema":1,"connected":True,"currentSystem":"Canyon",key:original}
+    scope=scope_fn(original_frame)
+    assert scope is not None
+    assert scope_fn({**original_frame,key:{**original,**update}})==scope,key
+    assert scope_fn({**original_frame,key:{**original,**transition}})!=scope,key
+# Real HTTP status and body remain unambiguously unavailable to all clients;
+# the notification is scoped only to the state endpoint, not event authority.
+import urllib.request,urllib.error
+b=bridge();b.publish(append())
+url=b.start()
+try:
+    def get_unavailable(endpoint):
+        try:urllib.request.urlopen(url+endpoint,timeout=2)
+        except urllib.error.HTTPError as exc:
+            assert exc.code==503
+            with exc:return json.load(exc)
+        raise AssertionError("unavailable state unexpectedly returned HTTP 200")
+    assert get_unavailable("/v1/state")["error"]=="standalone_journal_catchup"
+    assert get_unavailable("/v1/events")["error"]=="standalone_state_unavailable"
+finally:b.close()
+
 # No dim/show calls for regular same-scope updates; an in-flight callback
 # still cannot resurrect an instrument whose permission disappeared.
 class Widget:

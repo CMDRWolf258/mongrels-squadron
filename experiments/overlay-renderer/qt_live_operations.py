@@ -52,6 +52,16 @@ def expected(frame,kind):
     # historical totals. Do not relax state, count or metric qualification.
     return {"state":d["state"],"total":(f"{total:,}" if total is not None else "—")+" "+noun+("" if total==1 else "S")}
 
+def operation_scope(frame,kind):
+    d=projection(frame,kind).get(kind)
+    if not d:return None
+    if kind=="mission":
+        identities=tuple((r.get("system"),r.get("task"),r.get("faction"),r.get("workCycleEndsAt")) for r in d.get("orders",()))
+    else:
+        identities=tuple((r.get("title"),tuple((leg.get("commodity"),leg.get("sourceSystem"),leg.get("sourceStation"),
+            leg.get("destinationSystem"),leg.get("destinationStation")) for leg in r.get("legs",()))) for r in d.get("routes",()))
+    return (frame.get("currentSystem"),d["state"],d.get("filter"),identities)
+
 class OperationsPanel(MiningPanel):
     def on_load(self,ok):
         if not ok:
@@ -65,7 +75,7 @@ class OperationsPanel(MiningPanel):
         if not self.loaded: return
         projected=projection(frame,self.kind)
         d=projected.get(self.kind)
-        scope=(frame.get("currentSystem"),d["state"],d.get("filter")) if d else None
+        scope=operation_scope(frame,self.kind)
         self.begin_presentation(frame,self.kind,scope!=self.body)
         if self.pending:
             if time.monotonic()-self.started>2: self.shutdown(self.kind+"_render_timeout",True)
@@ -95,13 +105,14 @@ class OperationsPanel(MiningPanel):
             except (ValueError,TypeError,AttributeError,KeyError):
                 self.shutdown(self.kind+"_invalid_render",True)
                 return
-            same=projection(self.box.current(),self.kind)==projected
+            latest=self.box.current()
+            same=projection(latest,self.kind)==projected
             before=self.view.zoomFactor()
             if not self.fit_frame(observed):
                 self.last=projected if same and before<=.5 else None
                 return
             self.last=projected if same else None
-            self.finish_presentation(self.kind,same,scope)
+            self.finish_presentation(self.kind,same,scope,same_scope=scope is not None and operation_scope(latest,self.kind)==scope)
             self.report(event=self.kind+"_frame",visible=self.widget.isVisible(),count=n,
                         progress=observed["progress"],profits=observed["profits"],**expected(projected,self.kind))
         self.page.runJavaScript(script,0,done)

@@ -300,8 +300,8 @@ class MiningPanel:
                         self.dim()
                     else:
                         self.ghost=False
-                        self.widget.setWindowOpacity(self.base_opacity)
-                    self.widget.show()
+                        self.focus_opacity(self.box.current(),"mining")
+                    if not self.widget.isVisible():self.widget.show()
                 else:
                     self.hide()
                     if not same:

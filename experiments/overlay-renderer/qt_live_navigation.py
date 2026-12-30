@@ -390,8 +390,9 @@ def main():
             state["last"]=signature if same else None
             if latest["connected"] and same:
                 state["ghost"]=nav_idle
-                widget.setWindowOpacity(nav_opacity*(.20 if nav_idle else 1))
-                widget.show()
+                desired=nav_opacity*(.20 if nav_idle else 1)
+                if abs(widget.windowOpacity()-desired)>.001:widget.setWindowOpacity(desired)
+                if not widget.isVisible():widget.show()
             else:
                 widget.hide()
                 page.setVisible(True)

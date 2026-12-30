@@ -18,6 +18,10 @@ def projection(frame):
 def display_rows(rows):
     return [[TITLES[r["category"]],r["name"],r["count"],r["missionCount"]] for r in rows]
 
+def backpack_scope(frame):
+    data=projection(frame).get("cargo")
+    return (frame.get("currentSystem"),data["state"]) if data else None
+
 class BackpackPanel(MiningPanel):
     kind="cargo"
     title="Mongrel HUD | On-foot Backpack"
@@ -33,7 +37,7 @@ class BackpackPanel(MiningPanel):
         projected=projection(frame);data=projected.get("cargo")
         # Changes in quantities should not hide the window. Unverified
         # context, waiting state and disconnection clear the old display.
-        scope=(frame.get("currentSystem"),data["state"]) if data else None
+        scope=backpack_scope(frame)
         self.begin_presentation(frame,self.kind,scope!=self.body,strict=True)
         if self.pending:
             if time.monotonic()-self.started>2:self.shutdown("backpack_render_timeout",True)
@@ -72,7 +76,7 @@ class BackpackPanel(MiningPanel):
                 self.last=signature if same and before<=.5 else None
                 return
             self.last=signature if same else None
-            self.finish_presentation(self.kind,same,scope)
+            self.finish_presentation(self.kind,same,scope,same_scope=scope is not None and backpack_scope(latest)==scope)
             self.report(event="cargo_frame",visible=self.widget.isVisible(),mode="FOOT",state=state,
                         total=observed["total"],missionTotal=observed["missionTotal"],totals=observed["totals"],rows=shown,omitted=omitted)
         self.page.runJavaScript("renderBackpack(JSON.parse("+json.dumps(raw)+"))",0,done)

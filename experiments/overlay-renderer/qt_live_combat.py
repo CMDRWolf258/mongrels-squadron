@@ -297,6 +297,10 @@ def bounty_html(root):
     return (html[:start]+"renderBounties({schema:1,connected:false});\n"+html[end:]).replace(
         '<div class="preview">OVERLAY LAB · SYNTHETIC DATA ONLY · NO LIVE CONTROLS</div>', "")
 
+def bounty_scope(frame):
+    b=project(frame,"bounties").get("bounties")
+    return (frame.get("currentSystem"),(b.get("controllingFaction") or {}).get("name")) if b else None
+
 class BountyPanel(MiningPanel):
     kind="bounties"
     title="Mongrel HUD | Advanced Bounties"
@@ -312,7 +316,7 @@ class BountyPanel(MiningPanel):
         if not self.loaded:return
         projected=project(frame,self.kind)
         b=projected.get(self.kind)
-        scope="bounties" if b else None
+        scope=bounty_scope(frame)
         self.begin_presentation(frame,self.kind,scope!=self.body)
         if self.pending:
             if time.monotonic()-self.started>2:self.shutdown("bounties_render_timeout",True)
@@ -335,13 +339,14 @@ class BountyPanel(MiningPanel):
                     raise ValueError("bounty render mismatch")
             except (ValueError,TypeError,AttributeError):
                 self.shutdown("bounties_invalid_render",True);return
-            same=project(self.box.current(),self.kind)==projected
+            latest=self.box.current()
+            same=project(latest,self.kind)==projected
             before=self.view.zoomFactor()
             if not self.fit_frame(observed):
                 self.last=projected if same and before<=.5 else None
                 return
             self.last=projected if same else None
-            self.finish_presentation(self.kind,same,scope)
+            self.finish_presentation(self.kind,same,scope,same_scope=scope is not None and bounty_scope(latest)==scope)
             self.report(event="bounties_frame",visible=self.widget.isVisible(),values=observed["values"])
         self.page.runJavaScript(script,0,done)
 

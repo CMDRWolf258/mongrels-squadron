@@ -58,6 +58,10 @@ def projection(frame,kind):
         return {"schema":1,"connected":frame["connected"],kind:d}
     return {"schema":1,"connected":False}
 
+def intel_scope(frame,kind):
+    d=projection(frame,kind).get(kind)
+    return (frame.get("currentSystem"),d.get("state"),d.get("origin"),d.get("originSource"),d.get("system")) if d else None
+
 class IntelPanel(MiningPanel):
     def on_load(self,ok):
         if not ok:
@@ -71,8 +75,7 @@ class IntelPanel(MiningPanel):
         if not self.loaded: return
         projected=projection(frame,self.kind)
         d=projected.get(self.kind)
-        scope=(d.get("state"),d.get("origin"),d.get("originSource"),d.get("system"),
-               d.get("timestamp"),d.get("generatedAt")) if d else None
+        scope=intel_scope(frame,self.kind)
         self.begin_presentation(frame,self.kind,scope!=self.body)
         if self.pending:
             if time.monotonic()-self.started>2: self.shutdown(self.kind+"_render_timeout",True)
@@ -114,13 +117,14 @@ class IntelPanel(MiningPanel):
             except (ValueError,TypeError,AttributeError,KeyError):
                 self.shutdown(self.kind+"_invalid_render",True)
                 return
-            same=projection(self.box.current(),self.kind)==projected
+            latest=self.box.current()
+            same=projection(latest,self.kind)==projected
             before=self.view.zoomFactor()
             if not self.fit_frame(observed):
                 self.last=projected if same and before<=.5 else None
                 return
             self.last=projected if same else None
-            self.finish_presentation(self.kind,same,scope)
+            self.finish_presentation(self.kind,same,scope,same_scope=scope is not None and intel_scope(latest,self.kind)==scope)
             self.report(event=self.kind+"_frame",visible=self.widget.isVisible(),state=state,count=n,
                         available=observed["available"],origin=observed["origin"],system=observed["system"])
         self.page.runJavaScript(script,0,done)
