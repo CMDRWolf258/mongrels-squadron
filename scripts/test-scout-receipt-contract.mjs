@@ -6,6 +6,8 @@ import {createHash,webcrypto} from 'node:crypto';
 import {onRequestPost as activityPost} from '../functions/api/operations/scout-activity.js';
 import {onRequestPost as missionPost,onRequestGet as missionGet} from '../functions/api/operations/scout-mission-sync.js';
 import {getEvents} from '../lib/frontier.js';
+import {onRequestPost as ingestPost} from '../functions/api/operations/scout-ingest.js';
+import {searchTradeLoops} from '../lib/trade-loop-finder.js';
 import {matchVerifiedActivity} from '../lib/order-activity.js';
 import {buildRewardPreview} from '../lib/reward-rules.js';
 if(!globalThis.crypto)globalThis.crypto=webcrypto;
@@ -25,19 +27,23 @@ const owner='synthetic-owner',commander='pilot',token='mscout_inert_c4',system='
 const kv=new Map([['wolf-bgs-scout-tokens-v1',JSON.stringify({tokens:{test:{
   id:'test',hash:createHash('sha256').update(token).digest('hex'),ownerId:owner,
   ownerCommander:commander,scope:'trusted',allowedSystems:[]}}})]]);
+const marketKV=new Map();
 const env={DAILY_ORDERS:{
   async get(key,{type}={}){const value=kv.get(key);return value===undefined?null:type==='json'?JSON.parse(value):value;},
   async put(key,value){kv.set(key,String(value));}
+},TRADES:{
+  async get(key,{type}={}){const value=marketKV.get(key);return value===undefined?null:type==='json'?JSON.parse(value):value;},
+  async put(key,value){marketKV.set(key,String(value));}
 }};
 const now=Date.now(),ts=new Date(now-2000).toISOString();
 const base={timestamp:ts,system,systemAddress:'123',station:'Synthetic Port',stationType:'Coriolis',stationFaction:faction};
 async function roundtrip(kind,payload,{auth=token}={}){
   const encoded=prepare(kind,payload);
-  const mission=encoded.route==='mission_sync';
-  assert.equal(encoded.route,mission?'mission_sync':'activity');
-  const request=new Request('https://example.invalid/api/operations/'+(mission?'scout-mission-sync':'scout-activity'),{
+  const mission=encoded.route==='mission_sync',snapshot=encoded.route==='snapshot';
+  assert.ok(['mission_sync','snapshot','activity'].includes(encoded.route));
+  const request=new Request('https://example.invalid/api/operations/'+(mission?'scout-mission-sync':snapshot?'scout-ingest':'scout-activity'),{
     method:'POST',headers:{Authorization:'Bearer '+auth,'Content-Type':'application/json'},body:JSON.stringify(encoded.body)});
-  const response=await (mission?missionPost:activityPost)({request,env});
+  const response=await (mission?missionPost:snapshot?ingestPost:activityPost)({request,env});
   const body=await response.json();
   return {status:response.status,body,decision:classify(kind,payload,response.status,body)};
 }
@@ -57,8 +63,9 @@ for(const payload of [trade,inf]){
 }
 const excluded=await roundtrip('activity',{...base,event:'RedeemVoucher',timestamp:new Date(now-1000).toISOString(),
   stationType:'FleetCarrier',stationFaction:'FleetCarrier',voucherType:'bounty',amount:8000000,faction});
-assert.equal(excluded.decision.reason,'activity_excluded');
-assert.equal(excluded.decision.outcome,'review');
+assert.equal(excluded.decision.reason,'activity_excluded_no_reward');
+assert.equal(excluded.decision.outcome,'simulated');
+assert.equal(excluded.body.excluded,1);
 const mined=await roundtrip('activity',{...trade,tradeSource:'mined',timestamp:new Date(now-500).toISOString()});
 assert.equal(mined.decision.reason,'activity_rejected');
 const unauthorized=await roundtrip('activity',trade,{auth:'mscout_inert_wrong'});
@@ -93,3 +100,54 @@ assert.equal(view.status,200);
 assert.equal((await view.json()).missions.length,0);
 assert.equal((await getEvents(env,owner)).length,2,'Mission cargo sync must not create reward activities');
 console.log('C4 actual Python report codec / website receiver / receipt / order reward units, replay and exclusions passed');
+
+
+// Actual journal shape -> Python transport codec -> authenticated website
+// ingest -> exact receipt classifier -> direct store -> loop optimization.
+// All station names, IDs and market quotes are synthetic.
+const settlement="Synthetic Research Settlement";
+const dock={timestamp:ts,event:"Docked",StarSystem:system,SystemAddress:123,
+  StationName:settlement,StationType:"OnFootSettlement",MarketID:10001,LandingPads:{Large:1}};
+const marketEvent={timestamp:ts,event:"Market",StarSystem:system,StationName:settlement,
+  StationType:"Odyssey Settlement",MarketID:10001};
+const marketRows=[
+  {Name:"$Gold_Name;",Name_Localised:"Gold",MeanPrice:100,BuyPrice:10,SellPrice:5,Stock:2000,Demand:0},
+  {Name:"$Silver_Name;",Name_Localised:"Silver",MeanPrice:100,BuyPrice:100,SellPrice:200,Stock:0,Demand:6000}
+];
+const marketPayload=py("from snapshot_contract import SnapshotPreview; x=json.load(sys.stdin); p=SnapshotPreview(); p.observe('pilot',x['dock']); p.observe('pilot',x['market']); p.resolve_market(dict(x['market'],Items=x['rows'])); print(json.dumps(p.latest['market']))",{dock,market:marketEvent,rows:marketRows});
+const staleAt=new Date(now-60*86400000).toISOString();
+const externalStations=[
+  {market_id:10001,name:settlement,system_name:system,type:"Settlement",large_pads:1,distance:0,market_updated_at:staleAt,
+   market:[{commodity:"Gold",buy_price:150,sell_price:5,supply:1,demand:0},{commodity:"Silver",buy_price:100,sell_price:200,supply:0,demand:5}]},
+  {market_id:10002,name:"Synthetic Orbital",system_name:system,type:"Coriolis Starport",large_pads:1,distance:0,market_updated_at:ts,
+   market:[{commodity:"Gold",buy_price:150,sell_price:200,supply:0,demand:6000},{commodity:"Silver",buy_price:10,sell_price:5,supply:2000,demand:0}]}
+];
+const query={startSystem:system,scope:"same",cargoCapacity:1234,minPad:3};
+const fetchImpl=async url=>String(url).includes("spansh.co.uk")?
+  new Response(JSON.stringify({count:externalStations.length,results:externalStations})):new Response("[]");
+assert.equal((await searchTradeLoops(env,query,{fetchImpl})).results[0].needsScouting,true);
+const acceptedMarket=await roundtrip('market',marketPayload);
+assert.equal(acceptedMarket.status,200);
+assert.deepEqual(acceptedMarket.decision,{outcome:"simulated",reason:"snapshot_stored"});
+assert.equal(acceptedMarket.body.commodityCount,2);
+assert.equal(acceptedMarket.body.marketId,"10001");
+assert.equal(acceptedMarket.body.updatedAt,ts);
+const unauthorizedMarket=await roundtrip('market',marketPayload,{auth:"mscout_inert_wrong"});
+assert.equal(unauthorizedMarket.status,401);
+assert.equal(unauthorizedMarket.decision.reason,"authorization_rejected");
+const replayMarket=await roundtrip('market',marketPayload);
+assert.equal(replayMarket.decision.reason,"snapshot_accepted_not_stored");
+const olderMarket=await roundtrip('market',{...marketPayload,timestamp:staleAt});
+assert.equal(olderMarket.decision.reason,"snapshot_accepted_not_stored");
+const refreshed=await searchTradeLoops(env,query,{fetchImpl});
+assert.equal(refreshed.scoutMarketUpdates[0].stationName,settlement);
+assert.equal(refreshed.scoutMarketUpdates[0].observedAt,ts);
+assert.equal(refreshed.results[0].needsScouting,false);
+assert.equal(refreshed.results[0].bulkDemandQualified,true);
+const leg=refreshed.results[0].legs.find(x=>x.sourceStation===settlement);
+assert.equal(leg.sourceMarketSource,"Mongrel Scout");
+assert.equal(leg.sourceObservedAt,ts);
+assert.equal(leg.quantity,1234);
+assert.equal(leg.buyPrice,10);
+assert.equal((await getEvents(env,owner)).length,2,"Market reports and excluded receipts cannot create reward activity");
+console.log("Actual authenticated direct market endpoint / receipt / stale loop refresh / no reward side-effect passed");

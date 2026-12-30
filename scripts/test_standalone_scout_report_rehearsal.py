@@ -71,7 +71,8 @@ good=raw(ok=True,accepted=True,received=1,normalized=1,excluded=0,rejected=0,cha
 limited=raw(ok=False,error="scout_rate_limit_reached",retryAfterSeconds=30)
 assert classify("activity",{},200,good).outcome=="simulated"
 assert classify("activity",{},200,raw(ok=True,accepted=True,received=1,normalized=0,rejected=1)).reason=="activity_rejected"
-assert classify("activity",{},200,raw(ok=True,accepted=True,received=1,normalized=0,excluded=1,rejected=0)).reason=="activity_excluded"
+excluded=classify("activity",{},200,raw(ok=True,accepted=True,received=1,normalized=0,excluded=1,rejected=0))
+assert excluded.reason=="activity_excluded_no_reward" and excluded.outcome=="simulated"
 assert classify("activity",{},200,raw(ok=True,accepted=True,received=2,normalized=1,rejected=1)).outcome=="review"
 assert classify("activity",{},200,b'{"ok":true,"ok":true}').outcome=="review"
 assert classify("activity",{},503,raw(ok=False)).outcome=="review"
