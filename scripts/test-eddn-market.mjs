@@ -80,6 +80,25 @@ assert.equal(merged.stations[0].market[2].observedAt,old);
 assert.equal(merged.stations[0].market[3].observedAt,old);
 assert.equal(merged.stations[0].observedAt,old);
 assert.equal(merged.summary.newerOrders,1);
+assert.equal(merged.summary.sameTime,1);
+assert.equal(merged.summary.sameTimePriceMismatch,1);
+assert.equal(merged.summary.sameTimeQuantityMismatch,1);
+const tied=await comparePublicMarkets(service,[{...row,market:[
+  {commodity:'Gold',source:'Spansh',observedAt:new Date(stamp).toISOString(),buyPrice:1,sellPrice:2,supply:1234,demand:0}
+]}]);
+assert.equal(tied.summary.exactMatches,1);
+assert.equal(tied.summary.fromSpansh,1);
+assert.equal(tied.summary.newerOrders,0);
+const triangle=[1001,1002,1003].map(makeStation);
+triangle[1].market.push({commodity:'Tea',buy_price:12,sell_price:2,supply:2000,demand:0});
+triangle[2].market.push({commodity:'Tea',buy_price:100,sell_price:80,supply:0,demand:6000});
+const triangleFeed=feed([market,{...market,id:'1002',station:'Station 1002',orders:{tea:[15,2,2000,0]}},
+  {...market,id:'1003',station:'Station 1003',orders:{tea:[100,100,0,6000]}}]);
+const tri=await searchTradeLoops({...env,...triangleFeed},{...query,legCount:3},
+  {fetchImpl:async url=>String(url).includes('spansh.co.uk')?Response.json({count:3,results:triangle}):Response.json([])});
+assert.equal(tri.results[0].legs.length,3);
+assert.ok(tri.results[0].legs.some(leg=>leg.commodity==='Tea'&&leg.profitPerTon===85));
+assert.equal(tri.results[0].needsScouting,true);
 assert.equal((await comparePublicMarkets(service,[{...row,carrier:true}])).summary,undefined);
 for(const change of [{system:'Elsewhere'},{station:'Wrong'}, {observed:Date.now()+30000},
     {observed:Date.now()-86400001},{orders:{gold:[1,-3,2,4]}},{orders:{gold:[1,2,true,4]}},{id:'9999'}]){

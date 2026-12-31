@@ -79,7 +79,9 @@ def parse(frame, now):
     if not 0 <= now*1000-observed <= MAX_AGE*1000:
         return "outsideWindow", None
     items = row["commodities"]
-    if not isinstance(items, list) or not 0 < len(items) <= 512:
+    if items == []:
+        return "empty", None
+    if not isinstance(items, list) or len(items) > 512:
         raise Rejected("items")
     orders = {}
     for item in items:
