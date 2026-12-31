@@ -298,6 +298,190 @@ def revoke_during_send(root):
     reporter.close()
 
 
+def codex_discoveries(root):
+    from command_deck_actions import dispatch
+    from command_deck_model import frame
+    from desktop import Desktop
+    from unittest.mock import patch
+    calls = []
+    reporter = EddnReporter(root, capable=True, transport=lambda payload: calls.append(payload) or 200)
+    assert not reporter.set_codex(True)
+    reporter.set_enabled(True)
+    reporter.set_extra(True)
+    assert reporter.codex_scope() is None and not EddnReporter(root, capable=True).view()["codex"]
+    app = SimpleNamespace(eddn=reporter, closed=False, refresh_command_shell=lambda: None,
+                          open_deck_dialog=lambda action: action=="eddn_codex")
+    assert dispatch(app, "eddn_codex")
+    assert Desktop.toggle_eddn_codex(app,confirm=lambda *args:False)
+    assert reporter.codex_scope() is None
+    path = root / ("Journal."+datetime.now(timezone.utc).strftime("%Y-%m-%dT%H%M%S")+".01.log")
+    reader = JournalReader(root)
+    reader.eddn_reporter = reporter
+    def poll(*events):
+        with path.open("a",encoding="utf-8") as stream:
+            for e in events:
+                stream.write(json.dumps(e)+"\n")
+        reader.poll()
+    def status(body="Fixture 7 a", **fields):
+        data = event("Status", Flags=8, BodyName=body, Balance=42, Latitude=87, Longitude=165,
+                     Destination={"Name":"PRIVATE","Body":912,"System":900}, **fields)
+        (root/"Status.json").write_text(json.dumps(data),encoding="utf-8")
+    system = dict(StarSystem="Fixture", SystemAddress=12345, StarPos=[1.,2.,3.])
+    location = event("Location", **system, Body="Fixture 7 a", BodyType="Planet", BodyID=0)
+    base = dict(System="Fixture",SystemAddress=12345,EntryID=104,
+                Name="$Codex_Ent_Bacterial_01_Name;",Name_Localised="PRIVATE",
+                Category="$Codex_Category_Biology;",Region="$Codex_RegionName_18;",
+                SubCategory="$Codex_SubCategory_Organic_Structures;",
+                Latitude=12.1, Longitude=-23.4, Traits=["$Codex_Trait_Ice;"],
+                NewTraitsDiscovered=True, IsNewEntry=True, VoucherAmount=999,
+                Commander="PRIVATE", NearestDestination="PRIVATE", Notes="PRIVATE")
+    def discovery(**fields):
+        return event("CodexEntry",**{**base,**fields})
+    poll(event("Fileheader",gameversion="4.1.0.3",build="r133",part=1),
+         event("LoadGame",Commander="PRIVATE",GameMode="Solo",Horizons=True,Odyssey=True),
+         location, discovery())
+    poll(discovery())
+    assert not calls and not reporter.pending
+    assert Desktop.toggle_eddn_codex(app,confirm=lambda title,msg:"exact surface coordinates" in msg)
+    assert reporter.codex_scope() and EddnReporter(root,capable=True).view()["codex"]
+    # Replaying the same file on restart never sends historical discoveries.
+    reader = JournalReader(root)
+    reader.eddn_reporter = reporter
+    reader.poll()
+    assert not calls and not reporter.pending
+    reporter.set_extra(False)
+    assert reporter.codex_scope()
+    def send(*events):
+        before = reporter.view()["sent"]
+        poll(*events)
+        wait_for(lambda:reporter.view()["sent"]==before+1)
+        payload = calls[-1]
+        assert payload["$schemaRef"].endswith("/codexentry/1")
+        assert reporter.view()["codexStatus"].startswith("Accepted by EDDN")
+        return payload["message"]
+    status()
+    d = discovery()
+    msg = send(d)
+    assert msg["EntryID"]==104 and msg["BodyID"]==0 and msg["BodyName"]=="Fixture 7 a"
+    assert msg["Latitude"]==12.1 and msg["Longitude"]==-23.4 and msg["Traits"]==base["Traits"]
+    assert msg["StarPos"]==system["StarPos"] and msg["System"]=="Fixture" and msg["odyssey"]
+    assert not set(msg).intersection(("NewTraitsDiscovered","IsNewEntry","VoucherAmount","NearestDestination"))
+    deck=frame({}, {}, age=0, connections={"eddn":reporter.view()})["connections"]["eddn"]
+    assert deck["codex"] and deck["codexObserved"]==d["timestamp"] and "coordinates included" in deck["codexStatus"]
+    assert "Fixture" not in json.dumps(deck) and "Latitude" not in json.dumps(deck)
+    poll(d, discovery(System="Other"), discovery(SystemAddress=123), discovery(StarPos=[0,0,0]),
+         discovery(timestamp=ts(-3600)), discovery(EntryID=True), discovery(EntryID=0))
+    assert len(calls)==1 and not reporter.pending and reporter.view()["codexStatus"].startswith("Skipped")
+    # A different binary moon can be present without a new ApproachBody.
+    status("Fixture 7 b")
+    msg = send(discovery(BodyID=0, BodyName="Fixture 7 a"))
+    assert msg["BodyName"]=="Fixture 7 b" and not {"Latitude","Longitude","BodyID"}.intersection(msg)
+    status(timestamp=ts(-90))
+    missing = {"Latitude","Longitude","BodyName","BodyID"}
+    assert not missing.intersection(send(discovery()))
+    status("Other 1")
+    assert not missing.intersection(send(discovery()))
+    status(None)
+    assert not missing.intersection(send(discovery(BodyName="Fixture 7 a", BodyID=0)))
+    (root/"Status.json").write_text("{", encoding="utf-8")
+    assert not missing.intersection(send(discovery()))
+    status()
+    assert not missing.intersection(send(event("LeaveBody"),discovery()))
+    poll(event("ApproachBody",**system,Body="Fixture 7 a",BodyID=12))
+    status()
+    msg = send(event("SupercruiseEntry"),discovery(Latitude=91,Traits=["PRIVATE"]))
+    assert msg["BodyID"]==12 and "Latitude" not in msg and "Longitude" not in msg and "Traits" not in msg
+    name_only = discovery()
+    del name_only["SystemAddress"]
+    assert send(name_only)["SystemAddress"]==12345
+    address_only = discovery()
+    del address_only["System"]
+    assert send(address_only)["System"]=="Fixture"
+    before = len(calls)
+    del address_only["SystemAddress"]
+    poll(address_only, discovery(SystemAddress=True))
+    assert len(calls)==before and not reporter.pending
+    # Map public genus codes only, and reject contradictions in scan coordinates.
+    genus = "$Codex_Ent_Bacterial_Genus_Name;"
+    poll(event("SAASignalsFound",SystemAddress=12345,BodyID=12,BodyName="Fixture 7 a",
+               Genuses=[{"Genus":genus,"Genus_Localised":"PRIVATE","Notes":"PRIVATE"}]),
+         event("Scan",SystemAddress=12345,StarPos=[9,9,9],BodyName="Fixture 7 a"))
+    wait_for(lambda:reporter.view()["sent"]==before+1)
+    assert calls[-1]["message"]["Genuses"]==[{"Genus":genus}]
+    poll(event("FSDJump", **{**system, "StarSystem":"Away", "SystemAddress":4455}), discovery())
+    wait_for(lambda:reporter.view()["sent"]==before+2)
+    status()
+    assert not missing.intersection(send(discovery(System="Away",SystemAddress=4455)))
+    # A future entry pauses the reader until its clock catches up.
+    before = len(calls)
+    poll(discovery(System="Away",SystemAddress=4455,timestamp=ts(120)))
+    assert len(calls)==before and not reporter.pending and reader._clock_wait
+    assert "PRIVATE" not in json.dumps(calls) and "_Localised" not in json.dumps(calls)
+    # Revocation takes effect even when the preference write fails.
+    with patch("eddn_reporting._save", side_effect=OSError("disk")):
+        try:
+            reporter.set_codex(False)
+        except OSError:
+            pass
+        else:
+            raise AssertionError("expected a preference failure")
+    assert not reporter.codex_scope() and not reporter.view()["codexStatus"]
+    reporter.set_enabled(False)
+    reporter.set_enabled(True)
+    assert not reporter.codex_scope() and not EddnReporter(root,capable=True).view()["codex"]
+    reporter.close()
+    if os.environ.get("EDDN_SCHEMA_FIXTURE_DIR"):
+        import jsonschema
+        for payload in calls:
+            schema = payload["$schemaRef"].split("/schemas/")[-1].replace("/", "-")
+            source = Path(os.environ["EDDN_SCHEMA_FIXTURE_DIR"]) / (schema + ".json")
+            jsonschema.validate(payload,json.loads(source.read_text()))
+
+
+def codex_revocation(root):
+    started, finish = threading.Event(), threading.Event()
+    calls = []
+    def transport(payload):
+        calls.append(payload)
+        if len(calls)==1:
+            started.set()
+            finish.wait(5)
+            return 503
+        return 200
+    reporter = EddnReporter(root, capable=True, transport=transport)
+    reporter.set_enabled(True)
+    reporter.set_extra(True)
+    reporter.set_codex(True)
+    old = reporter.codex_scope()
+    def put(index, scope=old, schema="codexentry/1"):
+        reporter.enqueue(schema,event("CodexEntry",EntryID=index),"4.1","r1",scope)
+    put(1,reporter.scope())
+    put(2,reporter.extra_scope())
+    put(3,reporter.scope(),"journal/1")
+    assert reporter.thread is None
+    put(4)
+    assert started.wait(2)
+    put(5)
+    reporter.set_extra(False)
+    assert len(reporter.pending)==1 and reporter.view()["codexStatus"].startswith("Queued")
+    reporter.set_extra(True)
+    reporter.enqueue("dockingdenied/1",event("DockingDenied"),"4.1","r1",reporter.extra_scope())
+    reporter.set_codex(False)
+    assert len(reporter.pending)==1 and reporter.pending[0][0]==reporter.extra_scope()
+    assert not reporter.view()["codexStatus"] and not reporter.view()["codexObserved"]
+    reporter.set_codex(True)
+    put(6)
+    assert len(reporter.pending)==1
+    finish.set()
+    wait_for(lambda:reporter.view()["sent"]==1)
+    assert not reporter.pending and not reporter.view()["codexStatus"] and len(calls)==2
+    assert calls[1]["message"]["event"]=="DockingDenied"
+    reporter.set_enabled(False)
+    reporter.set_enabled(True)
+    assert not reporter.codex_scope() and not reporter.extra_scope()
+    reporter.close()
+
+
 def queue_pressure(root):
     gate, started = threading.Event(), threading.Event()
     calls = []
@@ -354,6 +538,11 @@ with TemporaryDirectory() as temp:
     revoke_during_send(Path(temp))
 with TemporaryDirectory() as temp:
     queue_pressure(Path(temp))
+with TemporaryDirectory() as temp:
+    codex_discoveries(Path(temp))
+with TemporaryDirectory() as temp:
+    codex_revocation(Path(temp))
+print("EDDN Codex consent, spatial checks, genus labels, privacy and delivery receipts passed")
 print("Extra EDDN observations, receipt isolation, in-flight revocation and queue pressure passed")
 
 # Explicit non-Live/beta gates and malformed snapshot rejection.

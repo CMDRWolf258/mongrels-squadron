@@ -700,7 +700,7 @@ class JournalReader:
                             self.eddn_collector.observe(event,self.eddn_reporter,
                                 bool(appending and newest==latest and self._fresh_append
                                      and not self.observation.shutdown_observed and not (self.activity and self.activity.gap)),
-                                datetime.now(timezone.utc))
+                                datetime.now(timezone.utc), directory=self.directory)
                         except Exception:
                             # An optional public feed must not interrupt the HUD or journal.
                             self.eddn_collector.reset(self.eddn_reporter)

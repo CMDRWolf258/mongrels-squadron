@@ -1788,6 +1788,22 @@ function drawSetup(){
     finally{if(extra.isConnected)extra.disabled=!model?.connections?.eddn?.enabled}
    });
    item.append(node("p","muted","Extra observations · Public scanner signals, settlement coordinates, docking decisions and carrier bartender offers."),extra);
+   const codex=node("button","action",publicFeed.codex?"Disable Codex sharing":"Enable Codex sharing");
+   codex.type="button";codex.id="eddn-codex";codex.disabled=button.disabled;
+   codex.addEventListener("click",async()=>{
+    codex.disabled=true;
+    try{const ok=await window.pywebview.api.request("eddn_codex");text($("action-status"),ok?"":"Request not accepted. Try again.")}
+    catch{text($("action-status"),"Local control unavailable.")}
+    finally{if(codex.isConnected)codex.disabled=!model?.connections?.eddn?.enabled}
+   });
+   item.append(node("p","muted","Codex discoveries · Public reports can include exact surface coordinates."),codex);
+   if(publicFeed.codex){
+    const receipt=node("div","notice");receipt.id="eddn-codex-receipt";
+    receipt.append(node("strong","","Latest Codex entry"),node("p","muted",publicFeed.codexStatus?
+      publicFeed.codexStatus+" · Observed "+mongrelDisplayTime(publicFeed.codexObserved):
+      "Waiting for a new Codex entry in Live Elite."));
+    item.append(receipt);
+   }
   }
   return item;
  });

@@ -106,6 +106,9 @@ def frame(snapshot,bridge,*,age,bridge_open=False,reporting_capable=False,report
     if type(public.get("available")) is bool and type(public.get("enabled")) is bool:
         connection_state["eddn"]={k:public[k] for k in ("available","enabled")}
         connection_state["eddn"]["extra"]=public["enabled"] and public.get("extra") is True
+        connection_state["eddn"]["codex"]=public["enabled"] and public.get("codex") is True
+        if connection_state["eddn"]["codex"]:
+            connection_state["eddn"].update({k:label(public.get(k)) for k in ("codexStatus","codexObserved")})
         if public["enabled"] and public.get("marketStatus"):
             connection_state["eddn"].update({k:label(public.get(k)) for k in
                                               ("marketStatus","marketStation","marketObserved")})

@@ -26,6 +26,7 @@ MAX_AGE = 300
 MAX_SIDE = 4 * 1024 * 1024
 MAX_QUEUE = 128
 MAX_SIGNALS = 512
+CODEX_SCHEMA = "codexentry/1"
 EXTRA_SCHEMAS = {
     "ApproachSettlement": "approachsettlement/1", "DockingGranted": "dockinggranted/1",
     "DockingDenied": "dockingdenied/1", "FSSSignalDiscovered": "fsssignaldiscovered/1",
@@ -88,6 +89,89 @@ def matches_system(event, system):
     return (integer(event.get("SystemAddress")) and event["SystemAddress"] == address
             and all(event.get(k, title) == title for k in ("StarSystem", "SystemName"))
             and ("StarPos" not in event or coords(event["StarPos"]) and event["StarPos"] == pos))
+
+
+def codex_token(value):
+    # Game identifiers only. Never substitute localized labels or arbitrary text.
+    return bool(name(value) and re.fullmatch(r"\$?Codex_[a-z0-9_]+;?", value, re.I))
+
+
+def codex_matches(event, system):
+    if not system:
+        return False
+    title, address, _ = system
+    if not any(k in event for k in ("System", "StarSystem", "SystemName", "SystemAddress")):
+        return False
+    return (event.get("System", title) == title and
+            matches_system({"SystemAddress": address, **event}, system))
+
+
+class CodexContext:
+    """Cross-check the journal and the dashboard. Never use a selected target."""
+    def __init__(self):
+        self.system_at = self.body_at = self.body = None
+
+    def observe(self, event, system):
+        kind = event.get("event")
+        if kind in ("Commander", "LoadGame", "Shutdown", "Died") or (
+                kind == "StartJump" and event.get("JumpType") != "Supercruise"):
+            self.system_at = self.body_at = self.body = None
+        if kind in SYSTEM_EVENTS:
+            self.system_at = stamp(event.get("timestamp")) if codex_matches(event, system) else None
+            self.body_at = self.body = None
+        if kind == "LeaveBody":
+            self.body_at = self.body = None
+        # SupercruiseEntry alone is not a departure from orbital cruise.
+        if kind not in ("Location", "ApproachBody"):
+            return
+        self.body_at = self.body = None
+        when = stamp(event.get("timestamp"))
+        if (not self.system_at or not when or when < self.system_at or not codex_matches(event, system)
+                or event.get("BodyType") in ("Station", "Star", "Barycentre", "StellarRing")):
+            return
+        self.body_at = when
+        body = name(event.get("BodyName", event.get("Body")))
+        if body and event.get("Body", body) == body and integer(event.get("BodyID")):
+            self.body = body, event["BodyID"]
+
+    def project(self, event, system, flags, directory, now):
+        when = stamp(event.get("timestamp"))
+        if (not self.system_at or not when or when < self.system_at or not codex_matches(event, system)
+                or not integer(event.get("EntryID")) or event["EntryID"] == 0):
+            return None
+        title, address, pos = system
+        public = {"timestamp": event["timestamp"], "event": "CodexEntry", "System": title,
+                  "SystemAddress": address, "StarPos": list(pos), "EntryID": event["EntryID"], **flags}
+        for key in ("Name", "Category", "SubCategory", "Region"):
+            if codex_token(event.get(key)):
+                public[key] = event[key]
+        traits = event.get("Traits")
+        if isinstance(traits, list) and 0 < len(traits) <= 64 and all(codex_token(v) for v in traits):
+            public["Traits"] = traits[:]
+        if not directory or not self.body_at or when < self.body_at:
+            return public
+        # One bounded read per opted-in discovery. Never cache a Status body
+        # across journal events or copy coordinates from the player's HUD.
+        from journal_reader import status_snapshot
+        status = status_snapshot(directory)
+        seen = stamp(status.get("timestamp"))
+        body = name(status.get("bodyName"))
+        if (status.get("status") != "observed" or not seen or not body or not body.isprintable()
+                or not self.body_at <= seen <= now or not -2 <= (when-seen).total_seconds() <= 15):
+            return public
+        # A nearby binary companion may change Status without a new ApproachBody.
+        # Suppress unrelated names, and never carry a journal ID to another moon.
+        if not (self.body and self.body[0] == body) and not body.startswith(title + " "):
+            return public
+        public["BodyName"] = body
+        if (self.body and self.body[0] == body and event.get("BodyName", body) == body
+                and integer(event.get("BodyID", self.body[1])) and event.get("BodyID", self.body[1]) == self.body[1]):
+            public["BodyID"] = self.body[1]
+            lat, lon = event.get("Latitude"), event.get("Longitude")
+            if (type(lat) in (int, float) and type(lon) in (int, float)
+                    and -90 <= lat <= 90 and -180 <= lon <= 180):
+                public.update(Latitude=lat, Longitude=lon)
+        return public
 
 
 def survey_message(event, system, flags):
@@ -318,6 +402,10 @@ class EddnReporter:
         self.enabled = bool(self.capable and self.ident and prefs.get("eddnSharing") is True)
         self.extra = self.enabled and prefs.get("eddnExtraObservations") is True
         self.extra_epoch = 0
+        self.codex = self.enabled and prefs.get("eddnCodex") is True
+        self.codex_epoch = 0
+        self.codex_key = None
+        self.codex_status = ""
         self.market_key = None
         self.market_status = ""
         self.last_success = ""
@@ -333,6 +421,9 @@ class EddnReporter:
             with self.lock:
                 self.enabled = False
                 self.extra = False
+                self.codex = False
+                self.codex_key = None
+                self.codex_status = ""
                 self.market_key = None
                 self.market_status = ""
                 self.pending.clear()
@@ -345,7 +436,8 @@ class EddnReporter:
             raise OSError("Local preferences unavailable")
         ident = self.ident or uuid.uuid4().hex
         _save(self.root, {**prefs, "schema": 1, "eddnSharing": enabled, "eddnUploaderId": ident,
-                          "eddnExtraObservations": enabled and self.extra})
+                          "eddnExtraObservations": enabled and self.extra,
+                          "eddnCodex": enabled and self.codex})
         with self.lock:
             self.ident = ident
             if enabled:
@@ -356,30 +448,52 @@ class EddnReporter:
         return True
 
     def set_extra(self, enabled):
+        return self._set_optional("extra", enabled)
+
+    def set_codex(self, enabled):
+        return self._set_optional("codex", enabled)
+
+    def _set_optional(self, group, enabled):
+        preference = {"extra": "eddnExtraObservations", "codex": "eddnCodex"}[group]
         with self.lock:
             if not self.enabled or self.closed or type(enabled) is not bool:
                 return False
+            generation = self.generation
             if not enabled:
-                self.extra = False
-                self.extra_epoch += 1
-                self.pending = deque(job for job in self.pending if job[0] == self.generation)
-                if isinstance(self.status_scope, tuple):
+                if group == "extra":
+                    self.extra = False
+                    self.extra_epoch += 1
+                else:
+                    self.codex = False
+                    self.codex_epoch += 1
+                    self.codex_key = None
+                    self.codex_status = ""
+                self.pending = deque(job for job in self.pending if self._active(job[0]))
+                if self.status_scope is not None and not self._active(self.status_scope):
                     self.status_scope = None
                     self.status = "Waiting for fresh Elite observations"
                 self.lock.notify_all()
         prefs, state = _read_preferences(self.root)
         if state != "loaded" or prefs.get("eddnSharing") is not True or prefs.get("eddnUploaderId") != self.ident:
             raise OSError("EDDN preferences unavailable")
-        _save(self.root, {**prefs, "eddnExtraObservations": enabled})
+        _save(self.root, {**prefs, preference: enabled})
         with self.lock:
-            if enabled and self.enabled and not self.closed:
-                self.extra = True
-                self.extra_epoch += 1
+            if enabled and self.enabled and not self.closed and generation == self.generation:
+                if group == "extra" and not self.extra:
+                    self.extra = True
+                    self.extra_epoch += 1
+                if group == "codex" and not self.codex:
+                    self.codex = True
+                    self.codex_epoch += 1
         return True
 
     def extra_scope(self):
         with self.lock:
-            return (self.generation, self.extra_epoch) if self.enabled and self.extra and not self.closed else None
+            return (self.generation, "extra", self.extra_epoch) if self.enabled and self.extra and not self.closed else None
+
+    def codex_scope(self):
+        with self.lock:
+            return (self.generation, "codex", self.codex_epoch) if self.enabled and self.codex and not self.closed else None
 
     def scope(self):
         with self.lock:
@@ -387,7 +501,8 @@ class EddnReporter:
 
     def _active(self, scope):
         return self.enabled and not self.closed and (scope == self.generation or
-            self.extra and scope == (self.generation, self.extra_epoch))
+            self.extra and scope == (self.generation, "extra", self.extra_epoch) or
+            self.codex and scope == (self.generation, "codex", self.codex_epoch))
 
     def begin_market(self, scope, timestamp, dock):
         with self.lock:
@@ -403,7 +518,20 @@ class EddnReporter:
             if self._active(scope) and self.market_key == (timestamp, *dock):
                 self.market_status = status
 
+    def codex_skipped(self, scope, timestamp):
+        with self.lock:
+            if self._active(scope):
+                self.codex_key = (timestamp, None)
+                self.codex_status = "Skipped · could not verify system or entry ID"
+
     def _receipt(self, payload, status):
+        if payload["$schemaRef"].endswith("/schemas/"+CODEX_SCHEMA):
+            msg = payload["message"]
+            if self.codex_key == (msg["timestamp"], id(msg)):
+                detail = ("coordinates included" if "Latitude" in msg else
+                          "body verified" if "BodyID" in msg else
+                          "body name only" if "BodyName" in msg else "system only")
+                self.codex_status = status + " · " + detail
         if priority(payload) == 2:
             msg = payload["message"]
             if self.market_key == (msg["timestamp"], msg.get("stationName"), msg.get("marketId")):
@@ -442,7 +570,9 @@ class EddnReporter:
         if not fresh(message.get("timestamp"), utc()):
             return
         with self.lock:
-            if not self._active(scope) or (schema in EXTRA_SCHEMAS.values()) != isinstance(scope, tuple):
+            group = "codex" if schema == CODEX_SCHEMA else "extra" if schema in EXTRA_SCHEMAS.values() else None
+            if (not self._active(scope) or group != (scope[1] if isinstance(scope, tuple) else None)
+                    or (message.get("event") == "CodexEntry") != (schema == CODEX_SCHEMA)):
                 return
             payload = {"$schemaRef": "https://eddn.edcd.io/schemas/"+schema,
                        "header": {"uploaderID": self.ident, "softwareName": "Mongrel Scout",
@@ -454,6 +584,10 @@ class EddnReporter:
                 return
             if fingerprint in self.seen:
                 return
+            if schema == CODEX_SCHEMA:
+                # Retries keep the original message. Retain only its identity
+                # and time for the UI, never a copy of the discovery or position.
+                self.codex_key = (message["timestamp"], id(message))
             if not self._schedule(scope, payload, 0, time.monotonic()):
                 return
             self.seen.append(fingerprint)
@@ -509,6 +643,8 @@ class EddnReporter:
     def view(self):
         with self.lock:
             return {"available": self.capable, "enabled": self.enabled, "status": self.status,
+                    "codex": self.codex, "codexStatus": self.codex_status,
+                    "codexObserved": self.codex_key[0] if self.codex_key else "",
                     "extra": self.extra, "marketStatus": self.market_status,
                     "marketStation": self.market_key[1] if self.market_key else "",
                     "marketObserved": self.market_key[0] if self.market_key else "",
@@ -519,6 +655,9 @@ class EddnReporter:
             self.closed = True
             self.enabled = False
             self.extra = False
+            self.codex = False
+            self.codex_key = None
+            self.codex_status = ""
             self.pending.clear()
             self.lock.notify_all()
 
@@ -540,6 +679,7 @@ class EddnCollector:
         self.carrier = None
         self.signals = []
         self.signal_scope = None
+        self.codex_context = CodexContext()
         # Only the local Docked + Market identity. Retain no file or prices.
         self.local_market = None
         self.docked_at = None
@@ -569,7 +709,7 @@ class EddnCollector:
                 "StarSystem": system, "StarPos": pos, "SystemAddress": address,
                 "signals": rows, **self.flags}, self.version, self.build, extra)
 
-    def observe(self, event, reporter, live_append, now):
+    def observe(self, event, reporter, live_append, now, directory=None):
         kind = event.get("event")
         scope = reporter.scope() if reporter is not None and live_append else None
         if kind in DOCK_BOUNDARIES or kind == "StartJump":
@@ -612,6 +752,7 @@ class EddnCollector:
             if self.system and event.get("StarSystem") == self.system[0] and event.get("SystemAddress") == self.system[1] and name(event.get("StationName")) and integer(event.get("MarketID")) and event["MarketID"] > 0:
                 self.dock = (event["StationName"], event["MarketID"])
                 self.docked_at = stamp(event.get("timestamp"))
+        self.codex_context.observe(event, self.system)
         live = scope is not None and self.live and fresh(event.get("timestamp"), now, 120)
         # Users can inspect a verified current visit without enabling public
         # sharing. Only the original live-append gate below can publish.
@@ -637,7 +778,18 @@ class EddnCollector:
             extra = reporter.extra_scope()
         if self.signals or kind == "FSSSignalDiscovered":
             self._signals(event, reporter, extra, now)
-        if not live or not self.system:
+        if not live:
+            return
+        if kind == "CodexEntry":
+            consent = reporter.codex_scope()
+            if consent is not None:
+                public = self.codex_context.project(event, self.system, self.flags, directory, now)
+                if public is not None:
+                    reporter.enqueue(CODEX_SCHEMA, public, self.version, self.build, consent)
+                else:
+                    reporter.codex_skipped(consent, event["timestamp"])
+            return
+        if not self.system:
             return
         if kind in ("ApproachSettlement", "DockingGranted", "DockingDenied") and extra is not None:
             public = station_observation(event, self.system, self.flags)
@@ -678,7 +830,7 @@ class EddnCollector:
             # An address from the actual record must agree with the current
             # system before adding name/position (no guessed cross-system scans).
             system,address,pos=self.system
-            if event.get("SystemAddress")!=address or event.get("StarSystem",system)!=system or not name(event.get("BodyName")):
+            if not matches_system(event, self.system) or not name(event.get("BodyName")):
                 return
             public={"timestamp":event["timestamp"],"event":kind,"StarSystem":system,
                     "SystemAddress":address,"StarPos":pos,**self.flags}
@@ -696,6 +848,10 @@ class EddnCollector:
                     public[key]=[pick_scalar(row,fields) for row in event[key] if isinstance(row,dict)]
             if isinstance(event.get("Composition"),dict):
                 public["Composition"]=pick_scalar(event["Composition"],("Ice","Rock","Metal"))
+            genera = event.get("Genuses")
+            if (kind == "SAASignalsFound" and isinstance(genera, list) and 0 < len(genera) <= 128
+                    and all(isinstance(row, dict) and codex_token(row.get("Genus")) for row in genera)):
+                public["Genuses"] = [{"Genus": row["Genus"]} for row in genera]
             reporter.enqueue("journal/1",public,self.version,self.build,scope)
 
     def resolve(self, directory, reporter, now):
