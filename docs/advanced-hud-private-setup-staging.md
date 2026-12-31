@@ -68,9 +68,10 @@ malware clearance, and an unsigned diagnostic is not a final release candidate.
 
 No valid public release receipt or build sequence is produced by this lane.
 Do not feed its unsigned setup receipt into the public release publisher or
-the independent exact-byte security gate. The existing signed-and-reviewed
-requirement and separate incident hold remain unchanged; authorization to test
-an unsigned file is not authorization to distribute unsigned applications.
+the independent exact-byte security gate. The separate incident hold remains
+unchanged. The owner's subsequent decision to defer paid signing for future
+fully qualified releases does not make this diagnostic a release candidate;
+authorization to test an unsigned file is not authorization to distribute it.
 
 ## First private run: signature inspection follow-up
 
