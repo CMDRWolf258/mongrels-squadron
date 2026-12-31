@@ -177,3 +177,104 @@ assert.equal(full.results[0].legs[0].destinationMarketId,'2280');
 assert.deepEqual(full.results.slice(1).map(r=>r.legs[0].destinationMarketId),
   Array.from({length:9},(_,i)=>String(2001+i)),'stable first-seen ordering for equal quotes');
 console.log('300-station radius budget, later-page winner and stable top ten passed.');
+
+// Oversized searches may look at three full pages, but never pass more
+// than the established station budget to the final loop optimizer.
+const morePorts=Array.from({length:600},(_,i)=>station(4000+i,i===0,
+  i===0?{}:{system_name:'Away '+i,distance:5+i/100,
+    market_updated_at:i===599?time(2400):time(20),market:[
+      {...b.market[0],sell_price:i===555?700:i===599?9000:200},b.market[1]]}));
+const threePages=Array.from({length:3},(_,i)=>page(1200,...morePorts.slice(i*200,(i+1)*200)));
+const over=provider(threePages);
+const ranked=await searchTradeLoops(env,{...settings,priority:'standard',scope:'radius',radiusLy:25},over);
+assert.equal(over.requests.length,3);
+assert.equal(ranked.spanshCoverage.sampled,600);
+assert.equal(ranked.spanshCoverage.usable,300);
+assert.equal(ranked.spanshCoverage.checked,600);
+assert.equal(ranked.results[0].legs[0].destinationMarketId,'4555','retain the best fresh stop from page three');
+assert.equal(ranked.results[0].needsScouting,false,'old jackpot price cannot outrank fresh route');
+assert.match(ranked.warning,/Shortlisted 300 of 600/);
+
+// Same budget and exact selection of a saved stop after the old cutoff,
+// even when the station reports zero supply or has an unusable pad.
+const savedPages=provider(threePages);
+const saved=await fetchTradeLoopSnapshot(normalizeLoopSearch({...settings,scope:'radius',radiusLy:25},{}),{
+  ...savedPages,expandPages:true,wanted:new Set(['4000','4555']),
+});
+assert.equal(savedPages.requests.length,3);
+assert.ok(saved.stations.some(s=>s.marketId==='4555'));
+assert.ok(saved.stations.some(s=>s.marketId==='4000'));
+assert.equal(saved.spanshCoverage.usable,300);
+
+const {normalizeSnapshotStation,selectLoopCandidates,optimizeTradeLoops}=await import('../lib/trade-loop-finder.js');
+const origin=station(6000,true,{system_x:0,system_y:0,system_z:0});
+const filler=Array.from({length:240},(_,i)=>station(6100+i,false,{system_name:'Filler '+i,distance:5,system_x:5,system_y:0,system_z:0,
+  market:[{...b.market[0],sell_price:25},b.market[1]]}));
+const outward=station(7000,false,{system_name:'Outward',distance:10,system_x:10,system_y:0,system_z:0,
+  market:[{...b.market[0],sell_price:900},tea]});
+const inward=station(7001,false,{system_name:'Inward',distance:12,system_x:12,system_y:0,system_z:0,
+  market:[{...c.market[1],buy_price:1},{...tea,sell_price:900,demand:6000,supply:0}]});
+const triangleQuery=normalizeLoopSearch({...settings,scope:'radius',radiusLy:25,legCount:3},{});
+const selected=selectLoopCandidates([origin,...filler,outward,inward].map(normalizeSnapshotStation),triangleQuery,200);
+assert.equal(selected.length,200);
+assert.ok(selected.some(s=>s.marketId==='7000'));
+assert.ok(selected.some(s=>s.marketId==='7001'));
+const bestTriangle=optimizeTradeLoops(selected,triangleQuery)[0];
+assert.equal(bestTriangle.legs[0].destinationMarketId,'7000');
+assert.equal(bestTriangle.legs[1].destinationMarketId,'7001');
+console.log('Oversized loop shortlist, fresh over stale, late saved stop and directional three-leg candidates passed.');
+
+// Two distance pages and one opportunity-focused request, using the
+// exact original search window. No additional network requests.
+const {normalizeMarketSearch,buildSpanshSearchBody,buildSpanshOpportunityBody,normalizeSpanshObservation}=await import('../lib/trade-market.js');
+const many=Array.from({length:300},(_,i)=>station(8000+i,false,{system_name:'Market '+i,distance:5+i/100,
+  market:[{commodity:'Gold',buy_price:500-i,sell_price:300+i,supply:6000+i,demand:7000+i}]}));
+const better=station(9999,false,{system_name:'Distant Jackpot',distance:45,market:[
+  {commodity:'Gold',buy_price:50,sell_price:2000,supply:10000,demand:15000}]});
+function opportunityProvider(last){
+  const requests=[];
+  return {requests,fetchImpl:async(url,options)=>{
+    if(!String(url).startsWith('https://spansh.co.uk/'))return Response.json([]);
+    const body=JSON.parse(options.body);
+    requests.push(body);
+    if(requests.length===3)return typeof last==='function'?last(body):Response.json(last);
+    return Response.json(page(1200,...many.slice((requests.length-1)*100,requests.length*100)));
+  }};
+}
+const focusSource=opportunityProvider(page(25,better));
+const focused=await searchTradeMarkets(env,{...commodity,radiusLy:50},focusSource);
+assert.equal(focusSource.requests.length,3);
+assert.equal(focusSource.requests[2].page,0);
+assert.equal(focusSource.requests[2].filters.marketplace[0].sell_price.value[0],490);
+assert.deepEqual(focusSource.requests[2].filters.distance,focusSource.requests[0].filters.distance);
+assert.deepEqual(focusSource.requests[2].filters.market_updated_at,focusSource.requests[0].filters.market_updated_at);
+assert.equal(focused.spanshCoverage.reported,1200);
+assert.equal(focused.spanshCoverage.checked,201);
+assert.equal(focused.spanshCoverage.focused,true);
+assert.equal(focused.spanshCoverage.partial,true);
+assert.equal(focused.results[0].marketId,'9999');
+const focusFailure=opportunityProvider(()=>new Response(null,{status:429}));
+const failure=await searchTradeMarkets(env,{...commodity,radiusLy:50},focusFailure);
+assert.equal(failure.spanshCoverage.pages,2);
+assert.equal(failure.results[0].sellPrice,499);
+assert.equal(failure.spanshCoverage.reason,'unavailable');
+const near=opportunityProvider(page(1200,...many.slice(200)));
+await searchTradeMarkets(env,{...commodity,sort:'distance',radiusLy:50},near);
+assert.equal(near.requests[2].page,2);
+assert.deepEqual(near.requests[2].filters,near.requests[0].filters);
+for(const direction of ['buy','sell'])for(const sort of ['price','volume','freshness','distance']){
+  const q=normalizeMarketSearch({...commodity,direction,sort,radiusLy:50},{});
+  const body=buildSpanshSearchBody(q);
+  const rows=many.slice(0,200).map(row=>normalizeSpanshObservation(row,q));
+  const target=buildSpanshOpportunityBody(q,body,rows);
+  if(sort==='distance'){assert.equal(target,null);continue;}
+  assert.ok(target);
+  assert.equal(body.page,0);
+  assert.equal(target.page,0);
+  assert.equal(target.size,body.size);
+  assert.deepEqual(target.filters.distance,body.filters.distance);
+  if(sort==='freshness')assert.equal(target.filters.market_updated_at.value[0],time(20));
+  if(sort==='price'&&direction==='buy')assert.equal(target.filters.marketplace[0].buy_price.value[1],310);
+  if(sort==='volume')assert.equal(target.filters.marketplace[0][direction==='buy'?'supply':'demand'].value[0],direction==='buy'?6190:7190);
+}
+console.log('Focused commodity price, volume and freshness filters, original count, distance paging and failure fallback passed.');
