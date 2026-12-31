@@ -644,8 +644,10 @@ def panel_boundary_coverage(root):
     reader.poll()
     assert len(calls)==4
     # A panel with a timestamp earlier than the current dock is not a new visit.
-    earlier=event("Market",MarketID=777)
     arrival=event("Docked",**away,**port)
+    # Windows may return the same clock tick for two adjacent event() calls.
+    # Make the intentionally earlier observation strictly older on every OS.
+    earlier=event("Market",MarketID=777,timestamp=(datetime.fromisoformat(arrival["timestamp"])-timedelta(seconds=1)).isoformat().replace("+00:00","Z"))
     write("Market",earlier,away,Items=[gold])
     poll(arrival,earlier)
     wait_for(lambda:reporter.view()["sent"]==5)
