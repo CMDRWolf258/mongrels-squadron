@@ -4,6 +4,8 @@ on:
     paths:
       - '.github/workflows/advanced-hud-setup-build-check.yml'
       - 'scripts/build-advanced-hud-setup-check.py'
+      - 'scripts/stage-advanced-hud-private-setup.py'
+      - '.github/private-staging/advanced-hud-private-setup.yml'
       - 'scripts/advanced-hud-setup-build-requirements.txt'
   push:
     branches: [main]
@@ -23,6 +25,7 @@ jobs:
         with:
           persist-credentials: false
       - run: python3 scripts/build-advanced-hud-setup-check.py --self-test
+      - run: python3 scripts/stage-advanced-hud-private-setup.py self-test
   compile-only:
     if: ${{ github.repository == 'CMDRWolf258/mongrels-squadron' && github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') }}
     needs: source-fixtures
