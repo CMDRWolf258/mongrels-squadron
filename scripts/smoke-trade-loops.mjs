@@ -163,7 +163,9 @@ assert.ok(highBody.filters.market_updated_at,'High traffic loop searches should 
 
 const sameBody=buildSpanshLoopSnapshotBody(sameQuery,new Date('2026-09-25T12:00:00Z'));
 assert.equal(sameBody.filters.system_name.value,'Home');
-assert.equal(sameBody.filters.distance,undefined);
+assert.deepEqual(sameBody.filters.distance,{min:'0',max:'0.01'},'limit fuzzy name matches to the reference position');
+assert.deepEqual(sameBody.filters.large_pads,{comparison:'<=>',value:[1,999]});
+assert.equal(buildSpanshLoopSnapshotBody({...sameQuery,minPad:2}).filters.large_pads,undefined);
 
 const staleTime=new Date(Date.now()-30*60*60000).toISOString();
 const staleA={...A,observedAt:staleTime};

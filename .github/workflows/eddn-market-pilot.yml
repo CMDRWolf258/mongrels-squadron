@@ -7,6 +7,8 @@ on:
       - 'lib/trade-eddn.js'
       - 'lib/trade-loop-finder.js'
       - 'lib/trade-spansh.js'
+      - 'lib/trade-market.js'
+      - 'scripts/test-spansh-coverage.mjs'
       - 'scripts/probe-spansh-stations.mjs'
       - 'scripts/test-eddn-market.mjs'
       - 'scripts/compare-eddn-sample.mjs'
@@ -36,6 +38,7 @@ jobs:
           python -m pip install --only-binary=:all: pyzmq==27.3.0
           python scripts/test_eddn_market.py
           node --experimental-default-type=module scripts/test-eddn-market.mjs
+          node --experimental-default-type=module scripts/test-spansh-coverage.mjs
       - name: Check public station search coverage (aggregate counts only)
         run: node --experimental-default-type=module scripts/probe-spansh-stations.mjs
       - name: Sample public relay availability for 45 seconds (aggregate counts only)
