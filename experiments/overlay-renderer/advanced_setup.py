@@ -20,10 +20,11 @@ import tkinter as tk
 import zipfile
 from tkinter import filedialog, messagebox
 
-from advanced_install import check_installed, install_archive, launch_arguments, rollback, updater_arguments, validate_offer, verified_updater
+from advanced_install import (check_installed, install_archive, launch_arguments, rollback, updater_arguments,
+                              validate_offer, verified_updater, HELD_SETUP_SHA256, valid_release, MANIFEST, MAX_MANIFEST, UPDATER, is_held_release)
 from advanced_update import check, download, download_incremental
 from advanced_delta import delta_offer,stage_delta
-from sidecar_install import pointer,sha
+from sidecar_install import pointer,sha,REV,read_json
 from advanced_runtime_terms import TERMS,accepted,record_acceptance,require_accepted,ACCEPTANCE_FILE
 
 LAUNCHER="MongrelHUDAdvanced.exe"
@@ -88,6 +89,65 @@ def stage_launcher(root,*,replace_uninstalled=False):
             raise RuntimeError("Launcher copy verification failed")
         staged.replace(target)
     return target
+
+def known_bootstrap_copy(root,digest,*,qualification=False):
+    """Match only a product version's recorded and actual updater bytes."""
+    for folder in (root/"versions").iterdir():
+        if not REV.fullmatch(folder.name) or not folder.is_dir() or folder.is_symlink() or getattr(folder.lstat(),"st_file_attributes",0)&0x400:
+            continue
+        try:
+            m=valid_release(read_json(folder/MANIFEST,MAX_MANIFEST),qualification=qualification)
+            row=m["files"].get(UPDATER)
+            updater=folder/UPDATER
+            if (m["commit"]==folder.name and row and row["sha256"]==digest
+                    and updater.is_file() and not updater.is_symlink() and
+                    not getattr(updater.lstat(),"st_file_attributes",0)&0x400
+                    and updater.stat().st_size==row["size"] and sha(updater)==digest):
+                return True
+        except (OSError,ValueError):continue
+    return False
+
+def install_verified_launcher(root,*,replace_uninstalled=False,qualification=False):
+    """Create a missing launcher or replace a recognized/known held/inactive copy.
+
+    Source is the verified, already activated package's versioned updater,
+    not whichever downloaded executable happened to run the setup. Do not
+    overwrite an unrecognized or currently running file. A recognized older
+    bootstrap is refreshed so its old security policy cannot remain active.
+    """
+    root=Path(root)
+    target=root/LAUNCHER
+    source=Path(verified_updater(root,qualification=qualification)[0])
+    expected=sha(source)
+    if expected==HELD_SETUP_SHA256:
+        raise ValueError("Held updater cannot be installed as launcher")
+    if target.exists() or target.is_symlink():
+        if not target.is_file() or target.is_symlink() or getattr(target.lstat(),"st_file_attributes",0)&0x400:
+            raise ValueError("Unsafe advanced HUD launcher path")
+        existing=sha(target)
+        if existing==expected:return target
+        if (not replace_uninstalled and existing!=HELD_SETUP_SHA256
+                and not known_bootstrap_copy(root,existing,qualification=qualification)):
+            raise ValueError("Unrecognized launcher at the product path; retained unchanged")
+        if target.resolve()==Path(sys.executable).resolve():
+            raise RuntimeError("Close the old HUD launcher before repairing it")
+    with tempfile.TemporaryDirectory(dir=root) as d:
+        staged=Path(d)/LAUNCHER
+        shutil.copyfile(source,staged)
+        if sha(staged)!=expected:
+            raise ValueError("Verified launcher copy changed")
+        # Windows/Defender may refuse this replacement. Never try to bypass
+        # the error, alter protections or reattempt using a different path.
+        staged.replace(target)
+    if sha(target)!=expected:raise ValueError("Installed launcher verification failed")
+    return target
+
+def revalidate_offer(offer,sequence,*,progress=None):
+    """Fail closed if approval, digest, identity or newest-offer status changed."""
+    validate_offer(offer)
+    if progress:progress("Rechecking official release approval…")
+    if check(sequence)!=offer:
+        raise ValueError("Advanced release approval or package identity changed; check for updates again")
 
 # WScript.Shell uses Windows' native special-folder locations, including
 # redirected/OneDrive desktops. No external developer tool is required.
@@ -183,22 +243,25 @@ def apply(root,offer,import_layout,*,progress=None):
         if progress: progress("Verifying current installation…")
         with install_step("existing installation verification"):
             sequence=current_sequence(root)
+        revalidate_offer(offer,sequence,progress=progress)
         with tempfile.TemporaryDirectory(prefix="mongrel-download-",dir=root) as d:
             with install_step("download and archive verification"):
                 archive=fetch_update(root,offer,d,sequence,progress=progress)
             if progress: progress("Package verified · extracting and installing…")
             ensure_closed()
-            with install_step("launcher staging"):
-                launcher=stage_launcher(root,replace_uninstalled=not sequence)
             with install_step("package extraction and verification"):
-                install_archive(archive,root,offer,import_layout=import_layout)
-        # A shortcut failure must not masquerade as an unsuccessful, already
-        # activated update. The launcher remains available in the app folder.
+                install_archive(archive,root,offer,import_layout=import_layout,
+                    authorize_activation=lambda:revalidate_offer(offer,sequence,progress=progress))
+        # Refresh the root bootstrap only after the official replacement
+        # package is verified and activated. A repair/shortcut failure must
+        # not misrepresent the package state or direct the user to an old
+        # potentially held launcher.
         try:
+            launcher=install_verified_launcher(root,replace_uninstalled=not sequence)
             create_shortcuts(launcher)
             warning=None
-        except (OSError,RuntimeError,subprocess.SubprocessError):
-            warning="Installed successfully, but Windows shortcuts could not be created. Launch HUD here."
+        except (OSError,ValueError,RuntimeError,subprocess.SubprocessError):
+            warning="Package installed, but launcher or shortcut repair failed. Do not use old shortcuts; reopen the qualified setup and select Repair launcher."
     return current_sequence(root),warning
 
 def prepare_in_app(root,offer,*,progress=None):
@@ -209,6 +272,7 @@ def prepare_in_app(root,offer,*,progress=None):
         if progress: progress("Verifying current installation and updater…")
         # One full package verification provides both the sequence and updater identity.
         target,sequence=verified_updater(root)
+        revalidate_offer(offer,sequence,progress=progress)
         folder=Path(tempfile.mkdtemp(prefix="in-app-update-",dir=root))
         try:
             archive=fetch_update(root,offer,folder,sequence,progress=progress)
@@ -284,14 +348,14 @@ def apply_in_app(root,request,resume=False):
             offer,archive=read_in_app_request(root,request)
             folder=archive.parent
             sequence=current_sequence(root)
-            if check(sequence)!=offer:
-                raise ValueError("Advanced update offer changed")
+            revalidate_offer(offer,sequence)
             ensure_closed()
             with install_step("package extraction and verification"):
-                install_archive(archive,root,offer)
-            try:create_shortcuts(root/LAUNCHER)
-            except (OSError,RuntimeError,subprocess.SubprocessError):
-                warning="Updated; Windows shortcut refresh failed."
+                install_archive(archive,root,offer,
+                    authorize_activation=lambda:revalidate_offer(offer,sequence))
+            try:create_shortcuts(install_verified_launcher(root))
+            except (OSError,ValueError,RuntimeError,subprocess.SubprocessError):
+                warning="Package updated; launcher or shortcut repair failed. Do not use old shortcuts."
         message=warning or ("Updated to build "+str(offer["sequence"])+".")
         code=0
     except Exception as exc:
@@ -319,6 +383,12 @@ def start_hud(root):
         environment.pop("PYTHONHOME",None);environment.pop("PYTHONPATH",None)
         environment["PYINSTALLER_RESET_ENVIRONMENT"]="1"
         subprocess.Popen(args,cwd=str(root),env=environment)
+
+def repair_launcher(root):
+    with operation(root):
+        require_accepted(root)
+        ensure_closed()
+        create_shortcuts(install_verified_launcher(root))
 
 def recover(root):
     with operation(root):
@@ -366,11 +436,16 @@ def setup_ui(root):
         with progress_lock: latest_progress=(message,percent)
     def refresh():
         version.set("Installed build "+str(sequence) if sequence else "Not installed")
-        launch_button.config(state="normal" if sequence and not busy else "disabled")
+        try:
+            state=pointer(root) if sequence else {"active":None,"previous":None}
+        except (ValueError,OSError):
+            state={"active":None,"previous":None}
+        active_held=is_held_release({"commit":state["active"],"sequence":sequence})
+        launch_button.config(state="normal" if sequence and not busy and not active_held else "disabled")
         check_button.config(state="disabled" if busy else "normal")
-        try: previous=pointer(root)["previous"] if sequence else None
-        except (ValueError,OSError): previous=None
-        rollback_button.config(state="normal" if previous and not busy else "disabled")
+        previous=state["previous"]
+        rollback_button.config(state="normal" if previous and not busy and not is_held_release({"commit":previous}) else "disabled")
+        repair_button.config(state="normal" if sequence and not busy and not active_held else "disabled")
         import_button.config(state="normal" if not sequence and not busy else "disabled")
         if offer is not None and not busy:
             install_button.config(text="Update" if sequence else "Install",state="normal")
@@ -453,6 +528,9 @@ def setup_ui(root):
             nonlocal sequence
             sequence=number;status.set("Previous build restored.")
         task(lambda:recover(root),done,"Restoring previous build…")
+    def on_repair():
+        if not confirm_runtime_terms():return
+        task(lambda:repair_launcher(root),lambda _:status.set("Verified launcher and shortcuts repaired."),"Verifying and repairing launcher…")
     def on_launch():
         if not confirm_runtime_terms():return
         task(lambda:start_hud(root),lambda _:window.after_idle(window.destroy),"Starting HUD…")
@@ -462,16 +540,19 @@ def setup_ui(root):
     install_button=button("Install",on_install)
     launch_button=button("Launch HUD",on_launch)
     rollback_button=button("Previous version",on_rollback,secondary)
+    repair_button=button("Repair launcher",on_repair,secondary)
     import_button=button("Import Studio layout",choose_layout,secondary)
     check_button.pack(side="left")
     launch_button.pack(side="right")
     rollback_button.pack(side="left",padx=(8,0))
+    repair_button.pack(side="left",padx=(8,0))
     import_button.pack(side="left",padx=(8,0))
     window.protocol("WM_DELETE_WINDOW",on_close)
     def ready(number):
         nonlocal sequence
         sequence=number
-        status.set("Check for updates to install a verified build.")
+        status.set("Build on security hold. Check for a qualified replacement." if
+            is_held_release({"sequence":sequence}) else "Check for updates to install a verified build.")
     refresh()
     task(lambda:current_sequence(root),ready,"Verifying installation…")
     try:window.mainloop()
@@ -527,6 +608,7 @@ def main():
             "unchangedTermsReused":True,"syntheticOnly":True}),encoding="utf-8")
         launcher=stage_launcher(args.root,replace_uninstalled=True)
         install_archive(args.qualify_package,args.root,offer,qualification=True)
+        if install_verified_launcher(args.root,qualification=True)!=launcher:raise RuntimeError("Verified launcher mismatch")
         shortcuts=args.root/"shortcut-qualification"
         create_shortcuts(launcher,qualification_root=shortcuts)
         # Running again exercises updating existing links without touching
@@ -566,4 +648,3 @@ def main():
     return 0
 
 if __name__=="__main__":raise SystemExit(main())
-

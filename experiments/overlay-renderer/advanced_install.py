@@ -29,6 +29,23 @@ MAX_BYTES=2*1024**3
 MAX_EXPANDED=3*1024**3
 MAX_FILES=16000
 MAX_MANIFEST=4*1024**2
+# Local defense in depth: withdrawn metadata may be cached or mistakenly
+# restored. These exact incident identities are never eligible again.
+HELD_SEQUENCE=330
+HELD_COMMIT="80fe6d61caac41a1e1d8b71303d0a85767a5baba"
+HELD_SETUP_SHA256="cd7e36b52a2e7e86b91a53cd7f042dddd298aa37996a60e6a5b152ec30836f6e"
+
+def is_held_release(record):
+    files=record.get("files")
+    updater=files.get(UPDATER) if isinstance(files,dict) else None
+    return (record.get("commit")==HELD_COMMIT or record.get("sequence")==HELD_SEQUENCE
+            or isinstance(updater,dict) and updater.get("sha256")==HELD_SETUP_SHA256)
+
+def require_not_held(record):
+    if is_held_release(record):
+        raise ValueError("Advanced HUD build is on security hold; use only a separately qualified replacement")
+    return record
+
 REQUIRED={HUD,RENDERER,LAYOUT,PROOF}
 PROOF_FLAGS=("ok","packaged","legacyDefault","enabled","retry","disabled",
              "studioLaunch","duplicateStudioPrevented","legacyVisibilityTest")
@@ -122,7 +139,7 @@ def validate_offer(offer):
             or not isinstance(offer.get("sha256"),str) or not HEX.fullmatch(offer["sha256"])
             or type(offer.get("size")) is not int or not 0<offer["size"]<=MAX_BYTES):
         raise ValueError("Trusted package offer required")
-    return offer
+    return require_not_held(offer)
 
 
 def extract_verified(archive,destination,offer,*,qualification=False):
@@ -146,7 +163,7 @@ def extract_verified(archive,destination,offer,*,qualification=False):
         meta=names.get(MANIFEST.casefold())
         if meta is None or meta.filename!=MANIFEST or meta.file_size>MAX_MANIFEST:
             raise ValueError("Release metadata missing or oversized")
-        m=valid_release(json.loads(z.read(meta)),qualification=qualification)
+        m=require_not_held(valid_release(json.loads(z.read(meta)),qualification=qualification))
         if (m["commit"]!=offer["commit"] or m["sequence"]!=offer["sequence"]
                 or {e.filename for e in entries}!={MANIFEST,*m["files"]}):
             raise ValueError("Package revision or inventory mismatch")
@@ -202,11 +219,14 @@ def check_installed(folder,commit,*,qualification=False):
         raise ValueError("Renderer manifest verification failed")
     return m
 
-def install_archive(archive,root,offer,*,import_layout=None,qualification=False):
+def install_archive(archive,root,offer,*,import_layout=None,qualification=False,authorize_activation=None):
     """Stage and activate a prebuilt app; retain prior version and shared layout.
 
     Caller must first close HUD and Studio and serialize installation requests.
     This function deliberately does not launch anything or mutate the stable HUD.
+    Public setup passes a fresh channel-approval callback after all staging and
+    verification, immediately before activation. Inspection of a held previous
+    install is permitted for a full-package migration, never for launch.
     """
     validate_offer(offer)
     original_root=Path(root)
@@ -214,10 +234,14 @@ def install_archive(archive,root,offer,*,import_layout=None,qualification=False)
     versions=root/"versions"
     versions.mkdir(parents=True,exist_ok=True)
     current=pointer(root)
-    if current["active"] is not None:
+    previous=current["active"]
+    if previous is not None:
         old=check_installed(versions/current["active"],current["active"],qualification=qualification)
         if offer.get("sequence",0)<=old["sequence"]:
             raise ValueError("Update is not newer than installed build")
+        if is_held_release(old):
+            # Retain old files for evidence, but never offer this rollback.
+            previous=None
     target=versions/offer["commit"]
     shared=root/"studio-layout.json"
     # An existing installation missing its shared preferences must not
@@ -236,11 +260,12 @@ def install_archive(archive,root,offer,*,import_layout=None,qualification=False)
                 stage_delta(archive,root,offer,qualification=qualification)
     if target.exists() or target.is_symlink():
         if target.is_symlink(): raise ValueError("Unsafe staged version")
-        m=check_installed(target,offer["commit"],qualification=qualification)
+        m=require_not_held(check_installed(target,offer["commit"],qualification=qualification))
         receipt=read_json(target/RECEIPT,4096)
         if (m["sequence"]!=offer["sequence"] or receipt["packageSHA256"]!=offer["sha256"]
                 or (not incremental and (Path(archive).stat().st_size!=offer["size"] or sha(Path(archive))!=offer["sha256"]))):
             raise ValueError("Previously staged package does not match the verified offer")
+        if authorize_activation is not None:authorize_activation()
         if not shared.exists():
             # A verified first-install version can survive termination after
             # rename and before creating its shared layout/active pointer.
@@ -250,7 +275,7 @@ def install_archive(archive,root,offer,*,import_layout=None,qualification=False)
                 raise ValueError("Selected previous Studio layout not found")
             save(shared,validate_runtime_profiles(load(source)))
         validate_runtime_profiles(load(shared))
-        write_pointer(root,{"schema":1,"active":m["commit"],"previous":current["active"]})
+        write_pointer(root,{"schema":1,"active":m["commit"],"previous":previous})
         return original_root/"versions"/offer["commit"]
     imported=None
     if shared.exists():
@@ -281,14 +306,15 @@ def install_archive(archive,root,offer,*,import_layout=None,qualification=False)
         (payload/RECEIPT).write_text(json.dumps({"commit":m["commit"],
             "rendererManifestSHA256":sha(renderer/"overlay-build.json"),"packageSHA256":offer["sha256"]}),encoding="utf-8")
         (payload/RENDERER).unlink()
-        check_installed(payload,m["commit"],qualification=qualification)
+        require_not_held(check_installed(payload,m["commit"],qualification=qualification))
+        if authorize_activation is not None:authorize_activation()
         # No edits to a saved Studio layout, even when installing a new version.
         starter=imported if imported is not None else load(payload/LAYOUT)
         if not shared.exists():
             save(shared,starter)
         payload.rename(target)
         staged=True
-        write_pointer(root,{"schema":1,"active":m["commit"],"previous":current["active"]})
+        write_pointer(root,{"schema":1,"active":m["commit"],"previous":previous})
         return original_root/"versions"/offer["commit"]
     except BaseException:
         if staged:
@@ -306,7 +332,7 @@ def launch_arguments(root,*,qualification=False):
     if revision is None:
         raise ValueError("No advanced HUD installed")
     directory=root/"versions"/revision
-    check_installed(directory,revision,qualification=qualification)
+    require_not_held(check_installed(directory,revision,qualification=qualification))
     return [str(directory/HUD),"--run","--sidecar-root",str(directory/"sidecar"),
             "--layout",str(root/"studio-layout.json")]
 
@@ -316,7 +342,7 @@ def verified_updater(root,*,qualification=False):
     revision=pointer(root)["active"]
     if revision is None:raise ValueError("No advanced HUD installed")
     directory=root/"versions"/revision
-    manifest=check_installed(directory,revision,qualification=qualification)
+    manifest=require_not_held(check_installed(directory,revision,qualification=qualification))
     if UPDATER not in manifest["files"]:raise ValueError("Versioned updater missing")
     return str(directory/UPDATER),manifest["sequence"]
 
@@ -334,6 +360,6 @@ def rollback(root,*,qualification=False):
     p=pointer(root)
     if p["previous"] is None:
         raise ValueError("No previous advanced HUD version")
-    check_installed(root/"versions"/p["previous"],p["previous"],qualification=qualification)
+    require_not_held(check_installed(root/"versions"/p["previous"],p["previous"],qualification=qualification))
     write_pointer(root,{"schema":1,"active":p["previous"],"previous":p["active"]})
     return launch_arguments(root,qualification=qualification)

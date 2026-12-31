@@ -32,7 +32,9 @@ fixture = {
         for name, (size, digest) in hold.EXPECTED.items()
     ],
 }
-assert select([fixture], 327)["sequence"] == 330
+# Current source has the local incident denylist as well. Even accidental
+# restoration of the old metadata must not make build 330 selectable again.
+reject(lambda: select([fixture], 327))
 metadata = hold.held_patch(fixture)
 assert set(metadata) == {"name", "body"}
 assert hold.APPROVED not in metadata["body"]

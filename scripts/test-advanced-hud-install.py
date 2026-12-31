@@ -191,6 +191,77 @@ with TemporaryDirectory() as d:
     assert not transfer.exists() and any("full verified package" in x for x in messages)
     assert pointer(install)["active"]==first["commit"]
     print("Verified incremental update, reused bytes, removed files, rollback, tamper rejection, layout and automatic full fallback passed")
+    # Exact known held release is rejected even if an old approval line or
+    # matching bytes remain. Synthetic fixtures only: no held executable is
+    # used, and legacy state is simulated by mocking the future local gate.
+    from advanced_install import HELD_COMMIT,HELD_SEQUENCE,check_installed
+    from sidecar_install import write_pointer
+    held_package,held_offer=package(HELD_COMMIT,HELD_SEQUENCE)
+    successor_package,successor_offer=package("9"*40,331)
+    affected=root/"affected"
+    rejected(lambda:validate_offer(held_offer))
+    rejected(lambda:install_archive(held_package,affected,held_offer,qualification=True))
+    assert pointer(affected)["active"] is None
+    with patch("advanced_install.is_held_release",return_value=False):
+        legacy=install_archive(held_package,affected,held_offer,qualification=True)
+    assert check_installed(legacy,HELD_COMMIT,qualification=True)["sequence"]==330
+    rejected(lambda:launch_arguments(affected,qualification=True))
+    rejected(lambda:verified_updater(affected,qualification=True))
+    old_layout_bytes=(affected/"studio-layout.json").read_bytes()
+    # A withdrawn offer after complete staging cannot publish an active
+    # pointer or replace the existing layout. The known held install remains
+    # unlaunchable, but is readable for migration.
+    def withdrawn():
+        raise ValueError("fixture approval withdrawn")
+    before_pointer=pointer(affected)
+    rejected(lambda:install_archive(successor_package,affected,successor_offer,
+        qualification=True,authorize_activation=withdrawn))
+    assert pointer(affected)==before_pointer
+    assert (affected/"studio-layout.json").read_bytes()==old_layout_bytes
+    assert not (affected/"versions"/successor_offer["commit"]).exists()
+    active=install_archive(successor_package,affected,successor_offer,
+        qualification=True,authorize_activation=lambda:None)
+    assert pointer(affected)["previous"] is None
+    assert (affected/"studio-layout.json").read_bytes()==old_layout_bytes
+    assert legacy.exists() and launch_arguments(affected,qualification=True)[0]==str(active/HUD)
+    # Explicitly forged legacy rollback pointer must not transition back.
+    current=pointer(affected)
+    write_pointer(affected,{"schema":1,"active":current["active"],"previous":HELD_COMMIT})
+    rejected(lambda:rollback(affected,qualification=True))
+    assert pointer(affected)["active"]==current["active"]
+    # Prevent a delta from using the withdrawn build as its source.
+    from advanced_delta import delta_offer,asset_name
+    held_delta={"name":asset_name(held_offer),"url":"https://example.invalid/fixture.zip",
+        "size":1,"sha256":"a"*64,"baseSequence":HELD_SEQUENCE,"baseCommit":HELD_COMMIT}
+    rejected(lambda:delta_offer({**successor_offer,"delta":held_delta}))
+    # Repair the known root launcher with exact verified successor bytes.
+    # The real held digest is never copied into fixtures.
+    root_launcher=affected/setup.LAUNCHER
+    root_launcher.write_bytes((legacy/UPDATER).read_bytes())
+    fixture_held_hash=sha(root_launcher)
+    with patch.object(setup,"HELD_SETUP_SHA256",fixture_held_hash):
+        assert setup.install_verified_launcher(affected,qualification=True)==root_launcher
+        assert sha(root_launcher)==sha(active/UPDATER)
+    root_launcher.unlink()
+    assert setup.install_verified_launcher(affected,qualification=True)==root_launcher
+    assert sha(root_launcher)==sha(active/UPDATER)
+    root_launcher.write_bytes(b"unrecognized local file")
+    rejected(lambda:setup.install_verified_launcher(affected,qualification=True))
+    assert root_launcher.read_bytes()==b"unrecognized local file"
+    # A known prior root bootstrap is identified from its actual original
+    # installed updater bytes and replaced rather than silently reused.
+    root_launcher.write_bytes((legacy/UPDATER).read_bytes())
+    assert setup.install_verified_launcher(affected,qualification=True)==root_launcher
+    assert sha(root_launcher)==sha(active/UPDATER)
+    # Failed first activation: no pointer, saved layout or target survives.
+    first_revoked=root/"revoked-first"
+    rejected(lambda:install_archive(successor_package,first_revoked,successor_offer,
+        qualification=True,authorize_activation=withdrawn))
+    assert pointer(first_revoked)["active"] is None
+    assert not (first_revoked/"studio-layout.json").exists()
+    assert not (first_revoked/"versions"/successor_offer["commit"]).exists()
+    print("Held build local denylist, blocked rollback/delta, withdrawn activation and verified launcher migration passed")
+    shutil.rmtree(filesystem_path(affected))
     # Clean the deep fixture through the same long-path-aware spelling.
     shutil.rmtree(filesystem_path(install))
 print("Prebuilt archive verification, no compilation, owner layout import, update preservation, rollback and publication guard passed")
@@ -296,12 +367,12 @@ with TemporaryDirectory() as d:
         archive=Path(folder)/"advanced-test.zip";archive.write_bytes(payload)
         return archive
     with patch.object(setup,"require_accepted"),patch.object(setup,"operation",side_effect=lambda _:nullcontext()),\
-         patch.object(setup,"verified_updater",return_value=(str(updater),11)),\
+         patch.object(setup,"verified_updater",return_value=(str(updater),11)),patch.object(setup,"check",return_value=offer),\
          patch.object(setup,"download",side_effect=staged_download),patch.object(setup,"ensure_closed") as closed:
         progress=[]
         executable,request=setup.prepare_in_app(root,offer,progress=lambda message,percent=None:progress.append(message))
         assert executable==str(updater) and request.is_file() and not closed.called
-        assert progress==["Verifying current installation and updater…","Downloading fixture · 100%","Package verified · preparing restart…"]
+        assert progress==["Verifying current installation and updater…","Rechecking official release approval…","Downloading fixture · 100%","Package verified · preparing restart…"]
     assert setup.read_in_app_request(root,request)[0]==offer
     original=request.read_text()
     request.write_text(json.dumps({"offer":offer,"archive":"../unsafe.zip"}))
@@ -311,14 +382,14 @@ with TemporaryDirectory() as d:
          patch.object(setup,"operation",side_effect=lambda _:nullcontext()),patch.object(setup,"current_sequence",return_value=11),\
          patch.object(setup,"updater_arguments",return_value=[str(updater),"--updates"]),patch.object(setup,"ensure_closed"),\
          patch.object(setup,"check",return_value=offer),patch.object(setup,"install_archive") as install,\
-         patch.object(setup,"create_shortcuts"),patch.object(setup,"start_hud") as launch:
+         patch.object(setup,"create_shortcuts"),patch.object(setup,"install_verified_launcher",return_value=root/setup.LAUNCHER),patch.object(setup,"start_hud") as launch:
         assert setup.apply_in_app(root,request,True)==0
         install.assert_called_once();launch.assert_called_once_with(root)
     result=setup.take_in_app_result(root)
     assert result["resumeAdvanced"] and result["message"].startswith("Updated to build")
     assert not request.parent.exists() and setup.take_in_app_result(root) is None
     with patch.object(setup,"operation",side_effect=lambda _:nullcontext()),patch.object(setup,"require_accepted"),\
-         patch.object(setup,"verified_updater",return_value=(str(updater),11)),\
+         patch.object(setup,"verified_updater",return_value=(str(updater),11)),patch.object(setup,"check",return_value=offer),\
          patch.object(setup,"download",side_effect=staged_download):
         _,request=setup.prepare_in_app(root,offer)
     with patch.object(setup.sys,"executable",str(updater)),patch.object(setup,"require_accepted"),\
@@ -353,3 +424,22 @@ except setup.InstallStepError as e:
     assert "path length" in str(e) and "Private Name" not in str(e)
 else:raise AssertionError("Installer did not report the failure phase")
 print("Inactive bootstrap repair, active bootstrap preservation and private phase-specific error passed")
+
+
+# A release selected while it was approved cannot be installed after the offer
+# is withdrawn. No network transfer or launcher write may be reached.
+with TemporaryDirectory() as d:
+    root=Path(d)
+    with patch.object(setup,"operation",side_effect=lambda _:nullcontext()),patch.object(setup,"require_accepted"),\
+         patch.object(setup,"ensure_closed"),patch.object(setup,"current_sequence",return_value=11),\
+         patch.object(setup,"check",return_value=None),patch.object(setup,"fetch_update") as fetch,\
+         patch.object(setup,"install_archive") as install:
+        rejected(lambda:setup.apply(root,offer,None))
+        fetch.assert_not_called();install.assert_not_called()
+    with patch.object(setup,"operation",side_effect=lambda _:nullcontext()),patch.object(setup,"require_accepted"),\
+         patch.object(setup,"verified_updater",return_value=("fixture.exe",11)),\
+         patch.object(setup,"check",return_value={**offer,"sha256":"b"*64}),patch.object(setup,"fetch_update") as fetch:
+        rejected(lambda:setup.prepare_in_app(root,offer))
+        fetch.assert_not_called()
+    assert not list(root.iterdir())
+print("Stale GUI and in-app offers refuse transfer before creating any files")
