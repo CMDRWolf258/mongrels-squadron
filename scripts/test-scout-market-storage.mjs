@@ -157,6 +157,59 @@ assert.equal(leg?.sourceObservedAt,newest);assert.equal(leg?.quantity,1234);
 assert.equal(leg?.sourceMarketSource,'Mongrel Scout');
 const market=await searchTradeMarkets(env,{referenceSystem:'Fixture System',commodity:'Gold',direction:'buy',radiusLy:20,minVolume:1234},{fetchImpl});
 assert.equal(market.results.find(x=>x.marketId==='1001').supply,2222);
+// The home coordinates may only be available from Ardent. Spansh has no
+// record of the remote Scout market. A commodity row must never be mistaken
+// for a station timestamp, or its array index for the current time.
+const remoteOrigin='Relay Origin',remoteSystem='Relay Destination';
+const nearby=await recordScoutMarketSnapshot(env,snap(1901,recentAt,2000,remoteSystem,{starPos:[103,204,300]}));
+assert.equal(nearby.stored,true);
+const remoteQuery={startSystem:remoteOrigin,scope:'radius',radiusLy:5,cargoCapacity:1234,minPad:3};
+const originOrders=['Gold','Silver'].map((commodityName,i)=>({
+  marketId:1900,systemName:remoteOrigin,stationName:'Origin Port',stationType:'Coriolis',
+  maxLandingPadSize:'L',systemX:100,systemY:200,systemZ:300,commodityName,
+  buyPrice:i?10:150,sellPrice:i?5:200,stock:i?2000:0,demand:i?0:6000,updatedAt:recentAt,
+}));
+const radiusSearch=(origin=originOrders,spansh=[],destination=[],options={})=>searchTradeLoops(env,
+  {...remoteQuery,...options},{fetchImpl:async url=>{
+    if(String(url).includes('spansh.co.uk'))return spansh.length?Response.json({count:spansh.length,results:spansh}):new Response(null,{status:503});
+    return Response.json(decodeURIComponent(url).includes(remoteOrigin)?origin:destination);
+  }});
+const fromArdent=await radiusSearch();
+assert.equal(fromArdent.results.length,1,'use the Ardent reference to find an in-range Scout market during a Spansh outage');
+assert.match(fromArdent.warning,/Spansh unavailable/);
+assert.match(fromArdent.warning,/Mongrel Scout supplied market data for 1 station\./);
+assert.equal(fromArdent.results[0].totalDistanceLy,10);
+assert.equal(fromArdent.results[0].loopProfit,2*190*1234);
+assert.equal(fromArdent.results[0].legs[0].sourceMarketSource,'Ardent Insight');
+assert.equal(fromArdent.results[0].legs[0].destinationMarketSource,'Mongrel Scout');
+assert.equal((await radiusSearch(originOrders,[],[],{radiusLy:4})).results.length,0);
+assert.equal((await radiusSearch(originOrders.map(x=>({...x,systemZ:null})))).results.length,0);
+await assert.rejects(radiusSearch(originOrders.map(x=>({...x,updatedAt:new Date(now+600000).toISOString()}))),/loop_source_http_503/);
+assert.equal((await radiusSearch([originOrders[0],{...originOrders[1],systemZ:301}])).results.length,0);
+
+// A second Scout market has no coordinates. Only this exact station's
+// Ardent metadata can place it. The newer Scout observation wins against
+// old prices without inventing a position for another carrier or port.
+assert.equal((await recordScoutMarketSnapshot(env,snap(1902,recentAt,2000,remoteSystem,{starPos:null}))).stored,true);
+const marker=[{market_id:1903,name:'Marker',system_name:remoteSystem,type:'Outpost',distance:5,
+  market_updated_at:recentAt,market:[{commodity:'Tea',buy_price:0,sell_price:0,supply:0,demand:0}]}];
+const destinationOrders=originOrders.map((row,i)=>({...row,marketId:1902,stationName:'Fixture 1902',
+  systemName:remoteSystem,systemX:103,systemY:204,buyPrice:i?100:120,sellPrice:i?110:5,
+  stock:i?0:20,demand:i?30:0,updatedAt:staleAt}));
+const destinationRoute=async rows=>(await radiusSearch(originOrders,marker,rows)).results.find(
+  route=>route.legs[0].destinationMarketId==='1902');
+const exactRemote=await destinationRoute(destinationOrders);
+assert.equal(exactRemote?.legs[0].destinationMarketSource,'Mongrel Scout');
+assert.equal(exactRemote.legs[0].destinationObservedAt,recentAt);
+assert.equal(exactRemote.legs[0].quantity,1234);
+assert.equal(exactRemote.legs[1].buyPrice,10);
+for(const mismatch of [{stationName:'Another port'},{systemX:130},{systemY:null},{stationType:'Fleet Carrier'}]){
+  const wrong=await destinationRoute(destinationOrders.map(row=>({...row,...mismatch})));
+  assert.notEqual(wrong?.legs[0].destinationMarketSource,'Mongrel Scout');
+}
+const zero=destinationOrders.map(row=>({...row,updatedAt:newest,demand:0}));
+assert.equal(await destinationRoute(zero),undefined,'newer explicit zero retires the route');
+console.log('Ardent-only reference, durable Scout radius, exact station, fresh zeros and 1,234 t fallback passed.');
 // Store outage explicitly degrades community read, rejects write, never writes legacy.
 const binding=env.ACTIVITY_STORE;delete env.ACTIVITY_STORE;
 assert.equal((await report(snap(1001))).status,503);

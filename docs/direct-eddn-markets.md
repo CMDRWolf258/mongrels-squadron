@@ -31,7 +31,33 @@ python3 workers/eddn-market/listener.py --sample 45
 
 A successful program exit with zero retained markets does not qualify the network connection. Compare compressedBytes, frames, market, retained, olderOrDuplicate and invalid. The [EDDN monitor](https://eddn.edcd.io/) shows overall network counts. A short sample cannot establish freshness in any particular system.
 
-The EDDN market pilot workflow also compares a short live sample against the normal Spansh and Ardent lookups for up to five public systems. It prints aggregate counts only. A system outside the sample, an unavailable provider or an unmatched station proves nothing about relative freshness.
+### Read the pilot results
+
+Run `python3 scripts/test_eddn_market.py --probe` to repeat the workflow's
+read-only sample. Over 45 seconds it selects the first eligible report in
+each of up to five distinct public systems. For each report it requests
+Spansh and Ardent as soon as the listener delivers it, then repeats both
+lookups 30 seconds after the first comparison finishes. Both passes use
+the same captured report. The Spansh-only comparison reuses the first
+response. No Scout data, site settings or paid listener are involved.
+Only aggregate counts are printed.
+
+- Compare `compared`, `exactMatches`, `newerOrders`, `changedOrders` and
+  `clearedOrders` in each pass. Equal timestamps with conflicting values
+  are counted separately. A newer timestamp can have identical prices
+  and quantities.
+- The follow-up tracks the original newer orders by market and commodity.
+  A missing price stays unverified even if the total number of matches rises.
+- The simulation checks same-system, two-leg searches for a 1,234 t ship
+  requiring large pads, up to 200 stations. `limited` counts searches with
+  a partial page or unavailable provider separately from `complete` searches.
+  `withRoute` counts systems with a viable loop before
+  or after applying the sample. `changedBest` includes a route appearing
+  or disappearing and changes to the recommended stops, cargo, price,
+  load, bulk risk or scouting status. A new source label alone has no effect.
+- Check provider availability and matching counts for both passes. Missing
+  coverage can change the denominator. Orders at one station are related,
+  and these short samples do not establish performance across the galaxy.
 
 ## One-day trial, only after infrastructure approval
 
