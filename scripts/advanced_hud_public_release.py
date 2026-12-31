@@ -209,6 +209,10 @@ def verify_approval_push(revision,review):
         raise ValueError("Missing original review record")
 
 def authorized_review(scope_sha):
+    # Security review is deliberately independent of the old functional and
+    # publisher approval. Both preparation and publication use this guard.
+    from advanced_hud_release_hold import require_publication_permitted
+    require_publication_permitted()
     revision=auth_environment()
     if not APPROVAL.is_file():raise RuntimeError("Public distribution review has not been completed: "+str(APPROVAL))
     review=check_review(json.loads(APPROVAL.read_text(encoding="utf-8")),scope_sha)
