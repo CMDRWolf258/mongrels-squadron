@@ -680,9 +680,17 @@ class EddnCollector:
         self.signals = []
         self.signal_scope = None
         self.codex_context = CodexContext()
-        # Only the local Docked + Market identity. Retain no file or prices.
-        self.local_market = None
+        # Local panel identities are independent of public consent. Retain
+        # only matching journal references, never sidecar contents.
+        self.local_panels = {}
+        self.local_panel_sequence = 0
+        self.local_panel_revisions = {}
+        self.local_visit = getattr(self, "local_visit", 0) + 1
         self.docked_at = None
+
+    @property
+    def local_market(self):
+        return self.local_panels.get("Market")
 
     def _signals(self, event, reporter, extra, now):
         # Odyssey often lists signals BEFORE the jump that supplies their
@@ -713,7 +721,10 @@ class EddnCollector:
         kind = event.get("event")
         scope = reporter.scope() if reporter is not None and live_append else None
         if kind in DOCK_BOUNDARIES or kind == "StartJump":
-            self.local_market = self.docked_at = None
+            self.local_panels.clear()
+            self.local_panel_revisions.clear()
+            self.local_visit += 1
+            self.docked_at = None
         if kind in DOCK_BOUNDARIES and "Market" in self.pending and reporter is not None:
             timestamp, _, dock, original = self.pending["Market"]
             reporter.market_observed(original, timestamp, dock, "No matching Market.json before dock changed")
@@ -762,11 +773,12 @@ class EddnCollector:
                        and event.get("StarSystem", self.system[0]) == self.system[0]
                        and event.get("SystemAddress", self.system[1]) == self.system[1]
                        and event.get("StationName", self.dock[0]) == self.dock[0])
-            if kind == "Market":
-                self.local_market = None
-                when = stamp(event.get("timestamp"))
-                if self.live and matched and self.docked_at and when and self.docked_at <= when <= now:
-                    self.local_market = (event["timestamp"], self.system[0], self.system[1], *self.dock)
+            self.local_panels.pop(kind, None)
+            self.local_panel_sequence += 1
+            self.local_panel_revisions[kind] = self.local_panel_sequence
+            when = stamp(event.get("timestamp"))
+            if self.live and matched and self.docked_at and when and self.docked_at <= when <= now:
+                self.local_panels[kind] = (event["timestamp"], self.system[0], self.system[1], *self.dock)
             if live:
                 self.pending.pop(kind, None)
                 if kind == "Market":

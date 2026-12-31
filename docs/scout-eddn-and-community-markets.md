@@ -56,6 +56,33 @@ reopen the Commodity Market and select **Refresh**. Opening or exporting
 this table does not send data or require website, Frontier or EDDN
 connections. Check reporting separately to verify delivery.
 
+## Inspect local shipyard and outfitting listings
+
+In Scout, open **Logistics → Station ships & modules** (Reporting in the
+classic desktop). While docked in Live Elite, open the in-game Shipyard
+or Outfitting panel. Select the corresponding view in Scout and use Refresh
+if Elite is still writing its file. Each panel retains its own observation
+time at the same visit. Leaving the dock, changing commander, or losing
+journal continuity clears that evidence.
+
+Search by name, journal symbol or Frontier ID, and select a column heading
+to sort. Prices come directly from the observed panel; an unavailable price
+is blank rather than estimated. Items may require game-specific access or
+unlocks. A missing or invalid file is shown as waiting; a confirmed empty
+list is shown separately. Scout uses localized names when provided and the
+same pinned identity catalogue as the website for other known items.
+Unrecognized module symbols remain visible.
+
+**Save all as CSV** exports the selected service's complete observed list,
+including the system, station, market ID, service, item symbol, name, price,
+Frontier ID and original UTC observation time. Search only filters the table.
+Scout checks the same visit and unchanged contents when the save dialog
+closes. There is no automatic file export, upload, Frontier request or
+EDDN consent requirement. These are Scout CSV layouts; compatibility with
+every legacy EDMC command-line consumer has not been established.
+
+Source for the two sidecar formats: [Frontier Player Journal guide](https://hosting.zaonce.net/community/journal/v31/Journal_Manual_v31.pdf).
+
 ## Check a commodity report
 
 In Scout → Connections → Community data (EDDN), look at **Commodity market**.
