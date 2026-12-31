@@ -15,7 +15,10 @@ or malware verdict is created by source-only test fixtures.
    download, behavior and archive protection, and no relevant exclusions.
    The owner has declined sample submission; verify NeverSend in that
    dedicated environment before any sample is introduced. Cloud reputation
-   queries may still involve metadata. Do not change security settings on
+   queries may still involve metadata. Microsoft states that NeverSend also
+   disables sample-based Block at First Sight; a no-submission lab is not
+   equivalent to every consumer's default protection. Document this scope
+   and do not imply a Defender or Microsoft malware clearance. Do not change security settings on
    the daily laptop or bypass a detection. No cloud account, costs or signing
    identity are authorized by this document.
 3. Run the read-only readiness script against an empty lab folder:
@@ -94,3 +97,16 @@ Do not rebuild after the scan, do not substitute PR artifacts and never
 make a public draft/approval while the hold is active. Reopen the
 website only after a separately accepted security disposition and a
 verified, qualified publication.
+
+
+## Current practical status
+
+The owner has deferred creating a dedicated VM to focus on correct
+installer source, provenance, and release preparation. This does not waive
+the actual security qualification or permit executing a held installer.
+A future non-executing protected download check is a useful diagnostic
+only after a reviewed candidate is ready, with the owner's sample
+submission preference respected; do not change a daily computer's
+security settings. The exact-byte gate and public incident hold remain
+unchanged. See the incident record for the complete native provenance
+follow-up and source-level update/launcher containment corrections.

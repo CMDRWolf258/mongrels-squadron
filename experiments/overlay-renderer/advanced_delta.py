@@ -18,7 +18,7 @@ from sidecar_install import (sha, safe_name, filesystem_path, pointer,
     write_pointer, read_json, validate_manifest, stage, verify,
     MANIFEST as SIDE_MANIFEST, MAX_FILES as SIDE_FILES, MAX_MANIFEST as SIDE_LIMIT)
 from advanced_install import (MANIFEST, RECEIPT, RENDERER, MAX_FILES, MAX_BYTES,
-    MAX_MANIFEST, valid_release, check_installed, validate_offer, install_archive)
+    MAX_MANIFEST, valid_release, check_installed, validate_offer, install_archive, require_not_held)
 
 META="update.json"
 PREFIX="MongrelHUDAdvanced-Delta-"
@@ -43,6 +43,7 @@ def delta_offer(offer):
             or type(d["size"]) is not int or not 0<d["size"]<offer["size"]
             or not isinstance(d["sha256"],str) or not re.fullmatch(r"[a-f0-9]{64}",d["sha256"])):
         raise ValueError("Invalid incremental update metadata")
+    require_not_held({"commit":d["baseCommit"],"sequence":d["baseSequence"]})
     return d
 
 def is_delta_archive(path,offer):
@@ -53,7 +54,7 @@ def is_delta_archive(path,offer):
 
 def manifests(folder,commit,*,qualification=False):
     folder=filesystem_path(folder)
-    hud=valid_release(read_json(folder/MANIFEST,MAX_MANIFEST),qualification=qualification)
+    hud=require_not_held(valid_release(read_json(folder/MANIFEST,MAX_MANIFEST),qualification=qualification))
     side=folder/"sidecar"/"versions"/commit
     renderer=validate_manifest(read_json(side/SIDE_MANIFEST,SIDE_LIMIT))
     if hud["commit"]!=commit or renderer["commit"]!=commit:

@@ -1,0 +1,43 @@
+name: Advanced HUD installer source security checks
+on:
+  pull_request:
+    paths:
+      - 'experiments/overlay-renderer/advanced_*.py'
+      - 'scripts/test-advanced-hud-install.py'
+      - 'scripts/test-advanced-hud-release-hold.py'
+      - 'scripts/audit-advanced-hud-microsoft-runtime.py'
+      - 'docs/advanced-hud-build-330-runtime-signature-evidence.json'
+      - '.github/workflows/advanced-hud-installer-source-checks.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'experiments/overlay-renderer/advanced_*.py'
+      - 'scripts/test-advanced-hud-install.py'
+      - 'scripts/test-advanced-hud-release-hold.py'
+      - 'scripts/audit-advanced-hud-microsoft-runtime.py'
+      - 'docs/advanced-hud-build-330-runtime-signature-evidence.json'
+      - '.github/workflows/advanced-hud-installer-source-checks.yml'
+permissions:
+  contents: read
+jobs:
+  installer-fixtures:
+    runs-on: windows-2025
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.12.10'
+          architecture: x64
+      - name: Test source only with inert archives; no installer build or execution
+        run: |
+          python scripts/test-advanced-hud-install.py
+          if ($LASTEXITCODE -ne 0) { throw 'Installer fixture regression failed' }
+          python scripts/test-advanced-hud-release-hold.py
+          if ($LASTEXITCODE -ne 0) { throw 'Release hold fixture regression failed' }
+          python scripts/test-advanced-hud-security-gate.py
+          if ($LASTEXITCODE -ne 0) { throw 'Final security gate fixture regression failed' }
+      - name: Validate archived runtime evidence schema and inventory links
+        run: python scripts/audit-advanced-hud-microsoft-runtime.py --validate-record
