@@ -2,7 +2,8 @@
 # scanner, outdated signatures or a failed download is not a clean result.
 param(
     [Parameter(Mandatory)][ValidatePattern('^mongrel-hud-advanced-[a-f0-9]{12}$')][string]$Tag,
-    [Parameter(Mandatory)][ValidatePattern('^[a-f0-9]{64}$')][string]$ExpectedSHA256
+    [Parameter(Mandatory)][ValidatePattern('^[a-f0-9]{64}$')][string]$ExpectedSHA256,
+    [switch]$OnDemandNoSubmission
 )
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
@@ -35,18 +36,38 @@ function RelatedDetections {
 function RequireActiveDefender {
     $s = Get-MpComputerStatus -ErrorAction Stop
     Write-Host ($s | Select-Object AMServiceEnabled, AntivirusEnabled, RealTimeProtectionEnabled, AMRunningMode, AntivirusSignatureVersion, AntivirusSignatureLastUpdated | ConvertTo-Json)
-    if (-not $s.AMServiceEnabled -or -not $s.AntivirusEnabled -or -not $s.RealTimeProtectionEnabled -or $s.AMRunningMode -ne 'Normal') {
-        throw 'Defender is not active with normal real-time protection. SCAN UNAVAILABLE, not a clean result.'
+    if (-not $s.AMServiceEnabled -or -not $s.AntivirusEnabled -or $s.AMRunningMode -ne 'Normal') {
+        throw 'Defender engine unavailable. SCAN UNAVAILABLE, not a clean result.'
+    }
+    if (-not $s.RealTimeProtectionEnabled) {
+        if (-not $OnDemandNoSubmission) { throw 'Defender real-time protection is unavailable. No ordinary Windows clearance.' }
+        Write-Host 'On-demand diagnostic only: real-time protection is already inactive on this hosted runner. Do not equate this with a protected Windows download.'
     }
     return $s
 }
 try {
+    if ($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted') {
+        throw 'Use only the ephemeral hosted GitHub runner, not a user machine.'
+    }
     $null = RequireActiveDefender
+    # The owner declined sending the binary to Microsoft. Never submit
+    # samples; configure only this disposable runner if necessary, and
+    # check the effective preference before downloading the suspect file.
+    # Do not disable real-time protection, cloud detection, or remediation.
+    $preference = Get-MpPreference -ErrorAction Stop
+    if ([int]$preference.SubmitSamplesConsent -ne 2) {
+        Set-MpPreference -SubmitSamplesConsent NeverSend -ErrorAction Stop
+    }
+    $preference = Get-MpPreference -ErrorAction Stop
+    if ([int]$preference.SubmitSamplesConsent -ne 2) { throw 'Could not verify NeverSend. Do not download or scan the sample.' }
+    Write-Host 'Verified Defender automatic sample submission: NeverSend. No explicit sample upload.'
+
     Update-MpSignature -ErrorAction Stop
     $status = RequireActiveDefender
     if (-not $status.AntivirusSignatureLastUpdated -or ((Get-Date) - $status.AntivirusSignatureLastUpdated) -gt [TimeSpan]::FromDays(2)) {
         throw 'Defender signatures are not current. SCAN UNAVAILABLE.'
     }
+    if ([int](Get-MpPreference -ErrorAction Stop).SubmitSamplesConsent -ne 2) { throw 'NeverSend preference changed. Do not download the sample.' }
     # GitHub publishes the expected exact immutable asset digest.
     $raw = gh api "repos/$repo/releases/tags/$Tag"
     if ($LASTEXITCODE -ne 0) { throw 'Release metadata unavailable' }
@@ -61,6 +82,7 @@ try {
     $exe = Get-ChildItem -Path "$env:ProgramData\Microsoft\Windows Defender\Platform\*\MpCmdRun.exe" -ErrorAction SilentlyContinue |
         Sort-Object FullName -Descending | Select-Object -First 1
     if (-not $exe) { $exe = Get-Item "$env:ProgramFiles\Windows Defender\MpCmdRun.exe" -ErrorAction Stop }
+    if ([int](Get-MpPreference -ErrorAction Stop).SubmitSamplesConsent -ne 2) { throw 'NeverSend preference changed. Do not scan the sample.' }
     # Only Defender is executed. The HUD setup file is never started.
     & $exe.FullName -Scan -ScanType 3 -File $asset
     $code = $LASTEXITCODE
@@ -68,7 +90,7 @@ try {
     if ($d.Count) { $d | ConvertTo-Json; throw 'Defender detected a threat in the reviewed download.' }
     if ($code -ne 0 -or -not (Test-Path -LiteralPath $asset)) { throw "Defender scan did not complete cleanly (exit $code)." }
     if ((Get-FileHash -LiteralPath $asset -Algorithm SHA256).Hash.ToLowerInvariant() -ne $ExpectedSHA256) { throw 'Post-scan digest mismatch' }
-    Write-Host 'No detection recorded by this isolated scan with the logged definitions. This is not proof of safety or permission to resume distribution.'
+    Write-Host 'No detection recorded by this isolated on-demand scan with the logged definitions. Not a clearance of the download-time detection, and not permission to resume distribution.'
 } catch {
     try { $d = @(RelatedDetections); if ($d.Count) { $d | ConvertTo-Json } } catch { Write-Host 'Defender detection details unavailable.' }
     throw

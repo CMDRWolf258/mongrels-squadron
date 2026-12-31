@@ -15,9 +15,11 @@ jobs:
     timeout-minutes: 12
     steps:
       - uses: actions/checkout@v4
-      - name: Scan the exact reported build without executing it
+        with:
+          persist-credentials: false
+      - name: On-demand diagnostic only, no sample submission or setup execution
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          ./scripts/scan-advanced-hud-release.ps1 -Tag mongrel-hud-advanced-80fe6d61caac -ExpectedSHA256 cd7e36b52a2e7e86b91a53cd7f042dddd298aa37996a60e6a5b152ec30836f6e
+          ./scripts/scan-advanced-hud-release.ps1 -Tag mongrel-hud-advanced-80fe6d61caac -ExpectedSHA256 cd7e36b52a2e7e86b91a53cd7f042dddd298aa37996a60e6a5b152ec30836f6e -OnDemandNoSubmission
