@@ -236,11 +236,28 @@ locations. Market search source status and incomplete coverage are visible.
 A manual commodity or loop search can retrieve up to three Spansh pages
 when the first page omits stations. Complete first pages need one request.
 The extra pages share up to four seconds within the existing request timeout.
-The search stops if a page fails, repeats without adding any station IDs
-or reaches the station limit. It keeps the usable results and marks limited
-coverage. A missing station does not establish zero stock or demand.
+The search stops if a page fails or repeats without adding any station IDs.
+It keeps the usable results and marks limited coverage. A missing station
+does not establish zero stock or demand.
 
-| Search | Maximum Spansh markets considered |
+An overflowing loop search may sample all three pages (up to 600 stations)
+before shortlisting. It retains eligible starting stations, the best
+two-leg stops using the same cargo, bulk demand, freshness and ranking
+rules as the optimizer, and nearby stations for newer community data.
+Three-leg shortlisting also considers outbound and inbound opportunities
+separately, so a potential intermediate stop need not form a round trip.
+This is a heuristic for three-leg routes and for prices that change when
+Scout or Ardent data is merged. It is not an exhaustive galaxy search.
+
+For commodity searches with two full pages and more than 300 reported
+stations, the final request may refine the original price, volume or
+market-age filter across the entire radius using up to the tenth best
+observed matching quote as its threshold. Distance searches still page
+by distance. The refinement retains the original constraints and first
+two pages. It can return fewer new stations or no new stations. It never
+uses the subset count as the full search count.
+
+| Search | Maximum Spansh markets retained |
 | --- | ---: |
 | Two-leg radius | 300 |
 | Same system or three legs | 200 |
@@ -251,11 +268,14 @@ They do not change the number of routes shown. Large-pad searches filter
 before paging. Same-system loops use a narrow distance filter and verify
 the exact system name locally. The server's `spanshCoverage` includes the
 reported station count, distinct IDs checked, usable market count, markets
-recovered after page one, pages read and the reason for partial coverage.
+retained from later requests, pages read and the reason for partial
+coverage. It also reports the normalized sample size when shortlisting
+and whether the final commodity request used a refined filter.
 A high count can include stations without a usable price.
 
 Managed routes with the same search settings share a lookup and stop
-paging once their saved stations are present. A missing stop in an
+paging once their saved stations are present. Saved stops take priority
+over ordinary candidates when a sample exceeds the cap. A missing stop in an
 incomplete lookup leaves the last confirmed figures intact and records
 a failed check without a route-loss alert. A confirmed lack of stock
 or demand can still invalidate a route. Commodity watches, Community Goal
