@@ -138,21 +138,35 @@ const measurement=await compareSamples([line,line,JSON.stringify({...market,syst
 assert.equal(requests,4,'two providers twice, no extra request for the Spansh baseline');
 assert.equal(measurement.first.newerOrders,2);
 assert.equal(measurement.first.clearedOrders,1);
-assert.equal(measurement.first.changedBest,1);
-assert.equal(measurement.first.withRoute,1);
+assert.equal(measurement.first.complete.changedBest,1);
+assert.equal(measurement.first.complete.withRoute,1);
 assert.equal(measurement.spanshOnly.newerOrders,2);
 assert.equal(measurement.spanshOnly.fromSpansh,2);
 assert.equal(measurement.later.newerOrders,0);
 assert.equal(measurement.later.exactMatches,2);
-assert.equal(measurement.later.changedBest,0);
-assert.equal(measurement.later.withRoute,0);
+assert.equal(measurement.later.complete.changedBest,0);
+assert.equal(measurement.later.complete.withRoute,0);
 assert.doesNotMatch(JSON.stringify(measurement),/Station 1001|Home|gold|silver/i);
 const capped=await compareSamples(Array.from({length:8},(_,i)=>JSON.stringify({...market,system:'System '+i})),{
   fetchImpl:async()=>new Response(null,{status:503}),delay:async()=>{},
 });
 assert.equal(capped.first.systems,5);
 assert.equal(capped.later.sourceFailures,5);
-assert.equal(capped.later.routeChecks,0);
+assert.equal(capped.later.complete.checks,0);
+assert.equal(capped.later.limited.checks,0);
+assert.deepEqual(measurement.followUp,{initiallyNewer:2,nowIdentical:2,nowSuperseded:0,
+  stillAhead:0,sameTimeMismatch:0,missing:0});
+let follow=false;
+const limited=await compareSamples([line],{
+  fetchImpl:async url=>new URL(url).hostname==='spansh.co.uk'?
+    Response.json({count:201,results:follow?[]:results}):Response.json(follow?[caughtUp[0]]:[]),
+  delay:async()=>{follow=true;},
+});
+assert.equal(limited.first.complete.checks,0);
+assert.equal(limited.first.limited.withRoute,1);
+assert.equal(limited.first.limited.changedBest,1);
+assert.equal(limited.followUp.nowIdentical,1);
+assert.equal(limited.followUp.missing,1);
 const partialResult=await search(feed([market],{partial:true}));
 assert.equal(partialResult.eddnComparison.status,'partial');
 assert.match(partialResult.warning,/Partial coverage/);

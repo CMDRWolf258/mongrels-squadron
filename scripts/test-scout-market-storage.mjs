@@ -176,6 +176,8 @@ const radiusSearch=(origin=originOrders,spansh=[],destination=[],options={})=>se
   }});
 const fromArdent=await radiusSearch();
 assert.equal(fromArdent.results.length,1,'use the Ardent reference to find an in-range Scout market during a Spansh outage');
+assert.match(fromArdent.warning,/Spansh unavailable/);
+assert.match(fromArdent.warning,/Mongrel Scout supplied market data for 1 station\./);
 assert.equal(fromArdent.results[0].totalDistanceLy,10);
 assert.equal(fromArdent.results[0].loopProfit,2*190*1234);
 assert.equal(fromArdent.results[0].legs[0].sourceMarketSource,'Ardent Insight');

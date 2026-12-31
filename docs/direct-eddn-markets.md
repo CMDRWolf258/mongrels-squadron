@@ -46,9 +46,12 @@ Only aggregate counts are printed.
   `clearedOrders` in each pass. Equal timestamps with conflicting values
   are counted separately. A newer timestamp can have identical prices
   and quantities.
-- `routeChecks` counts same-system, two-leg searches for a 1,234 t ship
-  requiring large pads. The simulation skips partial results and systems
-  above 40 stations. `withRoute` counts systems with a viable loop before
+- The follow-up tracks the original newer orders by market and commodity.
+  A missing price stays unverified even if the total number of matches rises.
+- The simulation checks same-system, two-leg searches for a 1,234 t ship
+  requiring large pads, up to 200 stations. `limited` counts searches with
+  a partial page or unavailable provider separately from `complete` searches.
+  `withRoute` counts systems with a viable loop before
   or after applying the sample. `changedBest` includes a route appearing
   or disappearing and changes to the recommended stops, cargo, price,
   load, bulk risk or scouting status. A new source label alone has no effect.
