@@ -30,10 +30,11 @@ offline qualification does not establish member-specific live receipt success.
 
 The existing Inara Frontier account import is sufficient for normal profile
 updates. The Scout-specific live API link is intentionally deferred; no
-request to Inara or new live personal sender is needed for EDDN. Further
-EDDN work should focus on real station/reporting receipts and whether
-public automatic-on-dock CAPI reporting would materially benefit members.
-Private squadron CAPI lookups must not be silently republished. A general
+request to Inara or new live personal sender is needed for EDDN. Automatic public commodity reporting on ordinary docks
+is now a separate member opt-in, with current Scout EDDN sharing and verified website
+reporting required. Private CAPI snapshots are not silently republished.
+Further EDMC retirement work should focus on actual live receipts and
+installation/restart verification. A general
 EDMC plugin host, the deprecated black-market schema, planned-route
 publication, exact CLI compatibility and unused exports are not gates to
 standalone operation. Treat them as optional requests, not an expanding

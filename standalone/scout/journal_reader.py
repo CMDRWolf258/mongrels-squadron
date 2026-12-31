@@ -831,6 +831,19 @@ class JournalReader:
                                             shapes.append(("activity",source_identity,row["offlineContractRow"]))
                                     for kind,payload in self.snapshot_preview.latest.items():
                                         if self.snapshot_preview.sources.get(kind)==source_identity:
+                                            if (kind=="facility_visit" and event.get("event")=="Docked"
+                                                    and appending and newest==latest and self._fresh_append
+                                                    and when is not None and 0<=(datetime.now(timezone.utc)-when).total_seconds()<=90
+                                                    and not self.activity.gap and self.eddn_reporter is not None
+                                                    and self.eddn_reporter.scope() is not None
+                                                    and self.eddn_collector.live and self.eddn_collector.dock
+                                                    and self.eddn_collector.dock[0]==payload.get("stationName")
+                                                    and str(self.eddn_collector.dock[1])==payload.get("marketId")
+                                                    and self.eddn_collector.docked_at==when):
+                                                # This detached marker is a prerequisite, not
+                                                # permission for the website to publish. Members
+                                                # must also opt into the Frontier public lookup.
+                                                payload={**payload,"eddnDock":{"version":1,**self.eddn_collector.flags}}
                                             shapes.append((kind,source_identity,payload))
                                     if self.activity.gap:
                                         self.report_capture.halt("journal_gap")

@@ -61,7 +61,8 @@ export async function onRequestPost(context) {
     if(response.ok&&body.event==='Docked'&&auth.ownerId&&env.SCOUT_AUTH_DB?.prepare&&
        typeof context.waitUntil==='function'&&env.SCOUT_MARKET_STORE_MODE==='durable'){
       const visit={...normalizeScoutFacilityVisit(body),starPos:normalizeCoordinates(body.starPos),
-        maxLandingPadSize:[1,2,3].includes(body.maxLandingPadSize)?body.maxLandingPadSize:null};
+        maxLandingPadSize:[1,2,3].includes(body.maxLandingPadSize)?body.maxLandingPadSize:null,
+        eddnDock:body.eddnDock};
       const stillAuthorized=async()=>{
         const token=(await readTokens(env)).tokens[auth.id];
         return token?.hash===auth.hash&&token?.ownerId===auth.ownerId&&token?.ownerCommander===auth.ownerCommander&&

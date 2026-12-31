@@ -3,6 +3,7 @@ import {DatabaseSync} from 'node:sqlite';
 import {createSession,SESSION_COOKIE} from '../lib/auth.js';
 import {finishFrontierFlow,getAccount,ensureAccessToken} from '../lib/frontier.js';
 import {dockMarketStatus,dockCommodities} from '../lib/dock-markets.js';
+import {publicDockPayload,eddnDockContext} from '../lib/eddn-dock-market.js';
 import {saveInventory} from '../lib/station-stock.js';
 import {onRequestGet as searchStock} from '../functions/api/frontier/station-stock.js';
 import {onRequestPost as toggle} from '../functions/api/frontier/dock-markets.js';
@@ -55,9 +56,16 @@ const profile={commander:{id:57,name:cmdr,docked:true,balance:12345678},lastSyst
 const row={name:'Gold',categoryname:'Metals',stock:'2222',stockBracket:2,buyPrice:10,sellPrice:5,demand:5000,demandBracket:0,meanPrice:20};
 const market={id:marketId,commodities:[row,{...row,name:'Silver',stock:1234,stockBracket:0,buyPrice:0,sellPrice:250,demand:6000,demandBracket:3},
   {...row,name:'Drones',categoryname:'NonMarketable'},{...row,name:'Private',legality:'prohibited'}]};
-let mode='',calls=[],gate=null,renewals=0;
+let mode='',calls=[],gate=null,renewals=0,publicCalls=[],gatewayStatus=200;
 globalThis.fetch=async (url,init)=>{
   const path=new URL(url).pathname;
+  if(new URL(url).host==='eddn.edcd.io:4430'){
+    assert.equal(url,'https://eddn.edcd.io:4430/upload/');
+    assert.equal(init.method,'POST');assert.equal(init.redirect,'manual');
+    assert.equal(init.headers.Authorization,undefined);
+    publicCalls.push(JSON.parse(init.body));
+    return new Response('',{status:gatewayStatus});
+  }
   if(path==='/token'&&init.body.get('grant_type')==='refresh_token'){
     renewals++;
     if(mode==='expired')return Response.json({error:'invalid_grant'},{status:401});
@@ -101,6 +109,9 @@ globalThis.fetch=async (url,init)=>{
     if(mode==='future')data.timestamp=stamp(60000);
     if(mode==='revoke')await setToken(null);
     if(mode==='disabled')await toggleFor(false);
+    if(mode==='revokePublic')await preference(false,'public');
+    if(mode==='badPublic')delete data.commodities[0].sellPrice;
+    if(mode==='marketSystem')data.lastSystem={name:'Other'};
     if(gate)await gate();
   }
   return Response.json(data,{headers:{Date:new Date(now-(mode==='old'?200000:0)).toUTCString()}});
@@ -280,6 +291,77 @@ assert.equal((await status()).last.result,'no_market');
 profile.lastStarport.services={commodities:'1'};
 await toggleFor(false);
 console.log('Shipyard and outfitting: independent consent, dual collection, profile reuse, per-service replacement, filtering, privacy and search passed.');
+// The Public service is a third account-bound consent. It requires a
+// qualified native Scout marker but does not enable either private service.
+await preference(false);
+mode='';calls=[];now+=61000;
+const publicStatus=()=>dockMarketStatus(env,owner,account,'public');
+const marker={version:1,horizons:true,odyssey:true};
+const marked={eddnDock:marker};
+assert.equal((await publicStatus()).enabled,false);
+await dock(marked);await finish();assert.deepEqual(calls,[]);assert.equal(publicCalls.length,0);
+assert.equal((await preference(true,'public','old')).status,409);
+assert.equal((await preference(true,'public')).status,200);
+assert.equal((await status()).enabled,false);
+assert.equal((await equipmentStatus()).enabled,false);
+now+=61000;
+await dock();await dock({eddnDock:{...marker,odyssey:"true"}});await dock({eddnDock:{...marker,secret:"PRIVATE"}});
+await finish();assert.deepEqual(calls,[]);assert.equal(publicCalls.length,0);
+row.statusFlags=['Producer','Producer'];market.economies={a:{name:'Industrial',proportion:1,Private:'PRIVATE'}};
+market.prohibited={a:'ImperialSlaves'};
+await Promise.all([dock(marked),dock(marked)]);await finish();
+assert.deepEqual(calls,['/profile','/market']);assert.equal(publicCalls.length,1);
+const firstPublic=publicCalls[0];
+assert.equal(firstPublic.$schemaRef,'https://eddn.edcd.io/schemas/commodity/3');
+assert.equal(firstPublic.header.gameversion,'CAPI-Live-market');assert.equal(firstPublic.header.gamebuild,'');
+assert.match(firstPublic.header.uploaderID,/^[a-f0-9-]{36}$/i);
+assert.equal(firstPublic.message.marketId,9901);
+assert.equal(firstPublic.message.stationName,name);assert.equal(firstPublic.message.systemName,system);
+assert.equal(firstPublic.message.horizons,true);assert.equal(firstPublic.message.odyssey,true);
+assert.equal(firstPublic.message.timestamp,new Date(new Date(now).toUTCString()).toISOString());
+assert.equal(firstPublic.message.commodities.length,2);
+// Do not turn source quantities into our private executable supply/demand.
+assert.equal(firstPublic.message.commodities[0].demand,5000);
+assert.equal(firstPublic.message.commodities[0].demandBracket,0);
+assert.deepEqual(firstPublic.message.commodities[0].statusFlags,['Producer']);
+assert.deepEqual(firstPublic.message.economies,[{name:'Industrial',proportion:1}]);
+assert.deepEqual(firstPublic.message.prohibited,['imperialslaves']);
+assert.equal((await publicStatus()).last.result,'accepted');
+for(const secret of [cmdr,'fixture-access','fixture-refresh',owner,'PRIVATE','Private','balance','Drones'])
+  assert.ok(!JSON.stringify(firstPublic).includes(secret),secret);
+// The shared private market request is still exactly one request on dual opt-in.
+await toggleFor(true);now+=61000;calls=[];
+await dock(marked);await finish();
+assert.deepEqual(calls,['/profile','/market']);assert.equal(publicCalls.length,2);
+assert.equal((await status()).last.result,'stored');assert.equal((await publicStatus()).last.result,'accepted');
+// A direct panel capture skips the automatic path without claiming public acceptance.
+now+=61000;calls=[];
+await recordScoutMarketSnapshot(env,{marketId,systemName:system,stationName:name,stationType:'OdysseySettlement',observedAt:stamp(-1000),maxLandingPadSize:3,
+  commodities:[{name:'Gold',supply:2,buyPrice:1,sellPrice:10,demand:0}]});
+await dock(marked);await finish();assert.deepEqual(calls,[]);assert.equal(publicCalls.length,2);
+assert.equal((await publicStatus()).last.result,'direct_market');
+await toggleFor(false);
+for(const [test,reason] of Object.entries({pilot:'identity',undocked:'lag',station:'lag',system:'lag',
+  mismatch:'identity',marketSystem:'identity',old:'stale',future:'stale',badPublic:'invalid_market',empty:'invalid_market',service:'no_market'})){
+  mode=test;now+=61000;calls=[];await dock(marked);await finish();
+  assert.equal((await publicStatus()).last.result,reason,test);assert.equal(publicCalls.length,2);
+}
+mode='';gatewayStatus=429;now+=61000;await dock(marked);await finish();
+assert.equal((await publicStatus()).last.result,'eddn_rate_limited');assert.equal(publicCalls.length,3);
+gatewayStatus=302;now+=61000;await dock(marked);await finish();
+assert.equal((await publicStatus()).last.result,'eddn_unavailable');assert.equal(publicCalls.length,4);
+gatewayStatus=200;
+mode='revokePublic';now+=61000;await dock(marked);await finish();assert.equal((await publicStatus()).enabled,false);assert.equal(publicCalls.length,4);
+mode='';await preference(true,'public');now+=61000;account=await link();calls=[];
+assert.equal((await publicStatus()).enabled,false);
+await dock(marked);await finish();assert.deepEqual(calls,[]);
+const context=eddnDockContext({version:1,odyssey:false});
+assert.deepEqual(context,{odyssey:false});
+assert.equal(eddnDockContext({version:1,odyssey:null}),null);
+const claim={generation:crypto.randomUUID()};
+const payload=publicDockPayload({...visit(),system,stationName:name,eddnDock:{version:1}},market,now,claim);
+assert.ok(!('horizons' in payload.message)&&!('odyssey' in payload.message));
+console.log('Public EDDN on docking: explicit member and native consent, shared CAPI request, source markers, privacy, gateway receipt and revocation passed.');
 mode='';await toggleFor(true);now+=61000;account=await link();calls=[];
 assert.equal((await equipmentStatus()).enabled,false);
 assert.equal((await status()).enabled,false);now+=61000;await dock();await finish();assert.deepEqual(calls,[]);

@@ -55,10 +55,10 @@ three are deliberately outside this publisher:
 | fcmaterials_capi/1 | Alternative Frontier Companion API source; the journal bartender schema is already supported, and the website's private CAPI lookups do not publish to EDDN |
 
 The live schema definition, not the number of supported types, determines
-what actually gets shared. Automatic public commodity/shipyard/outfitting
-uploads on ordinary docking without opening panels would require a separate
-qualified CAPI path and explicit public sharing authorization. The current
-private website lookup remains independent.
+what actually gets shared. Automatic public commodity uploads on ordinary docking are available through
+the separately opted-in Frontier path below. Automatic public shipyard and
+outfitting CAPI uploads are not included. The private website lookup remains
+independent.
 
 ## Inspect a local station market and save a CSV
 
@@ -218,13 +218,65 @@ to settle. It checks /profile and /market against the linked commander,
 system and station, accepts a recent response timestamp or HTTP Date, and
 rejects incomplete rows. Direct observations from the visit take priority
 when present at the storage checks. The durable writer rejects older reports.
-The website never sends these Frontier responses to EDDN. Public EDDN
-station reports still require the corresponding panels. Direct Inara and
-EDSM integrations remain separate work.
+The private prices setting alone never sends Frontier responses to EDDN.
+Automatic public commodity reporting uses the separate opt-in below.
+Direct Inara and EDSM integrations remain separate work.
 
 Run `node --experimental-sqlite --experimental-default-type=module scripts/test-scout-market-storage.mjs`
 for the simulated Frontier-to-loop path. All network responses in the
 docking qualification are fixtures.
+
+## Public EDDN prices on ordinary docking
+
+1. Update Scout to a build containing the public docking marker. In Scout,
+   enable Community data (EDDN) and start verified website reporting.
+2. Open Member Portal → Connections. Link the Frontier account if needed.
+   Enable **Public EDDN on docking**. This is independent of both private
+   prices and private inventory reporting. No existing member is opted in
+   automatically.
+3. Dock at an eligible ordinary port. Opening Commodity Market is not
+   required. Refresh the public status in the Member Portal. **EDDN
+   accepted** is a gateway receipt, not proof of downstream ingestion.
+   The desktop EDDN receipt is for the separate direct panel observations.
+4. Disable the Member Portal public preference to revoke the background
+   sender. Turning off Scout EDDN prevents new eligible native docking
+   captures. A report already captured/queued or a network request already
+   sent may finish; disable the website preference for the immediate
+   server-side revocation check. Disconnecting Frontier clears all dock
+   preferences, and a changed account link requires renewed opt-in.
+
+The native marker carries only the existing local public-sharing eligibility
+and actual expansion booleans from a newly appended, qualified Live Docked
+event. It never activates the server preference. Restricted Scout tokens lacking system or claim permission,
+old/legacy/beta/replayed events, requests rather than actual docks, fleet
+carriers, megaships and construction ships do not trigger this sender.
+A recent, authenticated facility receipt is still required. Trusted Scout
+tokens cover ordinary stations; restricted tokens require their normal
+system/claim authorizations.
+
+Each participating member uses one new preference/receipt row in the existing
+SCOUT_AUTH_DB D1 binding, created only on opt-in. Private and public claims
+are independent, with a one-minute cooldown each. When both are enabled,
+they share one verified Frontier profile and market request. The profile
+must identify the linked commander, dock, system and station; the market
+must match the market ID, any supplied station/system identity and a recent
+source timestamp (or HTTP Date) during that visit. Stale, cached, contradictory
+and incomplete data are skipped. A direct-market snapshot received during
+the visit suppresses the automatic public upload to avoid redundant
+publication. This is not a positive EDDN receipt; check the local Scout
+receipt for the panel report.
+
+The sender creates a strict commodity/3 payload with CAPI-Live-market
+source identity, original observation time, a random consent-specific
+uploader identifier, exact brackets and quantities, and available public
+station/economy/prohibition/status fields. It sends only to the fixed live
+EDDN HTTPS gateway, never forwards Frontier or Scout credentials or the
+raw response, and never follows redirects or retries an ambiguous upload.
+A final account, token, scope and consent check precedes publication. The
+website's public receipt keeps only station, time, status and commodity
+count, not the EDDN payload. Public observations can reveal visited ports.
+The live Cloudflare-to-EDDN transport will be confirmed only by the first
+eligible consenting gameplay receipt, not by fabricated market data.
 
 ## Ships and modules on docking
 
