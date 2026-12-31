@@ -40,7 +40,10 @@ SURVEY_SCHEMAS = {
 }
 SYSTEM_EVENTS = {"Location", "FSDJump", "CarrierJump"}
 DOCK_BOUNDARIES = SYSTEM_EVENTS | {"Docked", "LoadGame", "Shutdown", "Commander", "Died",
-                                   "Undocked", "SupercruiseEntry"}
+                                   "Undocked", "SupercruiseEntry", "StartJump"}
+# These events can close or relocate a verified visit. Preserve already-written
+# matching panels before the transition, never across a new identity or replay.
+PANEL_DEPARTURES = SYSTEM_EVENTS | {"Docked", "Undocked", "SupercruiseEntry", "StartJump"}
 # Deliberately project public fields, including nested objects, rather than pass
 # through arbitrary fields introduced in later Elite patches.
 SYSTEM_FIELDS = ("SystemAllegiance", "SystemEconomy", "SystemSecondEconomy",
@@ -227,6 +230,52 @@ def project_faction(row):
     return out
 
 
+def project_conflicts(rows):
+    """Complete public conflict array, or omit it when any row is incomplete."""
+    if not isinstance(rows, list) or len(rows) > 64:
+        return None
+    result = []
+    for row in rows:
+        if not isinstance(row, dict) or not name(row.get("WarType")) or not name(row.get("Status")):
+            return None
+        conflict = {"WarType": row["WarType"], "Status": row["Status"]}
+        for key in ("Faction1", "Faction2"):
+            side = row.get(key)
+            if (not isinstance(side, dict) or not name(side.get("Name"))
+                    or not isinstance(side.get("Stake"), str) or len(side["Stake"]) > 256
+                    or not integer(side.get("WonDays")) or side["WonDays"] > 2**31-1):
+                return None
+            conflict[key] = {field: side[field] for field in ("Name", "Stake", "WonDays")}
+        if conflict["Faction1"]["Name"] == conflict["Faction2"]["Name"]:
+            return None
+        result.append(conflict)
+    return result
+
+
+def station_type_key(value):
+    key = re.sub(r"[^a-z0-9]", "", value.casefold())
+    return "odysseysettlement" if key in ("onfootsettlement", "odysseysettlement", "settlement") else key
+
+
+def market_metadata(data, dock_type=None):
+    """Use only this exact sidecar and dock, never the owner's carrier stats."""
+    observed = name(data.get("StationType"))
+    known = name(dock_type)
+    if observed and known and station_type_key(observed) != station_type_key(known):
+        # Prices have an exact station/system/market identity; contradictory
+        # optional classification must not be published or discard the prices.
+        return {}
+    station_type = observed or known
+    if not station_type:
+        return {}
+    result = {"stationType": station_type}
+    if station_type_key(station_type) == "fleetcarrier":
+        access = name(data.get("CarrierDockingAccess"))
+        if access:
+            result["carrierDockingAccess"] = access
+    return result
+
+
 def market_rows(items):
     if not isinstance(items, list):
         return None
@@ -254,10 +303,10 @@ def market_rows(items):
     return result
 
 
-def station_items(kind, data):
+def station_items(kind, data, dock_type=None):
     if kind == "Market":
         rows = market_rows(data.get("Items"))
-        return {"commodities": rows} if rows is not None else None
+        return {"commodities": rows, **market_metadata(data, dock_type)} if rows is not None else None
     rows = data.get("Items" if kind == "Outfitting" else "PriceList")
     if not isinstance(rows, list):
         return None
@@ -674,6 +723,7 @@ class EddnCollector:
         self.version = self.build = ""
         self.live = False
         self.system = self.dock = None
+        self.dock_type = ""
         self.flags = {}
         self.pending = {}
         self.carrier = None
@@ -720,11 +770,18 @@ class EddnCollector:
     def observe(self, event, reporter, live_append, now, directory=None):
         kind = event.get("event")
         scope = reporter.scope() if reporter is not None and live_append else None
-        if kind in DOCK_BOUNDARIES or kind == "StartJump":
+        if (scope is not None and self.live and directory is not None and self.pending
+                and kind in PANEL_DEPARTURES and fresh(event.get("timestamp"), now, 120)):
+            # A single poll can contain panel events and a departure/arrival.
+            # Resolve the old exact visit before it is cleared, including
+            # carrier jumps, rather than attach the files to the new system.
+            self.resolve(directory, reporter, now)
+        if kind in DOCK_BOUNDARIES:
             self.local_panels.clear()
             self.local_panel_revisions.clear()
             self.local_visit += 1
             self.docked_at = None
+            self.dock_type = ""
         if kind in DOCK_BOUNDARIES and "Market" in self.pending and reporter is not None:
             timestamp, _, dock, original = self.pending["Market"]
             reporter.market_observed(original, timestamp, dock, "No matching Market.json before dock changed")
@@ -745,7 +802,7 @@ class EddnCollector:
             self.pending.clear()
             self.flags = {k: event[original] for k, original in (("horizons","Horizons"),("odyssey","Odyssey"))
                           if type(event.get(original)) is bool}
-        elif kind in ("Shutdown", "Commander", "Died", "SupercruiseEntry", "Undocked"):
+        elif kind in ("Shutdown", "Commander", "Died", "SupercruiseEntry", "Undocked", "StartJump"):
             self.dock = None
             self.pending.clear()
             if kind in ("Shutdown", "Commander"):
@@ -762,6 +819,7 @@ class EddnCollector:
             self.pending.clear()
             if self.system and event.get("StarSystem") == self.system[0] and event.get("SystemAddress") == self.system[1] and name(event.get("StationName")) and integer(event.get("MarketID")) and event["MarketID"] > 0:
                 self.dock = (event["StationName"], event["MarketID"])
+                self.dock_type = name(event.get("StationType")) or ""
                 self.docked_at = stamp(event.get("timestamp"))
         self.codex_context.observe(event, self.system)
         live = scope is not None and self.live and fresh(event.get("timestamp"), now, 120)
@@ -777,13 +835,14 @@ class EddnCollector:
             self.local_panel_sequence += 1
             self.local_panel_revisions[kind] = self.local_panel_sequence
             when = stamp(event.get("timestamp"))
-            if self.live and matched and self.docked_at and when and self.docked_at <= when <= now:
+            valid_visit = bool(self.live and matched and self.docked_at and when and self.docked_at <= when <= now)
+            if valid_visit:
                 self.local_panels[kind] = (event["timestamp"], self.system[0], self.system[1], *self.dock)
             if live:
                 self.pending.pop(kind, None)
                 if kind == "Market":
-                    reporter.begin_market(scope, event["timestamp"], self.dock if matched else None)
-                if matched:
+                    reporter.begin_market(scope, event["timestamp"], self.dock if valid_visit else None)
+                if valid_visit:
                     self.pending[kind] = (event["timestamp"], self.system[0], self.dock, scope)
         extra = None
         if live and kind not in ("Fileheader", "LoadGame", "Died") and (self.signals or kind in EXTRA_SCHEMAS):
@@ -808,7 +867,9 @@ class EddnCollector:
             if public is not None:
                 reporter.enqueue(EXTRA_SCHEMAS[kind], public, self.version, self.build, extra)
         elif kind == "FCMaterials" and extra is not None and self.dock:
-            if (integer(event.get("MarketID")) and event["MarketID"] == self.dock[1]
+            when = stamp(event.get("timestamp"))
+            if (self.docked_at and when and self.docked_at <= when <= now
+                    and integer(event.get("MarketID")) and event["MarketID"] == self.dock[1]
                     and event.get("StarSystem", self.system[0]) == self.system[0]
                     and event.get("SystemAddress", self.system[1]) == self.system[1]
                     and event.get("CarrierID", self.dock[0]) == self.dock[0]):
@@ -829,6 +890,10 @@ class EddnCollector:
                     public[k] = pick_scalar(event[k], ("Name","FactionState"))
             if isinstance(event.get("Factions"), list):
                 public["Factions"] = [project_faction(row) for row in event["Factions"] if isinstance(row, dict)]
+            if kind in SYSTEM_EVENTS and "Conflicts" in event:
+                conflicts = project_conflicts(event["Conflicts"])
+                if conflicts is not None:
+                    public["Conflicts"] = conflicts
             if isinstance(event.get("StationEconomies"), list):
                 public["StationEconomies"] = [pick_scalar(row, ("Name","Proportion")) for row in event["StationEconomies"] if isinstance(row, dict)]
             if isinstance(event.get("LandingPads"), dict):
@@ -903,7 +968,7 @@ class EddnCollector:
                 continue
             if data.get("StarSystem") != system or data.get("StationName") != dock[0]:
                 continue
-            items = station_items(kind, data)
+            items = station_items(kind, data, self.dock_type)
             if kind == "Market" and items is None:
                 reporter.market_observed(scope, timestamp, dock, "Waiting for complete commodity data")
             if items is not None:

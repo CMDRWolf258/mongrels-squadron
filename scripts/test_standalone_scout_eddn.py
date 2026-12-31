@@ -10,7 +10,7 @@ import threading
 from types import SimpleNamespace
 
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/"standalone"/"scout"))
-from eddn_reporting import EddnReporter, EddnCollector, market_rows, station_items, MAX_QUEUE
+from eddn_reporting import EddnReporter, EddnCollector, market_rows, station_items, project_conflicts, market_metadata, MAX_QUEUE
 from journal_reader import JournalReader
 
 def ts(delta=0):
@@ -84,6 +84,15 @@ with TemporaryDirectory() as temp:
     assert message["header"]["uploaderID"]==ident and message["header"]["gamebuild"]=="r123/r0 "
     assert message["message"]["commodities"]==[{"name":"gold","meanPrice":34000,"buyPrice":10000,"sellPrice":20000,
         "stock":0,"stockBracket":0,"demand":5000,"demandBracket":3,"statusFlags":["Consumer"]}]
+    assert message["message"]["stationType"] == "Coriolis"
+    assert "carrierDockingAccess" not in message["message"]
+    assert market_metadata({"CarrierDockingAccess":"all"}, "FleetCarrier")=={"stationType":"FleetCarrier","carrierDockingAccess":"all"}
+    assert market_metadata({"StationType":"FleetCarrier"}, "Coriolis")=={}
+    assert market_metadata({"StationType":"OnFootSettlement"}, "OdysseySettlement")=={"stationType":"OnFootSettlement"}
+    assert market_metadata({"StationType":"Coriolis","CarrierDockingAccess":"all"})=={"stationType":"Coriolis"}
+    assert market_metadata({})=={}
+    assert station_items("Market",{"Items":[],"StationType":"FleetCarrier","CarrierDockingAccess":"none"})=={
+        "commodities":[],"stationType":"FleetCarrier","carrierDockingAccess":"none"}
     reader.poll();assert len(calls)==1
     shipyard=event("Shipyard",MarketID=42)
     outfit=event("Outfitting",MarketID=42)
@@ -95,9 +104,13 @@ with TemporaryDirectory() as temp:
     assert {x["$schemaRef"].split("/schemas/")[-1] for x in calls}=={"commodity/3","shipyard/2","outfitting/2"}
     assert next(x["message"]["modules"] for x in calls if "/outfitting/" in x["$schemaRef"])==["int_engine_size3_class5"]
     assert next(x["message"]["ships"] for x in calls if "/shipyard/" in x["$schemaRef"])==["python"]
+    conflict={"WarType":"civilwar","Status":"active",
+              "Faction1":{"Name":"Faction","Stake":"","WonDays":0,"Private":"PRIVATE"},
+              "Faction2":{"Name":"Other Faction","Stake":"Fixture Port","WonDays":3,"Stake_Localised":"PRIVATE"},
+              "MyReputation":"PRIVATE"}
     append(event("FSDJump",**system, FuelLevel=12, JumpDist=13, Wanted=True,
                  Factions=[{"Name":"Faction","Influence":.5,"MyReputation":100,"SquadronFaction":True}],
-                 PrivateToken="PRIVATE_TOKEN"),
+                 Conflicts=[conflict], PrivateToken="PRIVATE_TOKEN"),
            event("Scan",**system,BodyName="Fixture System A 1",BodyID=1,PlanetClass="Rocky body",Radius=100,
                  Materials=[{"Name":"iron","Percent":10,"Name_Localised":"Iron","Private":"PRIVATE_TOKEN"}]),
            event("Scan",SystemAddress=54321,BodyName="Wrong System A",BodyID=2),
@@ -106,6 +119,16 @@ with TemporaryDirectory() as temp:
     assert all("PRIVATE" not in json.dumps(x) and "FuelLevel" not in json.dumps(x)
                and "MyReputation" not in json.dumps(x) and "Wanted" not in json.dumps(x) for x in calls)
     assert any(x["message"].get("event")=="Scan" for x in calls)
+    clean_conflict={"WarType":"civilwar","Status":"active",
+                    "Faction1":{"Name":"Faction","Stake":"","WonDays":0},
+                    "Faction2":{"Name":"Other Faction","Stake":"Fixture Port","WonDays":3}}
+    assert next(x["message"]["Conflicts"] for x in calls if x["message"].get("event")=="FSDJump")==[clean_conflict]
+    assert project_conflicts([])==[]
+    for invalid in (None, {"Conflicts":[]}, [conflict, {"WarType":"war"}],
+                    [{**conflict,"Faction2":{**conflict["Faction2"],"WonDays":True}}],
+                    [{**conflict,"Faction2":{**conflict["Faction2"],"Stake":None}}],
+                    [{**conflict,"Faction2":{**conflict["Faction2"],"WonDays":-1}}]):
+        assert project_conflicts(invalid) is None
     # Public exploration events carry exact system context and no personal progress.
     append(event("FSSDiscoveryScan",SystemAddress=12345,SystemName="Fixture System",
                  BodyCount=7,NonBodyCount=1,Progress=0.25,Commander="PRIVATE_NAME"),
@@ -139,8 +162,9 @@ with TemporaryDirectory() as temp:
     assert reporter.view()["marketObserved"] == next_market["timestamp"]
     assert reporter.view()["marketStatus"] == "Accepted by EDDN"
     # A file written only after undocking must still be ignored.
+    arrival=event("Docked",**system,**dock)
     late=event("Market",MarketID=42)
-    append(event("Docked",**system,**dock),late,event("Undocked",MarketID=42))
+    append(arrival,late,event("Undocked",MarketID=42))
     reader.poll()
     wait_for(lambda:reporter.view()["sent"]==13)
     (root/"Market.json").write_text(json.dumps({**late,**system,**dock,"Items":items}))
@@ -250,8 +274,10 @@ def extra_observations(root):
     write()
     poll(material)
     assert len(calls) == 6
+    arrival = event("Docked", **away, **port)
+    material = event("FCMaterials", MarketID=12345, CarrierName="Test Carrier", CarrierID="ABC-123")
     write(CarrierID="XXX-000")
-    poll(event("Docked", **away, **port), material)
+    poll(arrival, material)
     wait_for(lambda: reporter.view()["sent"] == 7)
     for changes in [dict(MarketID=99), dict(timestamp=ts(-5)), dict(Items=[{**item,"Demand":None}]),
                     dict(CarrierName="Different"), dict(Items=[item, item])]:
@@ -569,3 +595,91 @@ if __name__=="__main__":
     check_inara()
     from test_standalone_market_export import main as check_market
     check_market()
+
+# Complete sidecars can precede a carrier jump or a fast departure in the
+# same journal poll. Preserve the original location; never send a late file.
+def panel_boundary_coverage(root):
+    calls = []
+    reporter = EddnReporter(root, capable=True, transport=lambda msg: calls.append(msg) or 200)
+    reporter.set_enabled(True)
+    reader = JournalReader(root)
+    reader.eddn_reporter = reporter
+    path = root / ("Journal." + datetime.now(timezone.utc).strftime("%Y-%m-%dT%H%M%S") + ".01.log")
+    home = dict(StarSystem="Old System", SystemAddress=11, StarPos=[1, 2, 3])
+    away = dict(StarSystem="New System", SystemAddress=22, StarPos=[4, 5, 6])
+    port = dict(StationName="XYZ-123", MarketID=777, StationType="FleetCarrier")
+    gold = dict(Name="Gold", MeanPrice=100, BuyPrice=99, SellPrice=101, Stock=5, StockBracket=1, Demand=5, DemandBracket=1)
+    def poll(*rows):
+        with path.open("a", encoding="utf-8") as stream:
+            for row in rows:
+                stream.write(json.dumps(row)+"\n")
+        reader.poll()
+    def write(kind, row, system, **fields):
+        (root/(kind+".json")).write_text(json.dumps({**row, **system, **port, **fields}))
+    poll(event("Fileheader", gameversion="4.0.12.3", build="r123", part=1),
+         event("LoadGame", Commander="PRIVATE", GameMode="Open", Horizons=True, Odyssey=True),
+         event("Location", **home, **port, Docked=True))
+    assert not calls
+    market=event("Market", MarketID=777)
+    shipyard=event("Shipyard", MarketID=777)
+    outfitting=event("Outfitting", MarketID=777)
+    write("Market",market,home,Items=[gold],CarrierDockingAccess="all",Private="PRIVATE")
+    write("Shipyard",shipyard,home,PriceList=[{"ShipType":"Python"}])
+    write("Outfitting",outfitting,home,Items=[{"Name":"int_engine_size3_class5"}])
+    poll(market,shipyard,outfitting,event("CarrierJump",**away,**port,Docked=True,Conflicts=[]))
+    wait_for(lambda:reporter.view()["sent"]==4)
+    panels={m["$schemaRef"].split("/schemas/")[1]:m["message"] for m in calls if "marketId" in m["message"]}
+    assert set(panels)=={"commodity/3","shipyard/2","outfitting/2"}
+    assert all(x["systemName"]=="Old System" and x["marketId"]==777 for x in panels.values())
+    market_message=panels["commodity/3"]
+    assert market_message["timestamp"]==market["timestamp"] and market_message["stationType"]=="FleetCarrier"
+    assert market_message["carrierDockingAccess"]=="all"
+    assert next(m["message"] for m in calls if m["message"].get("event")=="CarrierJump")["Conflicts"]==[]
+    # A new visit shares only its own exact sidecar. A stale file or
+    # carrier metadata cannot accidentally follow the carrier to its new system.
+    late=event("Market",MarketID=777)
+    poll(late,event("StartJump",JumpType="Hyperspace"))
+    assert not reader.eddn_collector.pending and reader.eddn_collector.dock is None
+    write("Market",late,away,Items=[gold],CarrierDockingAccess="friends")
+    reader.poll()
+    assert len(calls)==4
+    # A panel with a timestamp earlier than the current dock is not a new visit.
+    earlier=event("Market",MarketID=777)
+    arrival=event("Docked",**away,**port)
+    write("Market",earlier,away,Items=[gold])
+    poll(arrival,earlier)
+    wait_for(lambda:reporter.view()["sent"]==5)
+    assert not reader.eddn_collector.pending and "verify the dock" in reporter.view()["marketStatus"]
+    market=event("Market",MarketID=777)
+    write("Market",market,away,Items=[gold],StationType="Coriolis",CarrierDockingAccess="friends")
+    poll(market,event("SupercruiseEntry",**away))
+    wait_for(lambda:reporter.view()["sent"]==6)
+    assert calls[-1]["message"]["systemName"]=="New System"
+    assert "stationType" not in calls[-1]["message"]
+    assert "carrierDockingAccess" not in calls[-1]["message"]
+    assert not reader.eddn_collector.pending and reader.eddn_collector.dock is None
+    # Malformed conflict arrays are omitted, never represented as empty.
+    poll(event("FSDJump",**home,Conflicts=[{"WarType":"war"}]))
+    wait_for(lambda:reporter.view()["sent"]==7)
+    assert "Conflicts" not in calls[-1]["message"]
+    poll(event("Docked",**home,**port))
+    wait_for(lambda:reporter.view()["sent"]==8)
+    revoked=event("Market",MarketID=777)
+    poll(revoked)
+    assert "Market" in reader.eddn_collector.pending
+    reporter.set_enabled(False)
+    write("Market",revoked,home,Items=[gold],CarrierDockingAccess="all")
+    reporter.set_enabled(True)
+    poll(event("Undocked",MarketID=777))
+    assert len(calls)==8 and not reader.eddn_collector.pending
+    assert "PRIVATE" not in json.dumps(calls)
+    reporter.close()
+    if os.environ.get("EDDN_SCHEMA_FIXTURE_DIR"):
+        import jsonschema
+        for payload in calls:
+            filename=payload["$schemaRef"].split("/schemas/")[-1].replace("/","-")+".json"
+            jsonschema.validate(payload,json.loads((Path(os.environ["EDDN_SCHEMA_FIXTURE_DIR"])/filename).read_text()))
+
+with TemporaryDirectory() as temp:
+    panel_boundary_coverage(Path(temp))
+print("EDDN conflict intelligence, station/carrier metadata, same-poll relocation and strict visit boundaries passed")

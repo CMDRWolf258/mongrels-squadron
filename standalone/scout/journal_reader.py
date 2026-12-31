@@ -691,12 +691,6 @@ class JournalReader:
                                     and live_version(obs.game_version)):
                                 self._fresh_append=(journal_key(newest)[0],obs.commander,obs.game_version,when)
                         try:
-                            # A quick departure can share a poll with panel events. Resolve
-                            # already-written, exact-match files before clearing the dock.
-                            if (event.get("event")=="Undocked" and appending and newest==latest
-                                    and self._fresh_append and self.eddn_collector.pending
-                                    and not (self.activity and self.activity.gap)):
-                                self.eddn_collector.resolve(self.directory,self.eddn_reporter,datetime.now(timezone.utc))
                             self.eddn_collector.observe(event,self.eddn_reporter,
                                 bool(appending and newest==latest and self._fresh_append
                                      and not self.observation.shutdown_observed and not (self.activity and self.activity.gap)),

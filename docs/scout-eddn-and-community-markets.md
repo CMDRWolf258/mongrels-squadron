@@ -26,9 +26,39 @@ HTTP 400/426, and exposes accepted/pending/dropped counts. Actual EDDN
 acceptance does not guarantee when any downstream service ingests a record.
 
 Journal-derived station market, shipyard and outfitting updates require
-opening the respective game panels. Scout checks for matching panel files
-before clearing a dock during a quick undock. Files arriving after departure
-cannot be attached to the next visit. Avoid two publishers for the same feed.
+opening the respective game panels. Scout checks already-written, matching
+panel files before clearing the current visit on a quick undock, jump,
+supercruise departure, carrier relocation or replacement arrival. Panel events
+must be at or after the verified dock, and files arriving after departure
+cannot be attached to the next visit. Reports retain the original system and
+timestamp. Avoid two publishers for the same feed.
+
+Commodity reports include the observed station type and, for fleet carriers,
+the docking access explicitly supplied by the matching market file. An
+observed dock type can fill an absent market type; conflicting classifications
+are omitted without discarding correctly identified prices. No owner's private
+carrier settings are substituted. System arrivals also include complete
+public BGS conflict observations (type, status, competing factions, stakes
+and days won). Missing or malformed conflicts are omitted, not reported as
+an empty array. Explicitly observed empty conflict arrays remain empty.
+
+### Live schema coverage
+
+Scout supports 15 of the 18 schema types in EDCD's live schema directory,
+using only qualified journal events and matching sidecars. The remaining
+three are deliberately outside this publisher:
+
+| Schema | Reason |
+| --- | --- |
+| blackmarket/1 | Deprecated by EDDN; no need to duplicate historical sales publication |
+| navroute/1 | Would publish the commander's plotted route, potentially including future destinations; not included in existing consent |
+| fcmaterials_capi/1 | Alternative Frontier Companion API source; the journal bartender schema is already supported, and the website's private CAPI lookups do not publish to EDDN |
+
+The live schema definition, not the number of supported types, determines
+what actually gets shared. Automatic public commodity/shipyard/outfitting
+uploads on ordinary docking without opening panels would require a separate
+qualified CAPI path and explicit public sharing authorization. The current
+private website lookup remains independent.
 
 ## Inspect a local station market and save a CSV
 
