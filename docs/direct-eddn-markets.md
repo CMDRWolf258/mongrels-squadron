@@ -31,6 +31,8 @@ python3 workers/eddn-market/listener.py --sample 45
 
 A successful program exit with zero retained markets does not qualify the network connection. Compare compressedBytes, frames, market, retained, olderOrDuplicate and invalid. The [EDDN monitor](https://eddn.edcd.io/) shows overall network counts. A short sample cannot establish freshness in any particular system.
 
+The EDDN market pilot workflow also compares a short live sample against the normal Spansh and Ardent lookups for up to five public systems. It prints aggregate counts only. A system outside the sample, an unavailable provider or an unmatched station proves nothing about relative freshness.
+
 ## One-day trial, only after infrastructure approval
 
 1. Check Workers Paid, Containers, billing headroom and service-binding support in the same account as Pages. Review [Container pricing](https://developers.cloudflare.com/containers/pricing/), [Workers pricing](https://developers.cloudflare.com/workers/platform/pricing/) and [Durable Object pricing](https://developers.cloudflare.com/durable-objects/platform/pricing/). No Cloudflare deployment is performed by this repository's pilot check.

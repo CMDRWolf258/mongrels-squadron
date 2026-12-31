@@ -118,9 +118,31 @@ def roundtrip(node=False):
             worker.join()
 
 
+def probe():
+    # No raw frames, uploader identifiers or station names in CI logs.
+    import subprocess
+    cache, stop=Markets(),threading.Event()
+    thread=threading.Thread(target=listen,args=(cache,stop),daemon=True)
+    thread.start()
+    try:
+        stop.wait(45)
+    finally:
+        stop.set()
+        thread.join(3)
+    print(json.dumps(cache.summary()),flush=True)
+    if not cache.by_id:
+        print("::warning::No eligible markets during the short read-only sample.")
+        return
+    data=cache.lookup(list(cache.by_id)[:32])
+    subprocess.run(["node","scripts/compare-eddn-sample.mjs"],
+                   input=data,check=True,timeout=75)
+
+
 if __name__=="__main__":
     if "--serve" in sys.argv:
         roundtrip(True)
+    elif "--probe" in sys.argv:
+        probe()
     else:
         validation()
         roundtrip()

@@ -7,6 +7,7 @@ on:
       - 'lib/trade-eddn.js'
       - 'lib/trade-loop-finder.js'
       - 'scripts/test-eddn-market.mjs'
+      - 'scripts/compare-eddn-sample.mjs'
       - 'scripts/test_eddn_market.py'
       - '.github/workflows/eddn-market-pilot.yml'
 
@@ -34,15 +35,7 @@ jobs:
           python scripts/test_eddn_market.py
           node --experimental-default-type=module scripts/test-eddn-market.mjs
       - name: Sample public relay availability for 45 seconds (aggregate counts only)
-        run: |
-          python workers/eddn-market/listener.py --sample 45 | tee "$RUNNER_TEMP/market-sample.json"
-          python - <<'PY'
-          import json, os
-          from pathlib import Path
-          s=json.loads((Path(os.environ['RUNNER_TEMP'])/'market-sample.json').read_text())
-          if not s.get('market'):
-              print("::warning::No eligible markets in the bounded sample. Live receipt remains unverified.")
-          PY
+        run: python scripts/test_eddn_market.py --probe
       - name: Build container and validate private Worker without deploying
         working-directory: workers/eddn-market
         run: |

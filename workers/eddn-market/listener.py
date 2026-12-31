@@ -23,6 +23,10 @@ MAX_STATIONS = 20000
 MAX_BYTES = 48 * 1024 * 1024
 
 
+class Rejected(ValueError):
+    """Only fixed, local reason codes can reach aggregate diagnostics."""
+
+
 def encode(value):
     return json.dumps(value, separators=(",", ":"), ensure_ascii=False, allow_nan=False).encode()
 
@@ -44,11 +48,11 @@ def quantity(value):
 
 def parse(frame, now):
     if len(frame) > MAX_FRAME:
-        raise ValueError("oversize")
+        raise Rejected("oversize")
     stream = zlib.decompressobj()
     raw = stream.decompress(frame, MAX_INFLATED + 1)
     if not stream.eof or stream.unused_data or len(raw) > MAX_INFLATED:
-        raise ValueError("incomplete or over limit")
+        raise Rejected("inflateLimit")
     if b"commodity" not in raw:
         return "other", None
     envelope = json.loads(raw.decode("utf8"), object_pairs_hook=unique)
@@ -62,32 +66,36 @@ def parse(frame, now):
     row = envelope["message"]
     market, system, station = row["marketId"], row["systemName"], row["stationName"]
     if type(market) is not int or not 0 < market < 2**63 or not label(system) or not label(station):
-        raise ValueError("station")
+        raise Rejected("station")
     if "carrier" in str(row.get("stationType", "")).lower() or "carrierDockingAccess" in row:
         return "mobile", None
     stamp = row["timestamp"]
     if not isinstance(stamp, str) or len(stamp) > 40 or "T" not in stamp:
-        raise ValueError("timestamp")
+        raise Rejected("timestamp")
     date = datetime.fromisoformat(stamp.replace("Z", "+00:00"))
     if date.tzinfo is None:
-        raise ValueError("timezone")
+        raise Rejected("timezone")
     observed = int(date.timestamp()*1000)
     if not 0 <= now*1000-observed <= MAX_AGE*1000:
         return "outsideWindow", None
     items = row["commodities"]
     if not isinstance(items, list) or not 0 < len(items) <= 512:
-        raise ValueError("items")
+        raise Rejected("items")
     orders = {}
     for item in items:
         symbol = item["name"]
         if not isinstance(symbol, str) or not re.fullmatch(r"[A-Za-z0-9_]{1,100}", symbol):
-            raise ValueError("symbol")
+            raise Rejected("symbol")
         key = symbol.lower().replace("_", "")
         values = [item[k] for k in ("buyPrice", "sellPrice", "stock", "demand")]
-        if (not key or key in orders or not all(map(quantity, values)) or not quantity(item["meanPrice"])
-                or any(level != "" and (type(level) is not int or not 0 <= level <= 3)
-                       for level in (item["stockBracket"], item["demandBracket"]))):
-            raise ValueError("ambiguous order")
+        if not key or key in orders:
+            raise Rejected("duplicateSymbol")
+        for field in ("buyPrice","sellPrice","stock","demand","meanPrice"):
+            if not quantity(item[field]):
+                raise Rejected(field)
+        if any(level != "" and (type(level) is not int or not 0 <= level <= 3)
+               for level in (item["stockBracket"], item["demandBracket"])):
+            raise Rejected("bracket")
         orders[key] = values
     # No uploader IDs, software, journal metadata, or raw frames survive.
     key = str(market)
@@ -104,11 +112,16 @@ class Markets:
         self.lock = threading.Lock()
         self.last_market = self.last_frame = 0
         self.started = time.monotonic()
+        self.cpu_start = time.process_time()
 
     def accept(self, frame, now=None):
         now = time.time() if now is None else now
+        cause = "structure"
         try:
             reason, item = parse(frame, now)
+        except Rejected as exc:
+            cause = str(exc)
+            reason, item = "invalid", None
         except (zlib.error, ValueError, UnicodeError, KeyError, AttributeError,
                 OverflowError, TypeError, OSError, RecursionError):
             reason, item = "invalid", None
@@ -117,6 +130,8 @@ class Markets:
             self.stats[reason] += 1
             if reason != "invalid":
                 self.last_frame = now
+            else:
+                self.stats["rejected_"+cause] += 1
             if not item:
                 return
             key, observed, packed = item
@@ -163,6 +178,7 @@ class Markets:
     def summary(self):
         with self.lock:
             return dict(self.stats, retained=len(self.by_id), payloadBytes=self.size,
+                        cpuSeconds=round(time.process_time()-self.cpu_start, 3),
                         seconds=round(time.monotonic()-self.started, 1))
 
 
