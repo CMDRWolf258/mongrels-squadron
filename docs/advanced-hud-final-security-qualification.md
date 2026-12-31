@@ -6,6 +6,20 @@ distribution. The two independent gates (incident hold and exact-byte
 security qualification) are deliberately separate. No real security approval
 or malware verdict is created by source-only test fixtures.
 
+## Owner decision: defer paid code signing
+
+The owner elects to keep Mongrel HUD unsigned for now; a verified publisher
+and paid signing service are future improvements, not prerequisites for a
+new release. The existing distribution review already supports an explicit
+`unsigned-and-reviewed` state. The final exact-byte gate now supports that
+state as well, with no representation that the publisher is verified. The
+`signed-and-reviewed` path remains available when the owner later opts in.
+There is no automatic downgrade from a failed, invalid, or untrusted
+signature to unsigned status. Signing is separate from malware detection;
+the original build 330 detection is not established to be a false positive.
+This decision does not clear the incident hold, approve any candidate,
+change antivirus settings, or qualify the private trial artifact for release.
+
 ## Before candidate packaging
 
 1. Review the unresolved build 330 detection and provenance evidence. Do not
@@ -30,11 +44,11 @@ or malware verdict is created by source-only test fixtures.
 
 ## Exact candidate qualification
 
-The intended future workflow is build and sign once, retain an immutable
+The intended future workflow is build once, retain an immutable
 official-main staging artifact, and qualify the same final bytes within
-the dedicated VM. Owner acceptance of the verified signing identity and
-any recurring cost is required; do not sign or redistribute the held
-build 330. The first prospective return-to-service build is full-package
+the dedicated VM. If a future release is signed, it must be signed before
+measurement and the owner must accept the identity and any costs. Do not
+sign or redistribute the held build 330. The first prospective return-to-service build is full-package
 only: do not make a delta from the held release or generate untested
 incremental content during publication. Restore incremental releases
 only with separately reviewed delta qualification.
@@ -55,8 +69,13 @@ Do not change protections to make a blocked transfer succeed. In the
 isolated lab, scan every exact asset, plus the safely expanded full
 package and nested renderer; verify the measured expanded inventory.
 Require explicit successful target scan output, no detections, no
-skipped/error results, and unchanged digests. Verify all four first-party
-executable signatures as Valid under the same reviewed publisher subject.
+skipped/error results, and unchanged digests. For all four first-party
+executables, review the actual Authenticode results and bind them to the
+measured SHA-256. In unsigned mode each must explicitly report `NotSigned`,
+with no signer or certificate thumbprint; do not accept missing checks,
+invalid/untrusted signatures, mixed states, or inspection errors. In signed
+mode each must report `Valid` under the same reviewed publisher subject.
+Neither status is a malware verdict.
 No scan result is automatically inferred from zero exit status. Do not
 execute the installer until the security review permits controlled testing.
 
@@ -74,21 +93,29 @@ binary or private machine logs are submitted to a malware analysis service.
 The schema is exercised by inert test fixtures in
 `scripts/test-advanced-hud-security-gate.py`; never use fixture records or
 make a real approval until the owner has reviewed genuine evidence.
+The version 2 evidence and review records explicitly include `windowsTrust`
+matching the separate distribution review (`unsigned-and-reviewed` or
+`signed-and-reviewed`). The unsigned review has `publisherSubject: null`;
+all unsigned Authenticode rows have `status: NotSigned`, `subject: null`,
+and `certificateThumbprint: null`. There are no real prior records to migrate.
 The gate binds the exact build identity, all final asset hashes and
 sizes, expanded package inventory, ordinary protected download, active
-Defender and current definitions before/after, every scan and signed
+Defender and current definitions before/after, every scan and inspected
 first-party executable to the reviewed evidence digest. It rejects build
 330, mismatched executable/asset bytes, missing or skipped scan evidence,
-stale signatures (48h), review older than seven days after the scan,
-unverified downloads, unsigned or different publisher identity, and
+stale Defender definitions (48h), review older than seven days after the scan,
+unverified downloads, signature evidence inconsistent with the reviewed trust
+mode or claimed publisher, and
 late/unreviewed assets. Evidence JSON is a reviewed attestation, not
 cryptographically authenticated scanner output; the owner must verify
 underlying logs and approval separately.
 
-The legacy publisher now requires reviewed signed executables and calls
+The legacy publisher now requires consistent reviewed Authenticode status and calls
 the exact-byte gate before any GitHub release API operation; it no
 longer generates a delta after measurement. It still refuses all
-publication via the incident guard. The old same-run build/publish
+publication via the incident guard. Future unsigned release notes must
+explicitly say there is no verified publisher and not to bypass security
+warnings. The old same-run build/publish
 handoff is **not** a complete two-stage workflow: before release, wire
 the official immutable staging artifact through a separately authorized
 publication dispatch using the original build identity and reviewed

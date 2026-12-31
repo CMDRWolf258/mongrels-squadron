@@ -182,26 +182,36 @@ def require_completed(scan, label):
             label + " scan skipped, ambiguous, errored, detected, or lacks reviewed log digest")
 
 
-def verify_qualification(measured, commit, sequence, review, evidence_raw, *, now=None):
+def verify_qualification(measured, commit, sequence, review, evidence_raw, *, windows_trust, now=None):
     """Require separately owner-reviewed evidence for precisely measured final bytes."""
     require(isinstance(commit,str) and REV.fullmatch(commit) and commit != HELD_COMMIT
             and type(sequence) is int and sequence > 330, "held or invalid build identity")
+    require(windows_trust in ("signed-and-reviewed", "unsigned-and-reviewed"),
+            "explicit distribution trust mode required")
     exact_keys(review, {"schema","commit","sequence","assets","approved","reviewer","reviewedUTC",
-                        "evidenceSHA256","incidentDispositionReviewed","publisherSubject"},
+                        "evidenceSHA256","incidentDispositionReviewed","windowsTrust","publisherSubject"},
                "missing separate owner security review")
-    require(type(review["schema"]) is int and review["schema"] == 1 and review["commit"] == commit
+    require(type(review["schema"]) is int and review["schema"] == 2 and review["commit"] == commit
             and type(review["sequence"]) is int and review["sequence"] == sequence
             and review["assets"] == measured["assets"] and review["approved"] is True
             and review["incidentDispositionReviewed"] is True
             and isinstance(review["reviewer"],str) and review["reviewer"].strip()
-            and isinstance(review["publisherSubject"],str) and review["publisherSubject"].strip()
+            and review["windowsTrust"] == windows_trust
             and review["evidenceSHA256"] == digest(evidence_raw), "review not bound to exact final bytes and evidence")
+    signed = windows_trust == "signed-and-reviewed"
+    if signed:
+        require(isinstance(review["publisherSubject"],str) and review["publisherSubject"].strip(),
+                "signed review requires a verified publisher subject")
+    else:
+        require(review["publisherSubject"] is None,
+                "unsigned review must not claim a verified publisher")
     evidence = json.loads(evidence_raw, object_pairs_hook=no_duplicate_keys)
     exact_keys(evidence, {"schema","commit","sequence","assets","environment","assetScans",
-                         "payload","publishers","protectedDownload"}, "incomplete lab record")
-    require(type(evidence["schema"]) is int and evidence["schema"] == 1 and evidence["commit"] == commit
+                         "payload","publishers","protectedDownload","windowsTrust"}, "incomplete lab record")
+    require(type(evidence["schema"]) is int and evidence["schema"] == 2 and evidence["commit"] == commit
             and type(evidence["sequence"]) is int and evidence["sequence"] == sequence
-            and evidence["assets"] == measured["assets"], "lab evidence not bound to exact final bytes")
+            and evidence["assets"] == measured["assets"] and evidence["windowsTrust"] == windows_trust,
+            "lab evidence not bound to exact final bytes and reviewed trust mode")
     env = evidence["environment"]
     exact_keys(env, {"kind","engine","signatureVersion","signatureUpdatedUTC","scanStartedUTC","scanCompletedUTC",
                       "startChecks","endChecks"}, "incomplete protected Windows environment evidence")
@@ -236,21 +246,30 @@ def verify_qualification(measured, commit, sequence, review, evidence_raw, *, no
     for label, measured_exe in measured["executables"].items():
         signer = evidence["publishers"][label]
         exact_keys(signer, {"asset","status","subject","certificateThumbprint"}, "incomplete Authenticode evidence")
-        require(signer["asset"] == measured_exe and signer["status"] == "Valid"
-                and signer["subject"] == review["publisherSubject"]
-                and isinstance(signer["certificateThumbprint"],str)
-                and re.fullmatch(r"[A-Fa-f0-9]{40}",signer["certificateThumbprint"]), "unsigned, changed or wrong publisher executable")
+        require(signer["asset"] == measured_exe, "changed executable after trust inspection")
+        if signed:
+            require(signer["status"] == "Valid" and signer["subject"] == review["publisherSubject"]
+                    and isinstance(signer["certificateThumbprint"],str)
+                    and re.fullmatch(r"[A-Fa-f0-9]{40}",signer["certificateThumbprint"]),
+                    "unsigned, invalid or wrong publisher executable")
+        else:
+            # A missing, failed, invalid, untrusted, or mixed signature is
+            # not the same observation as an explicitly reviewed unsigned file.
+            require(signer["status"] == "NotSigned" and signer["subject"] is None
+                    and signer["certificateThumbprint"] is None,
+                    "unsigned review requires exact NotSigned status and no publisher certificate")
     return digest(evidence_raw)
 
 
-def require_final_asset_security(folder, wanted, revision, sequence):
+def require_final_asset_security(folder, wanted, revision, sequence, *, windows_trust):
     # Only a maintainer-reviewed independent record on official source control
     # can authorize exact bytes; build staging cannot author its own approval.
     measured = measure_stage(folder)
     require(measured["assets"] == wanted, "stage bytes differ from publication inventory")
     _, review = read_record(APPROVAL)
     evidence_raw, _ = read_record(EVIDENCE)
-    return verify_qualification(measured, revision, sequence, review, evidence_raw)
+    return verify_qualification(measured, revision, sequence, review, evidence_raw,
+                                windows_trust=windows_trust)
 
 
 def main():

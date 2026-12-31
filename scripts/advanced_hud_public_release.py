@@ -259,10 +259,17 @@ def windows_trust_evidence(*paths):
     return result
 
 def verify_windows_trust(review,*paths):
-    expected="Valid" if review["windowsTrust"]=="signed-and-reviewed" else "NotSigned"
+    mode=review["windowsTrust"]
+    if mode not in ("signed-and-reviewed","unsigned-and-reviewed"):
+        raise ValueError("Unknown reviewed Windows trust mode")
+    expected="Valid" if mode=="signed-and-reviewed" else "NotSigned"
     actual=windows_trust_evidence(*paths)
-    if any(row["status"]!=expected for row in actual.values()):
+    if (set(actual)!={Path(path).name for path in paths} or len(actual)!=len(paths)
+            or any(row["status"]!=expected for row in actual.values())):
         raise ValueError("Windows trust status differs from reviewed publisher state")
+    if expected=="NotSigned" and any(row["signer"] is not None or row["thumbprint"] is not None
+                                    for row in actual.values()):
+        raise ValueError("Unsigned review cannot claim a publisher certificate")
     return actual
 
 def verify_qt_notices(folder):
@@ -402,18 +409,19 @@ def publish(folder):
     # security qualification. The first reviewed return-to-service release is
     # full-package-only; a future incremental stage needs its own qualification.
     wanted[RECEIPT]={"size":(folder/RECEIPT).stat().st_size,"digest":"sha256:"+sha(folder/RECEIPT)}
-    if review["windowsTrust"]!="signed-and-reviewed":
-        raise ValueError("Public Advanced HUD requires reviewed signed first-party executables")
     from advanced_hud_security_gate import require_final_asset_security
-    security_evidence_sha=require_final_asset_security(folder,wanted,revision,receipt["sequence"])
+    security_evidence_sha=require_final_asset_security(folder,wanted,revision,receipt["sequence"],
+                                                     windows_trust=review["windowsTrust"])
     tag=TAG_PREFIX+revision[:12]
     # Refuse to modify any existing published release. Draft upload can be
     # resumed only when its exact identity/metadata and assets match.
+    trust_notice=("This release is unsigned and does not have a verified Windows publisher. Do not bypass security warnings.\n"
+                  if review["windowsTrust"]=="unsigned-and-reviewed" else "")
     body=("Advanced HUD build sequence: "+str(receipt["sequence"])+"\n"
           "Advanced HUD commit: "+revision+"\n"
           "Advanced HUD distribution: approved\n\n"
           "Download the Windows setup executable. Third-party notices are available as a separate asset. The first installation requires acceptance of the Microsoft runtime terms included in setup; open-source software retains its own licenses.\n"
-          "Windows publisher review: "+review["windowsTrust"]+"\n"
+          "Windows publisher review: "+review["windowsTrust"]+"\n"+trust_notice+
           "Exact-byte security evidence SHA-256: "+security_evidence_sha+"\n\nSource offers:\n"+"\n".join(review["sourceOffers"]))
     def current():
         r=gh("release","view",tag,"--repo",REPO,"--json","databaseId,isDraft,isPrerelease,tagName,body",check=False)

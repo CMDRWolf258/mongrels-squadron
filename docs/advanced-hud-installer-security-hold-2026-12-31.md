@@ -117,3 +117,16 @@ A source review identified two concrete containment gaps: the GUI installer coul
 These are security and recovery improvements, not modifications to avoid an antivirus classification. They are source-only; they cannot retroactively change an already installed or cached build 330 client. Migration requires a separately qualified replacement, and a partially quarantined/corrupt old installation may need separate recovery. No original build was signed, changed, executed, uploaded for analysis, or republished. The release hold and packaging suspension stay active.
 
 The dedicated Windows VM project is deferred at the owner's request. Microsoft's Never Send policy also disables Block at First Sight, so a no-submission diagnostic must disclose that limitation and cannot establish equivalence with every member's default protection. No additional hosted malware scanner retry or change to the owner's Windows settings is authorized here.
+
+## Follow-up owner decision: unsigned distribution policy
+
+The owner has deferred paid code signing and verified publisher enrollment.
+Future return-to-service releases may be explicitly `unsigned-and-reviewed`
+under the version 2 exact-byte security evidence and approval schema; the
+signed path remains available. This requires observed NotSigned status on
+all four exact first-party executable identities, no claimed publisher or
+certificate, and the same protected-download, completed scan, independent
+review, and incident-disposition gates as a signed release. This is not
+permission to distribute build 330 or the private trial. No scan or real
+approval has been created, the original detection remains unresolved, and
+no public distribution hold is modified by this policy decision.
