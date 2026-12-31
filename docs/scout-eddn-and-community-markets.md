@@ -220,6 +220,12 @@ Loop searches query the starting system and at most five nearest distinct
 Spansh candidate systems. No galaxy-wide ingestion/stored replica. Every
 route leg uses each commodity's observation timestamp and source, not a
 blanket station refresh timestamp. A strict age cutoff applies per leg.
+If Spansh lacks a starting position, a complete Ardent coordinate set
+can locate nearby Scout markets within the chosen radius. A fixed port
+reported by Scout without coordinates can use a matching Ardent position
+only when market ID, system and station agree. Conflicting locations are
+excluded. These lookups preserve the prices and times of the original
+observations and require no separately hosted EDDN listener.
 Direct Scout wins equal timestamps; other providers cannot revive older
 orders omitted by a newer full snapshot. BGS ownership metadata is not
 inferred from commodity data. Fleet carrier moves are not merged across

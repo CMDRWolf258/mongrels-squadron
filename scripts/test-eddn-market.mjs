@@ -116,3 +116,45 @@ const timeout=await comparePublicMarkets(hung,[row],{timeoutMs:10});
 assert.equal(timeout.summary.status,'unavailable');
 assert.equal(timeout.stations[0],row);
 console.log('EDDN listener to 1,234 t loop passed, including compare-only mode, source ages, zero demand/supply, consent isolation and failure fallback.');
+
+// The CI-only public sample compares the exact report twice. A temporary
+// advantage over the public sources must not be counted again after catch-up.
+const {compareSamples}=await import('./compare-eddn-sample.mjs');
+const sampleRow={...market,orders:{gold:[1,2,0,0],silver:[6,120,0,4935]}};
+const line=JSON.stringify(sampleRow);
+const caughtUp=Object.entries(sampleRow.orders).map(([commodityName,[buyPrice,sellPrice,stock,demand]])=>({
+  marketId:1001,stationName:market.station,stationType:'Coriolis',systemName:market.system,
+  commodityName,buyPrice,sellPrice,stock,demand,updatedAt:new Date(stamp).toISOString(),
+}));
+let later=false,requests=0;
+const measurement=await compareSamples([line,line,JSON.stringify({...market,system:'Home/unsafe'})],{
+  fetchImpl:async url=>{
+    requests++;
+    if(new URL(url).hostname==='spansh.co.uk')return Response.json({count:2,results});
+    return Response.json(later?caughtUp:[]);
+  },
+  delay:async ms=>{assert.equal(ms,30000);later=true;},
+});
+assert.equal(requests,4,'two providers twice, no extra request for the Spansh baseline');
+assert.equal(measurement.first.newerOrders,2);
+assert.equal(measurement.first.clearedOrders,1);
+assert.equal(measurement.first.changedBest,1);
+assert.equal(measurement.first.withRoute,1);
+assert.equal(measurement.spanshOnly.newerOrders,2);
+assert.equal(measurement.spanshOnly.fromSpansh,2);
+assert.equal(measurement.later.newerOrders,0);
+assert.equal(measurement.later.exactMatches,2);
+assert.equal(measurement.later.changedBest,0);
+assert.equal(measurement.later.withRoute,0);
+assert.doesNotMatch(JSON.stringify(measurement),/Station 1001|Home|gold|silver/i);
+const capped=await compareSamples(Array.from({length:8},(_,i)=>JSON.stringify({...market,system:'System '+i})),{
+  fetchImpl:async()=>new Response(null,{status:503}),delay:async()=>{},
+});
+assert.equal(capped.first.systems,5);
+assert.equal(capped.later.sourceFailures,5);
+assert.equal(capped.later.routeChecks,0);
+const partialResult=await search(feed([market],{partial:true}));
+assert.equal(partialResult.eddnComparison.status,'partial');
+assert.match(partialResult.warning,/Partial coverage/);
+assert.deepEqual(partialResult.results,half.results);
+console.log('Paired public market probe passed including provider catch-up, route loss, partial coverage and request limits.');

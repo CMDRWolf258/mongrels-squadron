@@ -6,6 +6,7 @@ import sys
 import threading
 import time
 from datetime import datetime, timezone
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]/"workers"/"eddn-market"))
 from listener import (HTTPServer, Markets, MAX_INFLATED, SCHEMA, handler_for, listen, zmq, zlib)
@@ -58,6 +59,11 @@ def validation():
     cache.accept(wire(sample(market=1002,version="CAPI-Live-market")))
     cache.accept(wire(sample(market=1003)))
     assert len(cache.by_id)==2 and cache.stats["evicted"]==1 and "1001" not in cache.by_id
+    # Oversized lookup responses retain only complete stations.
+    with patch("listener.MAX_RESPONSE",1025+len(cache.by_id["1002"][1])):
+        limited=json.loads(cache.lookup(["1002","1003"]))
+        assert limited["partial"] and limited["stations"]==[json.loads(cache.by_id["1002"][1])]
+    assert not json.loads(cache.lookup(["1002","1003"]))["partial"]
     for invalid in [None,{},[1002],["1002","1002"],["0"],["7"]*201]:
         try:
             cache.lookup(invalid)
@@ -123,19 +129,33 @@ def probe():
     import subprocess
     cache, stop=Markets(),threading.Event()
     thread=threading.Thread(target=listen,args=(cache,stop),daemon=True)
-    thread.start()
-    try:
-        stop.wait(45)
-    finally:
-        stop.set()
-        thread.join(3)
-    print(json.dumps(cache.summary()),flush=True)
-    if not cache.by_id:
-        print("::warning::No eligible markets during the short read-only sample.")
-        return
-    data=cache.lookup(list(cache.by_id)[:32])
-    subprocess.run(["node","scripts/compare-eddn-sample.mjs"],
-                   input=data,check=True,timeout=75)
+    # Begin the first lookup during reception. Waiting until the end of
+    # the sample would give the existing sources up to 45 seconds to catch up.
+    with subprocess.Popen(["node","scripts/compare-eddn-sample.mjs"],stdin=subprocess.PIPE) as child:
+        thread.start()
+        try:
+            deadline=time.monotonic()+45
+            seen=set()
+            while time.monotonic()<deadline and not stop.wait(0.2):
+                with cache.lock:
+                    ids=[key for key in cache.by_id if key not in seen][:32]
+                if not ids:
+                    continue
+                for row in json.loads(cache.lookup(ids))["stations"]:
+                    seen.add(row["id"])
+                    child.stdin.write(json.dumps(row).encode()+b"\n")
+                    child.stdin.flush()
+        finally:
+            stop.set()
+            thread.join(3)
+            child.stdin.close()
+        print(json.dumps(cache.summary()),flush=True)
+        try:
+            if child.wait(timeout=55):
+                raise RuntimeError("Market comparison failed")
+        except subprocess.TimeoutExpired:
+            child.kill()
+            raise
 
 
 if __name__=="__main__":
