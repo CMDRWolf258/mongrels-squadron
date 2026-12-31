@@ -373,3 +373,5 @@ print("EDDN consent, fresh append, exact station sidecars, privacy, schema shape
 if __name__=="__main__":
     from test_standalone_scout_inara import main as check_inara
     check_inara()
+    from test_standalone_market_export import main as check_market
+    check_market()

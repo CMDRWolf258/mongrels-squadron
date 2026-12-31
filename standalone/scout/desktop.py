@@ -359,6 +359,9 @@ class Desktop:
         if action=="inara_dialog":
             from inara_ui import show
             window=show(self)
+        elif action=="station_market":
+            from market_export_ui import show
+            window=show(self)
         elif action=="website_dialog":
             self.show_website()
             window=self.website_dialog.window

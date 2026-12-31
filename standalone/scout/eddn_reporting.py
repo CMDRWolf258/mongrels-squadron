@@ -540,6 +540,9 @@ class EddnCollector:
         self.carrier = None
         self.signals = []
         self.signal_scope = None
+        # Only the local Docked + Market identity. Retain no file or prices.
+        self.local_market = None
+        self.docked_at = None
 
     def _signals(self, event, reporter, extra, now):
         # Odyssey often lists signals BEFORE the jump that supplies their
@@ -569,6 +572,8 @@ class EddnCollector:
     def observe(self, event, reporter, live_append, now):
         kind = event.get("event")
         scope = reporter.scope() if reporter is not None and live_append else None
+        if kind in DOCK_BOUNDARIES or kind == "StartJump":
+            self.local_market = self.docked_at = None
         if kind in DOCK_BOUNDARIES and "Market" in self.pending and reporter is not None:
             timestamp, _, dock, original = self.pending["Market"]
             reporter.market_observed(original, timestamp, dock, "No matching Market.json before dock changed")
@@ -606,18 +611,27 @@ class EddnCollector:
             self.pending.clear()
             if self.system and event.get("StarSystem") == self.system[0] and event.get("SystemAddress") == self.system[1] and name(event.get("StationName")) and integer(event.get("MarketID")) and event["MarketID"] > 0:
                 self.dock = (event["StationName"], event["MarketID"])
+                self.docked_at = stamp(event.get("timestamp"))
         live = scope is not None and self.live and fresh(event.get("timestamp"), now, 120)
-        if live and kind in SCHEMAS:
+        # Users can inspect a verified current visit without enabling public
+        # sharing. Only the original live-append gate below can publish.
+        if kind in SCHEMAS:
             matched = (self.system and self.dock and integer(event.get("MarketID"))
                        and event["MarketID"] == self.dock[1]
                        and event.get("StarSystem", self.system[0]) == self.system[0]
                        and event.get("SystemAddress", self.system[1]) == self.system[1]
                        and event.get("StationName", self.dock[0]) == self.dock[0])
-            self.pending.pop(kind, None)
             if kind == "Market":
-                reporter.begin_market(scope, event["timestamp"], self.dock if matched else None)
-            if matched:
-                self.pending[kind] = (event["timestamp"], self.system[0], self.dock, scope)
+                self.local_market = None
+                when = stamp(event.get("timestamp"))
+                if self.live and matched and self.docked_at and when and self.docked_at <= when <= now:
+                    self.local_market = (event["timestamp"], self.system[0], self.system[1], *self.dock)
+            if live:
+                self.pending.pop(kind, None)
+                if kind == "Market":
+                    reporter.begin_market(scope, event["timestamp"], self.dock if matched else None)
+                if matched:
+                    self.pending[kind] = (event["timestamp"], self.system[0], self.dock, scope)
         extra = None
         if live and kind not in ("Fileheader", "LoadGame", "Died") and (self.signals or kind in EXTRA_SCHEMAS):
             extra = reporter.extra_scope()
