@@ -1,0 +1,112 @@
+name: Advanced HUD non-submission audit
+on:
+  pull_request:
+    paths:
+      - 'scripts/audit-advanced-hud-setup-provenance.py'
+      - '.github/workflows/advanced-hud-non-submission-audit.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'scripts/audit-advanced-hud-setup-provenance.py'
+      - '.github/workflows/advanced-hud-non-submission-audit.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - run: python3 -m py_compile scripts/audit-advanced-hud-setup-provenance.py
+  upstream:
+    if: github.repository == 'CMDRWolf258/mongrels-squadron' && github.ref == 'refs/heads/main'
+    needs: validate
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Download unchanged public installer for static comparison only
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          umask 077
+          mkdir -p "$RUNNER_TEMP/hud-provenance"
+          gh release download mongrel-hud-advanced-80fe6d61caac --repo CMDRWolf258/mongrels-squadron --pattern MongrelHUDAdvancedSetup.exe --dir "$RUNNER_TEMP/hud-provenance"
+          python3 scripts/audit-advanced-hud-setup-provenance.py "$RUNNER_TEMP/hud-provenance/MongrelHUDAdvancedSetup.exe" --upstream
+  clamav:
+    if: github.repository == 'CMDRWolf258/mongrels-squadron' && github.ref == 'refs/heads/main'
+    needs: validate
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - name: Install local scanner and retrieve official signature databases before downloading installer
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          dir="$RUNNER_TEMP/hud-clamav"
+          mkdir -p "$dir/db"
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends clamav clamav-freshclam
+          # Stop only the disposable Linux runner's redundant database updater;
+          # no change to any user's machine or Windows protection.
+          sudo systemctl stop clamav-freshclam || true
+          printf 'DatabaseDirectory %s\nDatabaseMirror database.clamav.net\nDatabaseOwner %s\n' "$dir/db" "$(id -un)" > "$dir/freshclam.conf"
+          freshclam --config-file="$dir/freshclam.conf" || { echo 'INCONCLUSIVE: official signature refresh failed; installer not downloaded.'; exit 1; }
+          for name in main daily bytecode; do
+            files=()
+            for ext in cvd cld; do
+              if [[ -s "$dir/db/$name.$ext" ]]; then files+=("$dir/db/$name.$ext"); fi
+            done
+            if [[ ${#files[@]} != 1 || ! -s "${files[0]}" ]]; then
+              echo "INCONCLUSIVE: missing official $name signature database"
+              exit 1
+            fi
+            sigtool --info "${files[0]}"
+            if [[ "$name" == daily ]]; then
+              built="$(sigtool --info "${files[0]}" | sed -n 's/^Build time: *//p' | head -1)"
+              [[ -n "$built" ]] || { echo "INCONCLUSIVE: missing daily database build time"; exit 1; }
+              epoch="$(date -u -d "$built" +%s)"
+              age=$(( $(date -u +%s) - epoch ))
+              if [[ -z "$built" || $age -lt -86400 || $age -gt 259200 ]]; then
+                echo 'INCONCLUSIVE: daily database freshness not verified'
+                exit 1
+              fi
+            fi
+          done
+          clamscan --database="$dir/db" --version
+      - name: Non-executing local scan of exact public installer (no sample upload)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          dir="$RUNNER_TEMP/hud-clamav"
+          mkdir "$dir/input"
+          gh release download mongrel-hud-advanced-80fe6d61caac --repo CMDRWolf258/mongrels-squadron --pattern MongrelHUDAdvancedSetup.exe --dir "$dir/input"
+          file="$dir/input/MongrelHUDAdvancedSetup.exe"
+          [[ "$(stat --printf='%s' "$file")" = 12817501 ]]
+          printf '%s  %s\n' cd7e36b52a2e7e86b91a53cd7f042dddd298aa37996a60e6a5b152ec30836f6e "$file" | sha256sum -c -
+          set +e
+          clamscan --database="$dir/db" --official-db-only=yes --scan-pe=yes --scan-archive=yes --alert-exceeds-max=yes --max-filesize=64M --max-scansize=256M "$file" | tee "$dir/report.txt"
+          result=${PIPESTATUS[0]}
+          set -e
+          if [[ "$result" != 0 ]]; then
+            echo "ClamAV did not complete with no detections (exit $result); review the evidence. No clearance."
+            exit 1
+          fi
+          grep -Fx "$file: OK" "$dir/report.txt"
+          grep -Eq '^Scanned files:[[:space:]]+1[[:space:]]*$' "$dir/report.txt"
+          grep -Eq '^Infected files:[[:space:]]+0[[:space:]]*$' "$dir/report.txt"
+          if grep -Eiq 'skipped|not scanned|^Total errors:[[:space:]]+[1-9]|: ERROR' "$dir/report.txt"; then
+            echo 'INCONCLUSIVE: scanner reported skipped/error output'
+            exit 1
+          fi
+          echo 'Independent local ClamAV scan completed on the exact installer with no detection. This is not clearance of Defender download-time detection.'
