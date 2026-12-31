@@ -1,10 +1,5 @@
 name: Advanced HUD installer security review
 on:
-  push:
-    branches: [main]
-    paths:
-      - '.github/workflows/advanced-hud-installer-security-review.yml'
-      - 'scripts/scan-advanced-hud-release.ps1'
   workflow_dispatch:
 permissions:
   contents: read
