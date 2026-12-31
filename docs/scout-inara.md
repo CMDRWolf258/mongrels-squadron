@@ -2,8 +2,12 @@
 
 ## Current release
 
-This is a local preview. The application identifier **Mongrel Scout** needs
-approval from Inara before the live connection can be released. Scout offers
+Personal Inara synchronization is deferred. Inara's existing Frontier
+account import can already maintain a commander's profile independently of
+Scout or EDMC. This optional API path would provide quicker updates to the
+limited scope below, if needed later. The local preview remains available.
+The application identifier **Mongrel Scout** needs approval from Inara
+before any live connection can be released. Scout offers
 no key entry or outbound Inara requests in this build. No user setting, website
 connection, EDDN toggle or environment variable can activate the sender.
 
