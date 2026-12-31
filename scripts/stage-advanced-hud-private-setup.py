@@ -193,14 +193,6 @@ def stage_path(env):
     return Path(env["RUNNER_TEMP"]) / (
         "mongrel-restricted-setup-" + env["GITHUB_RUN_ID"] + "-" + env["GITHUB_RUN_ATTEMPT"])
 
-def confirm_unsigned(path):
-    env = dict(os.environ, MONGREL_UNSIGNED_SETUP_PATH=str(path))
-    response = subprocess.check_output([
-        "powershell.exe", "-NoProfile", "-NonInteractive", "-Command",
-        "(Get-AuthenticodeSignature -LiteralPath $env:MONGREL_UNSIGNED_SETUP_PATH -ErrorAction Stop).Status.ToString()"
-    ], env=env, text=True, timeout=30).strip()
-    require(response == "NotSigned", "unexpected setup signature status")
-
 def confirm_hold():
     from advanced_hud_release_hold import require_publication_permitted
     try:
@@ -228,7 +220,7 @@ def build(source, env):
     with tempfile.TemporaryDirectory(prefix="mongrel-private-build-", dir=env["RUNNER_TEMP"]) as directory:
         setup = CHECK["freeze_setup"](Path(directory))
         audit = CHECK["audit_setup"](setup, source_commit=source)
-        confirm_unsigned(setup)
+        CHECK["confirm_unsigned"](setup)
         receipt = make_receipt(audit, env)
         target.mkdir()
         shutil.copyfile(setup, target / SETUP)
@@ -305,4 +297,4 @@ if __name__ == "__main__":
     else:
         preflight(args.source_commit, os.environ)
         verify_folder(stage_path(os.environ), args.source_commit, os.environ)
-        confirm_unsigned(stage_path(os.environ) / SETUP)
+        CHECK["confirm_unsigned"](stage_path(os.environ) / SETUP)

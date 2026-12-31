@@ -71,3 +71,19 @@ Do not feed its unsigned setup receipt into the public release publisher or
 the independent exact-byte security gate. The existing signed-and-reviewed
 requirement and separate incident hold remain unchanged; authorization to test
 an unsigned file is not authorization to distribute unsigned applications.
+
+## First private run: signature inspection follow-up
+
+The first restricted run (53026503862) built the setup and matched all seven
+first-party code objects and 68 native members. It stopped before retention
+because the nested Windows PowerShell 5.1 process could not load its
+Microsoft.PowerShell.Security module. This was a tooling error, not a Defender
+detection or an observed signature status. No artifact was uploaded.
+
+The read-only Authenticode check now uses the hosted runner's PowerShell 7
+installation, explicitly loads the Security module, requires a single exact
+NotSigned result, and fails on any tool error or other status. The public
+build-only check exercises the same operation on its discarded executable
+before another private retention attempt. This corrects the inspection tool;
+it does not change the installer format, protection settings, or the
+publication hold.

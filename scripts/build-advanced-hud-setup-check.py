@@ -163,6 +163,32 @@ def audit_setup(setup, *, source_commit):
         raise ValueError("Native inventory differs from reviewed baseline; provenance review required")
     return result
 
+def require_unsigned_status(status):
+    if status.strip() != "NotSigned":
+        raise ValueError("Expected explicit NotSigned Authenticode status; no retention authorized")
+
+def confirm_unsigned(setup):
+    """Inspect the signature in the same PowerShell 7 family as the runner.
+
+    This reads the file, never launches it or modifies its signature. A command
+    failure, missing module, ambiguous result or other status fails closed.
+    """
+    pwsh = Path(os.environ["ProgramFiles"]) / "PowerShell" / "7" / "pwsh.exe"
+    if not pwsh.is_file() or not setup.is_file():
+        raise ValueError("Missing PowerShell 7 or setup for signature inspection")
+    env = dict(os.environ, MONGREL_UNSIGNED_SETUP_PATH=str(setup.resolve()))
+    command = [
+        str(pwsh), "-NoLogo", "-NoProfile", "-NonInteractive", "-Command",
+        "$ErrorActionPreference = 'Stop'; "
+        "Import-Module Microsoft.PowerShell.Security -ErrorAction Stop; "
+        "$signature = Get-AuthenticodeSignature -LiteralPath $env:MONGREL_UNSIGNED_SETUP_PATH -ErrorAction Stop; "
+        "if (@($signature).Count -ne 1) { throw 'Expected one Authenticode result' }; "
+        "[Console]::WriteLine($signature.Status.ToString())"
+    ]
+    status = subprocess.check_output(command, env=env, text=True, timeout=30)
+    require_unsigned_status(status)
+    print("SETUP_AUTHENTICODE_STATUS NotSigned (signature inspection only; not malware clearance)", flush=True)
+
 def freeze_setup(work):
     # Keep the existing supported freezer format/flags. No packing
     # experiments, obfuscation or antivirus exclusions.
@@ -197,11 +223,21 @@ def build():
             raise RuntimeError(f"Unexpected package version: {package}")
     with tempfile.TemporaryDirectory(prefix="mongrel-setup-build-", dir=os.environ["RUNNER_TEMP"]) as directory:
         work = Path(directory)
-        audit_setup(freeze_setup(work), source_commit=commit)
+        setup = freeze_setup(work)
+        audit_setup(setup, source_commit=commit)
+        confirm_unsigned(setup)
     print("Build-only temporary directory removed; no installer retained or published.")
 
 def self_test():
     locked_versions()
+    require_unsigned_status("NotSigned\n")
+    for invalid in ("", "Valid", "UnknownError", "NotTrusted", "NotSupportedFileFormat", "NotSigned\nValid"):
+        try:
+            require_unsigned_status(invalid)
+        except ValueError:
+            pass
+        else:
+            raise AssertionError("Unexpected signature status accepted: " + repr(invalid))
     def code(text, path):
         return compile(text, path, "exec", dont_inherit=True, optimize=0)
     assert match_code(code("def f(): return (1, 2)", "a"), code("def f(): return (1, 2)", "b"))
