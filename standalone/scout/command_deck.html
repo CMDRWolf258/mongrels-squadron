@@ -635,6 +635,7 @@ body[data-rail=compact] .nav-toggle{justify-content:center}
   <div class="logistics-head"><div><h2>Logistics flight brief</h2><p class="muted">Copy a confirmed stage in the website's Logistics Command Center. Preview it here and choose whether to use it.</p></div><span id="logistics-state" class="status" role="status"></span></div>
   <div class="logistics-actions">
    <button class="action" type="button" id="logistics-preview">Preview clipboard brief</button>
+   <button class="action" type="button" id="station-market">Station market &amp; CSV</button>
    <button class="action hidden" type="button" id="logistics-apply">Use this brief</button>
    <button class="action hidden" type="button" id="logistics-cancel">Cancel preview</button>
    <button class="action hidden" type="button" id="logistics-clear">Clear briefs</button>
@@ -3427,6 +3428,7 @@ function drawLogistics(){
  }
  if(!visible)return;
  const controls=!!window.pywebview?.api?.request&&!logisticsRequest;
+ $("station-market").disabled=!window.pywebview?.api?.request;
  const status=$("logistics-state");text(status,d.status==="frame_limit"?"Display budget reached":d.canImport?"Ready to preview":"Waiting for verified commander");status.dataset.tone=d.canImport?"good":"muted";
  $("logistics-preview").disabled=!controls||!d.canImport;
  $("logistics-clear").classList.toggle("hidden",!(d.hasActive||d.hasPreview));$("logistics-clear").disabled=!controls;
@@ -3453,6 +3455,12 @@ function drawLogistics(){
  const table=$("logistics-rows"),sig=JSON.stringify(rows);if(table.dataset.signature!==sig){table.dataset.signature=sig;table.replaceChildren();for(const row of rows){const tr=node("tr");for(const [i,v] of row.entries()){const td=node("td","",v);td.dataset.label=["Commodity","Stage (t)","First load (t)","Aboard (t)","Mission-tagged legal (t)","Stolen (t)","Legal untagged (t)"][i];tr.append(td)}table.append(tr)}}
 }
 for(const [id,action] of [["preview","logistics_preview"],["apply","logistics_apply"],["cancel","logistics_cancel"],["clear","logistics_clear"]])$("logistics-"+id).addEventListener("click",()=>requestLogistics(action));
+$("station-market").addEventListener("click",async()=>{
+ try{
+  const accepted=await window.pywebview.api.request("station_market");
+  text($("action-status"),accepted?"":"Scout is busy. Try opening the station market again.");
+ }catch{text($("action-status"),"Station market controls are unavailable.")}
+});
 function draw(){
  const m=model||{};
  $("other").dataset.page=current;

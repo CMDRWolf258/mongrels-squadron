@@ -245,6 +245,11 @@ def comms_capture(page, data, output, name, width):
 
 
 def verify_comms(page, data):
+    page.locator('#nav [aria-label="Logistics"]').click()
+    expect(page.locator("#station-market")).to_be_enabled()
+    page.locator("#station-market").click()
+    assert page.evaluate("window.testRequests.at(-1)")=="station_market"
+    page.evaluate("window.testRequests=[]")
     tabs = page.locator("#nav")
     tabs.locator('[aria-label="Connections"]').click()
     render(page, data)

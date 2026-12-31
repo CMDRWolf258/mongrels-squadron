@@ -29,6 +29,32 @@ opening the respective game panels. Scout checks for matching panel files
 before clearing a dock during a quick undock. Files arriving after departure
 cannot be attached to the next visit. Avoid two publishers for the same feed.
 
+## Inspect a local station market and save a CSV
+
+1. While docked in Live Elite, open the in-game Commodity Market.
+2. In Scout, choose **Logistics → Station market & CSV**. In the classic
+   desktop interface the same control is under Reporting.
+3. Check the station, system and UTC observation time. Search by commodity
+   name or symbol and select any column heading to sort. **You buy** and
+   **You sell** show the commander's prices in credits per tonne.
+4. Set **Planned sale (t)** to the actual amount you plan to sell.
+   Scout suggests ship capacity when available. At 1,234 t the demand
+   guide flags positive demand below 4,936 units. It leaves every row
+   available and makes no prediction about the final payout.
+5. Select **Save all as CSV…** and choose a local file. Search filters
+   the table only. Both UTF-8 layouts include every commodity, the
+   original market time, system, station, commodity symbol, sell and buy
+   prices, demand, supply and their brackets. **Classic CSV** uses ten
+   columns. The default adds average price and the Frontier item ID when
+   available, for twelve columns.
+
+The window compares the current commander's dock and journal event with
+Market.json and checks again after the Save dialog closes. If the file is
+still being written, Scout retries briefly. If the table stays empty,
+reopen the Commodity Market and select **Refresh**. Opening or exporting
+this table does not send data or require website, Frontier or EDDN
+connections. Check reporting separately to verify delivery.
+
 ## Check a commodity report
 
 In Scout → Connections → Community data (EDDN), look at **Commodity market**.
