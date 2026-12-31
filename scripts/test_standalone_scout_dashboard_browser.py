@@ -283,6 +283,7 @@ def verify_comms(page, data):
     assert page.locator("#reporting-controls").evaluate("(e)=>e.getBoundingClientRect().top")<=controls_y+1
     expect(page.locator("#eddn-toggle")).to_have_text("Enable sharing")
     assert not page.locator("#eddn-extra").count() and not page.locator("#eddn-market").count()
+    assert not page.locator("#eddn-codex").count()
     page.locator("#eddn-toggle").click()
     assert page.evaluate("window.testRequests.at(-1)")=="eddn_toggle"
     page.evaluate("window.testRequests=[]")
@@ -290,6 +291,11 @@ def verify_comms(page, data):
     render(page,eddn)
     assert "Accepted: 1" in page.locator("#eddn-connection").inner_text()
     expect(page.locator("#eddn-extra")).to_have_text("Enable extra observations")
+    expect(page.locator("#eddn-codex")).to_have_text("Enable Codex sharing")
+    assert not page.locator("#eddn-codex-receipt").count()
+    page.locator("#eddn-codex").click()
+    assert page.evaluate("window.testRequests.at(-1)")=="eddn_codex"
+    page.evaluate("window.testRequests=[]")
     expect(page.locator("#eddn-market")).to_contain_text("Open a station")
     page.locator("#eddn-extra").click()
     assert page.evaluate("window.testRequests.at(-1)")=="eddn_extra"
@@ -298,6 +304,18 @@ def verify_comms(page, data):
                                        marketObserved="2026-12-27T19:23:01Z")
     render(page,eddn)
     expect(page.locator("#eddn-extra")).to_have_text("Disable extra observations")
+    expect(page.locator("#eddn-codex")).to_have_text("Enable Codex sharing")
+    eddn["connections"]["eddn"].update(codex=True)
+    render(page,eddn)
+    expect(page.locator("#eddn-codex-receipt")).to_contain_text("Waiting for a new Codex entry")
+    eddn["connections"]["eddn"].update(codexStatus="Accepted by EDDN · body name only",
+                                       codexObserved="2026-12-27T19:23:05Z")
+    render(page,eddn)
+    expect(page.locator("#eddn-codex")).to_have_text("Disable Codex sharing")
+    expect(page.locator("#eddn-codex-receipt")).to_contain_text("Accepted by EDDN · body name only")
+    eddn["connections"]["eddn"].update(codex=False)
+    render(page,eddn)
+    assert not page.locator("#eddn-codex-receipt").count()
     expect(page.locator("#eddn-market")).to_contain_text("Fixture Port")
     expect(page.locator("#eddn-market")).to_contain_text("Waiting for Market.json")
     assert "accepted" not in page.locator("#eddn-market").inner_text().lower()

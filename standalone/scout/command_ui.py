@@ -312,6 +312,10 @@ class CommandShell:
                      bg=BG,fg=MUTED,wraplength=590).pack(anchor="w")
             app.eddn_extra_button=self.action(p,"Enable extra observations",app.toggle_eddn_extra)
             app.eddn_extra_button.pack(anchor="w",pady=4)
+            app.eddn_codex=tk.StringVar(value="")
+            tk.Label(p,textvariable=app.eddn_codex,bg=BG,fg=MUTED,wraplength=590,justify="left").pack(anchor="w")
+            app.eddn_codex_button=self.action(p,"Enable Codex sharing",app.toggle_eddn_codex)
+            app.eddn_codex_button.pack(anchor="w",pady=4)
 
         self.section(p,"Recovery guidance","These are suggested next steps, not automatic repairs. Times are source observations, not proof of delivery.")
         for label,time_label in (("Journal","Last journal event"),("HUD bridge",None),("Squadron feed","Last verified read"),("Raven Colonial","Requirements updated"),("Surveyor",None),("Scout Link",None)):

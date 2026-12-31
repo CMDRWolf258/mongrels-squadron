@@ -12,7 +12,8 @@ obfuscates uploader IDs; never treat public galaxy observations as private.
 
 Coverage includes Live journal Market.json commodity/3, Outfitting.json
 outfitting/2, Shipyard.json shipyard/2; journal/1 Docked, Location, FSDJump,
-CarrierJump, Scan and SAASignalsFound. Scout also publishes the v1 schemas for
+CarrierJump, Scan and SAASignalsFound. Surface mapping reports include the
+public biological genus codes when Elite supplies them. Scout also publishes the v1 schemas for
 FSSDiscoveryScan, FSSAllBodiesFound, FSSBodySignals, NavBeaconScan and
 ScanBaryCentre with a confirmed current system. Personal FSS progress, raw
 routes and localized fields are excluded. Public fields are explicitly projected
@@ -99,6 +100,39 @@ The network can reveal which systems, carriers and stations you visit.
 Plotted routes and private notes are excluded. A request in flight can
 finish after revocation. No new permission is required for existing price
 reports.
+
+## Share Codex discoveries
+
+1. In Scout, open **Connections → Community data (EDDN)**. Enable sharing
+   if you want to contribute public observations.
+2. Choose **Enable Codex sharing** and read the confirmation. This applies
+   to every commander on this installation and can reveal discovery times
+   and exact surface locations. It starts off, even if extra observations
+   were already on. Neither EDMC nor an EDSM account is required.
+3. The next time Live Elite records a new `CodexEntry`, check **Latest
+   Codex entry**. Simply opening the Codex or collecting another genetic
+   sample may produce no such event. Old journal entries are never replayed.
+4. Check the receipt for that discovery. **Accepted by EDDN** confirms the
+   gateway received it. Other sites process observations independently.
+   You can disable Codex sharing alone. Disabling all sharing also clears
+   the Codex permission and unsent reports. A request in flight can finish.
+
+Scout checks the discovery against the current Location, FSDJump or
+CarrierJump and uses `codexentry/1`. It skips contradictory system data or
+an invalid entry ID. The receipt describes the location detail sent.
+
+| Receipt detail | What is included |
+| --- | --- |
+| System only | The verified system and discovery, without a reliable current surface fix |
+| Body name only | A recent Status body without a matching journal ID, as can happen near binary moons |
+| Body verified | The dashboard and journal agree on the body. No valid coordinate pair was supplied |
+| Coordinates included | The discovery event supplied valid latitude and longitude for a verified body |
+
+Scout checks Status.json only for body identity. It never substitutes the
+ship's current coordinates or selected target for the discovery location.
+The report excludes commander names, personal progress flags, vouchers,
+localized labels, nearby destinations and plotted routes. The Connections
+card retains the latest receipt and observation time in memory.
 
 ## Automatic prices for Trader’s Outpost
 

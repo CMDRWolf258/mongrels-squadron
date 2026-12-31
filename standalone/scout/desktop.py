@@ -356,6 +356,8 @@ class Desktop:
             return self.toggle_eddn(confirm=confirm,warn=warn)
         if action=="eddn_extra":
             return self.toggle_eddn_extra(confirm=confirm,warn=warn)
+        if action=="eddn_codex":
+            return self.toggle_eddn_codex(confirm=confirm,warn=warn)
         if action=="inara_dialog":
             from inara_ui import show
             window=show(self)
@@ -869,6 +871,12 @@ class Desktop:
                 receipt=("Commodity market · "+public["marketStation"]+" · "+public["marketStatus"]+
                          " · Observed "+public["marketObserved"]) if public["marketStatus"] else ""
                 self.eddn_market.set(receipt)
+            if hasattr(self,"eddn_codex_button"):
+                self.eddn_codex_button.configure(text="Disable Codex sharing" if public["codex"] else "Enable Codex sharing",
+                    state="normal" if public["enabled"] else "disabled")
+                self.eddn_codex.set(("Codex · "+public["codexStatus"]+" · "+public["codexObserved"])
+                    if public["codexStatus"] else "Waiting for a new Codex entry" if public["codex"] else
+                    "Share new Codex discoveries publicly, including verified surface coordinates when available.")
         deck=getattr(self,"command_deck_preview",None)
         # Consume a genuine Deck close before treating EOF as a renderer crash.
         if deck is not None and getattr(deck,"close_requested",None) is not None and deck.close_requested.is_set():
@@ -1695,6 +1703,27 @@ class Desktop:
                 return False
         except (OSError,ValueError):
             warn("EDDN preferences","Could not save the preference. Extra sharing stays off for this run. Check local storage before restarting.")
+        self.refresh_command_shell()
+        return True
+
+    def toggle_eddn_codex(self,*,confirm=None,warn=None):
+        feed=getattr(self,"eddn",None)
+        if self.closed or feed is None or not feed.view()["enabled"]:
+            return False
+        confirm=confirm or (lambda title,message:messagebox.askyesno(title,message,parent=self.root))
+        warn=warn or (lambda title,message:messagebox.showwarning(title,message,parent=self.root))
+        enable=not feed.view()["codex"]
+        if enable and not confirm("Share Codex discoveries with EDDN?",
+                "Publish new Live Codex entries for all commanders on this Scout installation. "
+                "Reports may reveal the time, system, body and exact surface coordinates of a discovery. "
+                "Anyone listening to EDDN can receive them. Your commander name, progress, rewards and routes stay private. "
+                "Turn this off separately in Connections. An upload already in progress may finish."):
+            return True
+        try:
+            if not feed.set_codex(enable):
+                return False
+        except (OSError,ValueError):
+            warn("EDDN preferences","Could not save the preference. Codex sharing stays off for this run. Check local storage before restarting.")
         self.refresh_command_shell()
         return True
 
