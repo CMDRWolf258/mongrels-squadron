@@ -249,6 +249,9 @@ def verify_comms(page, data):
     expect(page.locator("#station-market")).to_be_enabled()
     page.locator("#station-market").click()
     assert page.evaluate("window.testRequests.at(-1)")=="station_market"
+    expect(page.locator("#station-inventory")).to_be_enabled()
+    page.locator("#station-inventory").click()
+    assert page.evaluate("window.testRequests.at(-1)")=="station_inventory"
     page.evaluate("window.testRequests=[]")
     tabs = page.locator("#nav")
     tabs.locator('[aria-label="Connections"]').click()

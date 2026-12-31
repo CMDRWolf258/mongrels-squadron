@@ -3,6 +3,7 @@ on:
   pull_request:
     paths:
       - 'standalone/scout/**'
+      - 'js/station-stock-catalogue.js'
       - 'downloads/mongrel-scout/raven_colonization.py'
       - 'scripts/test_standalone_scout_*.py'
       - '.github/workflows/standalone-scout-windows.yml'
@@ -22,6 +23,7 @@ jobs:
       - run: python -m pip check
       - run: python scripts/test_standalone_scout_journal.py
       - run: python scripts/test_standalone_scout_eddn.py
+      - run: python scripts/test_standalone_scout_station_inventory.py
       - run: python scripts/test_standalone_scout_lifecycle.py
       - run: python scripts/test_standalone_scout_desktop.py
       - run: python scripts/test_standalone_scout_personal_bookmarks.py --ui

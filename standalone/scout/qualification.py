@@ -83,6 +83,17 @@ def qualify(output: Path) -> int:
                                       report["hudConnection"] == report["websiteReporting"] == "disabled")
             finally:
                 surveyor.close()
+            stage = "station_inventory_catalogue"
+            from station_inventory import catalogue, read_inventory, export_inventory_csv
+            reference = ("2026-12-13T00:00:00Z", "Synthetic System", 123, "Synthetic Port", 42)
+            payload = {"timestamp": reference[0], "event": "Shipyard", "StarSystem": reference[1],
+                       "SystemAddress": reference[2], "StationName": reference[3], "MarketID": reference[4],
+                       "PriceList": [{"ShipType": "panthermkii", "ShipPrice": 100000000, "id": 1}]}
+            (journals/"Shipyard.json").write_text(json.dumps(payload), encoding="utf-8")
+            found = read_inventory(journals, reference, "Shipyard")
+            checks["stationInventoryCatalogue"] = (len(found) == 1 and found[0].label == "Panther Clipper Mk II"
+                and found[0].price == 100000000 and catalogue()["modules"].get("int_hyperdrive_size5_class5") == "5A Frame Shift Drive"
+                and "Synthetic Port" in export_inventory_csv(reference, "Shipyard", found))
             stage = "historical_statistics"
             from activity_statistics import scan,summarize
             from datetime import datetime,timezone
@@ -260,7 +271,7 @@ def qualify(output: Path) -> int:
         except OSError:
             checks["suiteLaunchResource"] = False
     required = {"journal", "inventory", "intelligence", "surveyor", "readOnly", "preferences",
-                "instanceLock", "trayBackend", "tk", "activityPreview", "loopbackBridge", "credentialProtection","explicitHandoff","releasePolicy","commandShellUnknown","commandShell","commandShellStale","commandDialogs","protectedDialogIsolation","commandRecovery","commandActivity","commandActivityFilter","commandActivityStale","historicalStatistics","commandResponsive","commandActivitySelection","releaseIdentity","commandBuildLabel","modernNavigation","modernSwitch","modernControls","websiteTlsPolicy"}
+                "instanceLock", "trayBackend", "tk", "activityPreview", "loopbackBridge", "credentialProtection","explicitHandoff","releasePolicy","commandShellUnknown","commandShell","commandShellStale","commandDialogs","protectedDialogIsolation","commandRecovery","commandActivity","commandActivityFilter","commandActivityStale","historicalStatistics","commandResponsive","commandActivitySelection","releaseIdentity","commandBuildLabel","modernNavigation","modernSwitch","modernControls","websiteTlsPolicy","stationInventoryCatalogue"}
     if getattr(sys,"frozen",False):
         required.add("suiteLaunchResource")
     ok = required.issubset(checks) and all(value is True for value in checks.values())

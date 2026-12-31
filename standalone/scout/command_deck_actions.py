@@ -20,6 +20,7 @@ ACTIONS={
     "eddn_extra":None,
     "eddn_codex":None,
     "station_market":None,
+    "station_inventory":None,
     "inara_dialog":None,
     "reporting_start":None,
     "reporting_start_share":None,
@@ -139,7 +140,7 @@ def dispatch(app,action):
     if action in PREFERENCES:
         key,value=PREFERENCES[action]
         return app.apply_deck_preference(key,value)
-    if action in ("station_market","inara_dialog","eddn_toggle","eddn_extra","eddn_codex","statistics","report_review","website_dialog","raven_dialog","diagnostics","journal_dialog","hud_control","surface_destinations","personal_bookmarks","exit_scout","race_courses"):
+    if action in ("station_market","station_inventory","inara_dialog","eddn_toggle","eddn_extra","eddn_codex","statistics","report_review","website_dialog","raven_dialog","diagnostics","journal_dialog","hud_control","surface_destinations","personal_bookmarks","exit_scout","race_courses"):
         # Routine dialogs remain desktop-owned, but do not expose the recovery
         # dashboard or accept arbitrary renderer arguments.
         return app.open_deck_dialog(action)

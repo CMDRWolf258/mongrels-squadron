@@ -66,24 +66,31 @@ def _unique(pairs):
     return row
 
 
-def read_market(directory, reference):
+def read_panel(directory, reference, kind):
+    if kind not in ("Market", "Shipyard", "Outfitting"):
+        raise ValueError("Unsupported station panel")
     observed, system, address, station, market = reference
-    with (Path(directory) / "Market.json").open("rb") as stream:
+    with (Path(directory) / (kind + ".json")).open("rb") as stream:
         before = os.fstat(stream.fileno())
         raw = stream.read(MAX_SIDE + 1)
         after = os.fstat(stream.fileno())
     if (len(raw) > MAX_SIDE or len(raw) != after.st_size or before.st_size != after.st_size
             or before.st_mtime_ns != after.st_mtime_ns):
-        raise ValueError("Changing or oversized market")
+        raise ValueError("Changing or oversized station panel")
     data = json.loads(raw, object_pairs_hook=_unique)
-    if (not isinstance(data, dict) or data.get("event") != "Market"
+    if (not isinstance(data, dict) or data.get("event") != kind
             or not stamp(observed) or data.get("timestamp") != observed
             or data.get("StarSystem") != system or data.get("StationName") != station
             or _int(data.get("MarketID")) != market
             or type(data.get("SystemAddress", address)) is not int or data.get("SystemAddress", address) != address):
-        raise ValueError("Market does not match the current visit")
+        raise ValueError("Station panel does not match the current visit")
     _label(system)
     _label(station)
+    return data
+
+
+def read_market(directory, reference):
+    data = read_panel(directory, reference, "Market")
     items = data.get("Items")
     if not isinstance(items, list) or not 1 <= len(items) <= 2048:
         raise ValueError("Missing commodity rows")

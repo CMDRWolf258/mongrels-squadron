@@ -8,7 +8,7 @@ from inventory import stamp
 from market_export import export_csv, read_market, save_csv
 
 
-def current_visit(app):
+def current_visit(app, kind="Market"):
     scope = app.deck_journal_scope()
     reader = app.reader
     if (not scope or not reader or app.closed or reader.directory != app.directory
@@ -16,11 +16,11 @@ def current_visit(app):
             or reader.activity and reader.activity.gap or reader._clock_wait is not None):
         return None
     context = reader.eddn_collector
-    ref = context.local_market
+    ref = context.local_panels.get(kind)
     if (not context.live or not ref or context.dock != ref[3:] or not context.system
             or context.system[:2] != ref[1:3]):
         return None
-    return scope, ref
+    return (scope, context.local_visit, context.local_panel_revisions.get(kind)), ref
 
 
 def suggested_tons(app):

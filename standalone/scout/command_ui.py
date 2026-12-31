@@ -339,6 +339,7 @@ class CommandShell:
         self.action(p,"Manage website reporting",self.app.show_website).pack(anchor="w",pady=4)
         self.action(p,"Review outstanding reports",self.app.show_report_review).pack(anchor="w",pady=4)
         self.action(p,"Station market & CSV",self.show_station_market).pack(anchor="w",pady=4)
+        self.action(p,"Station ships & modules",self.show_station_inventory).pack(anchor="w",pady=4)
         self.action(p,"Manage Raven reporting",self.app.show_raven_connection).pack(anchor="w",pady=4)
         self.section(p,"Recovery guidance")
         self.recovery_card(p,"Website reporting")
@@ -416,6 +417,10 @@ class CommandShell:
 
     def show_station_market(self):
         from market_export_ui import show
+        show(self.app)
+
+    def show_station_inventory(self):
+        from station_inventory_ui import show
         show(self.app)
 
     def show_statistics(self):
