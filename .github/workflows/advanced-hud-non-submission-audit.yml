@@ -51,18 +51,26 @@ jobs:
           set -euo pipefail
           umask 077
           dir="$RUNNER_TEMP/hud-clamav"
-          mkdir -p "$dir/db"
+          mkdir -p "$dir"
+          db=/var/lib/clamav
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends clamav clamav-freshclam
           # Stop only the disposable Linux runner's redundant database updater;
           # no change to any user's machine or Windows protection.
           sudo systemctl stop clamav-freshclam || true
-          printf 'DatabaseDirectory %s\nDatabaseMirror database.clamav.net\nDatabaseOwner %s\n' "$dir/db" "$(id -un)" > "$dir/freshclam.conf"
-          freshclam --config-file="$dir/freshclam.conf" || { echo 'INCONCLUSIVE: official signature refresh failed; installer not downloaded.'; exit 1; }
+          # Use the distro-provided config and its normal protected database
+          # location; Ubuntu may confine freshclam to these paths.
+          [[ -f /etc/clamav/freshclam.conf ]]
+          grep -Eq '^DatabaseMirror[[:space:]]+database\.clamav\.net([[:space:]]|$)' /etc/clamav/freshclam.conf
+          if grep -Eq '^[[:space:]]*(PrivateMirror|DatabaseCustomURL)[[:space:]]+' /etc/clamav/freshclam.conf; then
+            echo 'INCONCLUSIVE: unexpected configured signature source'
+            exit 1
+          fi
+          sudo freshclam --config-file=/etc/clamav/freshclam.conf --verbose || { echo 'INCONCLUSIVE: official signature refresh failed; installer not downloaded.'; exit 1; }
           for name in main daily bytecode; do
             files=()
             for ext in cvd cld; do
-              if [[ -s "$dir/db/$name.$ext" ]]; then files+=("$dir/db/$name.$ext"); fi
+              if [[ -s "$db/$name.$ext" ]]; then files+=("$db/$name.$ext"); fi
             done
             if [[ ${#files[@]} != 1 || ! -s "${files[0]}" ]]; then
               echo "INCONCLUSIVE: missing official $name signature database"
@@ -80,7 +88,7 @@ jobs:
               fi
             fi
           done
-          clamscan --database="$dir/db" --version
+          clamscan --database=/var/lib/clamav --version
       - name: Non-executing local scan of exact public installer (no sample upload)
         env:
           GH_TOKEN: ${{ github.token }}
@@ -95,7 +103,7 @@ jobs:
           [[ "$(stat --printf='%s' "$file")" = 12817501 ]]
           printf '%s  %s\n' cd7e36b52a2e7e86b91a53cd7f042dddd298aa37996a60e6a5b152ec30836f6e "$file" | sha256sum -c -
           set +e
-          clamscan --database="$dir/db" --official-db-only=yes --scan-pe=yes --scan-archive=yes --alert-exceeds-max=yes --max-filesize=64M --max-scansize=256M "$file" | tee "$dir/report.txt"
+          clamscan --database=/var/lib/clamav --official-db-only=yes --scan-pe=yes --scan-archive=yes --alert-exceeds-max=yes --max-filesize=64M --max-scansize=256M "$file" | tee "$dir/report.txt"
           result=${PIPESTATUS[0]}
           set -e
           if [[ "$result" != 0 ]]; then
