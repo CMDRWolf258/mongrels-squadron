@@ -1489,10 +1489,11 @@ def main():
             for button in ("#inara-system","#edsm-system","#inara-station"):
                 expect(page.locator(button)).to_be_enabled()
             if width==1250:
-                page.evaluate("window.testRequests=[]")
+                assert page.evaluate("window.testRequests")==[]
                 for button in ("#inara-system","#edsm-system","#inara-station"):
                     page.locator(button).click()
                 assert page.evaluate("window.testRequests")==["community_inara_system","community_edsm_system","community_inara_station"]
+                page.evaluate("window.testRequests=[]")
             linked["communityLinks"]["station"]=""
             render(page,linked)
             expect(page.locator("#docked-station")).to_be_hidden()
