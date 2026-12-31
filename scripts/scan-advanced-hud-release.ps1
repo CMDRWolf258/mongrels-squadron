@@ -84,11 +84,19 @@ try {
     if (-not $exe) { $exe = Get-Item "$env:ProgramFiles\Windows Defender\MpCmdRun.exe" -ErrorAction Stop }
     if ([int](Get-MpPreference -ErrorAction Stop).SubmitSamplesConsent -ne 2) { throw 'NeverSend preference changed. Do not scan the sample.' }
     # Only Defender is executed. The HUD setup file is never started.
-    & $exe.FullName -Scan -ScanType 3 -File $asset
+    $scanOutput = @(& $exe.FullName -Scan -ScanType 3 -File $asset 2>&1)
     $code = $LASTEXITCODE
+    $scanOutput | ForEach-Object { Write-Host $_ }
+    $scanText = $scanOutput -join "`n"
     $d = @(RelatedDetections)
     if ($d.Count) { $d | ConvertTo-Json; throw 'Defender detected a threat in the reviewed download.' }
     if ($code -ne 0 -or -not (Test-Path -LiteralPath $asset)) { throw "Defender scan did not complete cleanly (exit $code)." }
+    # MpCmdRun can return zero while skipping a file. Require positive evidence
+    # that this exact target was scanned; unknown/localized output fails closed.
+    $expectedResult = "Scanning " + [regex]::Escape($asset) + " found no threats\.?"
+    if ($scanText -match '(?i)skipped|not scanned|failed|error' -or $scanText -notmatch $expectedResult) {
+        throw 'SCAN INCONCLUSIVE: Defender did not explicitly report a completed scan of this target with no threats.'
+    }
     if ((Get-FileHash -LiteralPath $asset -Algorithm SHA256).Hash.ToLowerInvariant() -ne $ExpectedSHA256) { throw 'Post-scan digest mismatch' }
     Write-Host 'No detection recorded by this isolated on-demand scan with the logged definitions. Not a clearance of the download-time detection, and not permission to resume distribution.'
 } catch {
