@@ -1,0 +1,69 @@
+name: Advanced HUD setup build-only check
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/advanced-hud-setup-build-check.yml'
+      - 'scripts/build-advanced-hud-setup-check.py'
+      - 'scripts/advanced-hud-setup-build-requirements.txt'
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/advanced-hud-setup-build-check.yml'
+      - 'scripts/build-advanced-hud-setup-check.py'
+      - 'scripts/advanced-hud-setup-build-requirements.txt'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  source-fixtures:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - run: python3 scripts/build-advanced-hud-setup-check.py --self-test
+  compile-only:
+    if: ${{ github.repository == 'CMDRWolf258/mongrels-squadron' && github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') }}
+    needs: source-fixtures
+    runs-on: windows-2025
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.12.10'
+          architecture: x64
+      - name: Confirm existing hosted runner sample submission preference, read only
+        shell: pwsh
+        run: |
+          # Respect the owner's request not to submit samples. Do not alter
+          # Defender or its settings, and never treat this runner as a lab.
+          $preference = Get-MpPreference -ErrorAction Stop
+          if ($null -eq $preference.SubmitSamplesConsent -or [int]$preference.SubmitSamplesConsent -ne 2) {
+            throw 'Existing sample submission preference is not NeverSend; no setup will be built.'
+          }
+          Write-Host 'Existing NeverSend preference confirmed. Build-only runner, not a protected security test lab.'
+      - name: Install locked upstream tooling into a new virtual environment
+        shell: pwsh
+        run: |
+          $venv = Join-Path $env:RUNNER_TEMP 'MongrelSetupBuildVenv'
+          if (Test-Path $venv) { throw 'Expected a new virtual environment path' }
+          python -m venv $venv
+          if ($LASTEXITCODE -ne 0) { throw 'Virtual environment creation failed' }
+          $py = Join-Path $venv 'Scripts\python.exe'
+          & $py -m pip --isolated --disable-pip-version-check install --no-input --no-cache-dir --require-hashes --only-binary=:all: --index-url https://pypi.org/simple -r scripts/advanced-hud-setup-build-requirements.txt
+          if ($LASTEXITCODE -ne 0) { throw 'Locked dependency install failed' }
+          & $py -m pip check
+          if ($LASTEXITCODE -ne 0) { throw 'Dependency consistency check failed' }
+          & $py -m pip freeze --all
+          if ($LASTEXITCODE -ne 0) { throw 'Dependency inventory failed' }
+      - name: Build and statically compare the setup; discard all executable bytes
+        shell: pwsh
+        run: |
+          $py = Join-Path $env:RUNNER_TEMP 'MongrelSetupBuildVenv\Scripts\python.exe'
+          & $py scripts/build-advanced-hud-setup-check.py
+          if ($LASTEXITCODE -ne 0) { throw 'Build-only check failed; no publication authorized' }
+      # No upload, release, execution, signing, or publication steps.
