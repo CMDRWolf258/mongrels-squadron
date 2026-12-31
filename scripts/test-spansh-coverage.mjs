@@ -127,3 +127,53 @@ assert.equal(gold.sellPrice,310);
 assert.equal(gold.destinationMarketSource,'Mongrel Scout');
 assert.equal(gold.destinationObservedAt,time(3));
 console.log('Spansh pagination, system scope, later-page loops, source precedence, overlap, request limits and fallback passed.');
+
+// Managed routes retain the last confirmed observation if a page is lost.
+// An observed zero still invalidates a route normally. No live notifications.
+const {evaluateManagedTradeRoutes}=await import('../lib/trade-route-evaluator.js');
+const {writeTradeRoutes,readTradeRoutes}=await import('../lib/trade-intelligence.js');
+async function refresh(pages,extraRoute=false){
+  const storage=new Map();
+  const local={TRADES:{get:async k=>storage.has(k)?JSON.parse(storage.get(k)):null,put:async(k,v)=>storage.set(k,v)}};
+  const source=provider(pages);
+  const route={id:'loop-test',status:'active',legs:one.results[0].legs,estimatedLoopProfit:468920,
+    optimizer:{...settings,managed:true,baselineProfit:468920,state:'healthy',currentProfit:468920}};
+  const second={...route,id:'other-test',legs:route.legs.map(leg=>({...leg,
+    sourceMarketId:leg.sourceMarketId==='2'?'3':leg.sourceMarketId,
+    destinationMarketId:leg.destinationMarketId==='2'?'3':leg.destinationMarketId}))};
+  await writeTradeRoutes(local,extraRoute?[route,second]:[route]);
+  const report=await evaluateManagedTradeRoutes(local,source);
+  return {report,stored:await readTradeRoutes(local),calls:source.requests.length};
+}
+assert.equal((await refresh([page(999,a,b)])).calls,1);
+const shared=await refresh([page(999,a,b),page(999,c)],true);
+assert.equal(shared.calls,2);
+assert.equal(shared.report.succeeded,2);
+assert.ok(shared.stored.every(route=>route.optimizer.state==='healthy'));
+const unavailable=await refresh([page(9,a),new Response(null,{status:503})]);
+assert.equal(unavailable.report.failed,1);
+assert.match(unavailable.report.results[0].error,/Incomplete market coverage/);
+assert.equal(unavailable.report.results[0].alert,'');
+assert.equal(unavailable.stored[0].optimizer.state,'healthy');
+assert.equal(unavailable.stored[0].estimatedLoopProfit,468920);
+const depleted=await refresh([page(999,a),page(999,zero)]);
+assert.equal(depleted.stored[0].optimizer.state,'unavailable');
+assert.equal(depleted.stored[0].estimatedLoopProfit,0);
+console.log('Shared managed-route pages, missing-stop protection and explicit depletion passed.');
+
+// Exercise the real interactive station budget. The best distant stop is
+// absent from page one, and the remaining page extends beyond the cap.
+const ports=Array.from({length:400},(_,i)=>station(2000+i,i===0,
+  i===0?{}:{system_name:'Away',distance:5,market:[
+    {...b.market[0],sell_price:i===280?500:200},b.market[1]]}));
+const wide=provider([page(400,...ports.slice(0,200)),page(400,...ports.slice(200))]);
+const full=await searchTradeLoops(env,{...settings,scope:'radius',radiusLy:25},wide);
+assert.equal(wide.requests.length,2);
+assert.equal(full.spanshCoverage.usable,300);
+assert.equal(full.spanshCoverage.recovered,100);
+assert.equal(full.spanshCoverage.reason,'limit');
+assert.equal(full.results.length,10);
+assert.equal(full.results[0].legs[0].destinationMarketId,'2280');
+assert.deepEqual(full.results.slice(1).map(r=>r.legs[0].destinationMarketId),
+  Array.from({length:9},(_,i)=>String(2001+i)),'stable first-seen ordering for equal quotes');
+console.log('300-station radius budget, later-page winner and stable top ten passed.');

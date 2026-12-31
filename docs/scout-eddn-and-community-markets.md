@@ -231,6 +231,40 @@ orders omitted by a newer full snapshot. BGS ownership metadata is not
 inferred from commodity data. Fleet carrier moves are not merged across
 locations. Market search source status and incomplete coverage are visible.
 
+## Station coverage in Trader’s Outpost
+
+A manual commodity or loop search can retrieve up to three Spansh pages
+when the first page omits stations. Complete first pages need one request.
+The extra pages share up to four seconds within the existing request timeout.
+The search stops if a page fails, repeats without adding any station IDs
+or reaches the station limit. It keeps the usable results and marks limited
+coverage. A missing station does not establish zero stock or demand.
+
+| Search | Maximum Spansh markets considered |
+| --- | ---: |
+| Two-leg radius | 300 |
+| Same system or three legs | 200 |
+| Ordinary commodity search | 300 |
+
+These limits apply before supplementing the results with Ardent and Scout.
+They do not change the number of routes shown. Large-pad searches filter
+before paging. Same-system loops use a narrow distance filter and verify
+the exact system name locally. The server's `spanshCoverage` includes the
+reported station count, distinct IDs checked, usable market count, markets
+recovered after page one, pages read and the reason for partial coverage.
+A high count can include stations without a usable price.
+
+Managed routes with the same search settings share a lookup and stop
+paging once their saved stations are present. A missing stop in an
+incomplete lookup leaves the last confirmed figures intact and records
+a failed check without a route-loss alert. A confirmed lack of stock
+or demand can still invalidate a route. Commodity watches, Community Goal
+checks and rare buy-source searches keep their one-page request budget.
+
+Run `node scripts/test-spansh-coverage.mjs` to exercise paging with fixtures.
+The optional `node scripts/probe-spansh-stations.mjs` checks public searches
+near Sol. It logs aggregate coverage and elapsed time only. Live counts vary.
+
 ## Qualification
 - EDCD live protocol and exact schema definitions:
   https://github.com/EDCD/EDDN/tree/live/schemas

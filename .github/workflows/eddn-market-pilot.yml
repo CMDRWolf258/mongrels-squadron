@@ -8,6 +8,7 @@ on:
       - 'lib/trade-loop-finder.js'
       - 'lib/trade-spansh.js'
       - 'lib/trade-market.js'
+      - 'lib/trade-route-evaluator.js'
       - 'scripts/test-spansh-coverage.mjs'
       - 'scripts/probe-spansh-stations.mjs'
       - 'scripts/test-eddn-market.mjs'
