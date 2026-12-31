@@ -28,7 +28,11 @@ window.addEventListener('load',()=>{
     const legacy=location.pathname.includes('/legacy/');
     const fit=root.scrollWidth<=innerWidth+1;
     const links=legacy?!!document.querySelector('a[href="/api/downloads/mongrel-scout"]')&&!!document.querySelector('a[href="/api/downloads/mongrel-hud"]'):
-      ['scout','hud'].every(key=>document.querySelector('[data-tool-download="'+key+'"]')?.href.startsWith('https://github.com/CMDRWolf258/mongrels-squadron/releases/download/'));
+      document.querySelector('[data-tool-download="scout"]')?.href.startsWith('https://github.com/CMDRWolf258/mongrels-squadron/releases/download/')&&
+      document.querySelector('[data-tool-download="hud"]')?.disabled===true&&
+      !document.querySelector('[data-tool-download="hud"]')?.hasAttribute('href')&&
+      !document.querySelector('[data-tool-release="hud"]')&&
+      document.querySelector('[data-tool-status="hud"]')?.textContent.includes('antivirus detection');
     const cards=[...document.querySelectorAll('.tool-card')];
     const inside=cards.length===2&&cards.every(card=>{const r=card.getBoundingClientRect();return r.left>=0&&r.right<=innerWidth+1&&r.width>100;});
     const nav=!!document.querySelector('[data-nav] a[href$="mongrel-tools/"]');

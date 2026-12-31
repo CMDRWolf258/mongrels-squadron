@@ -1,5 +1,7 @@
 (async()=>{
-  const products=['scout','hud'];
+  // The static hold and the API independently prevent the client-side
+  // GitHub fallback from re-enabling the Advanced HUD installer.
+  const products=['scout'];
   const status=(product,message)=>{const node=document.querySelector('[data-tool-status="'+product+'"]');if(node)node.textContent=message;};
   const timeoutFetch=async(url,ms)=>{
     const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),ms);

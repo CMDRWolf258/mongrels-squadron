@@ -1,0 +1,51 @@
+# Advanced HUD installer security review (2026-12-31)
+
+The owner reported Windows Defender blocking the public Advanced HUD setup
+as Trojan:Win32/Bearfoos.A!ml (threat ID 2147731250). Windows recorded removed,
+not active, and did not execute. This is a detection to investigate, not
+an established false positive or proof of compromise.
+
+The affected GitHub release asset was identified independently by comparing
+the owner's reported asset identifier with the official asset redirect:
+build 330, tag `mongrel-hud-advanced-80fe6d61caac`,
+commit `80fe6d61caac41a1e1d8b71303d0a85767a5baba`.
+The independently downloaded installer is 12,817,501 bytes and matches
+GitHub's SHA-256 `cd7e36b52a2e7e86b91a53cd7f042dddd298aa37996a60e6a5b152ec30836f6e`.
+The artifact was not executed. The prior build/package checks establish
+provenance and functional qualification, not malware clearance.
+
+## Containment scope
+
+- The Mongrel Tools website's new Advanced HUD installer and related
+  release links are held, including the server redirect and client
+  GitHub fallback. Existing Scout downloads are not implicated by the
+  reported file; their last-verified fallback is refreshed to build 505.
+- A separate outdated website fallback had previously offered build 110
+  when the release API was unavailable. The detected asset is build 330,
+  so the stale-link issue does not explain the detection.
+- No GitHub release assets or historic evidence are deleted. Direct
+  GitHub links and installed updaters applying separate packages are
+  not disabled by this website hold. Members should pause new Advanced
+  HUD installations and updates, and never bypass protection warnings.
+- This incident does not authorize an installer rebuild, re-release,
+  scanner exclusion, disabling security controls, or an automatic
+  change to members' existing installations.
+
+## Investigation and reopening
+
+Trace the exact installer source/build, scan its unchanged published bytes
+with current active Defender in an isolated environment where available,
+and submit the exact public binary to Microsoft's developer analysis
+service. A failed or unavailable scan is not a clean scan. A single
+non-detection is not a definitive malware analysis.
+
+Microsoft references:
+- https://www.microsoft.com/en-us/wdsi/threats/malware-encyclopedia-description?name=Trojan%3AWin32%2FBearfoos.A%21ml&threatid=2147731250
+- https://www.microsoft.com/en-us/wdsi/filesubmission
+
+Before lifting the hold, document the investigation and determination,
+verify the exact intended install/update artifacts with current
+security tooling and normal Windows protection enabled, and require
+an explicit reviewed release decision. Longer term, investigate
+trusted signing, an immutable tested release record, and a security
+qualification gate in addition to the existing functional tests.
