@@ -1,0 +1,27 @@
+name = "mongrel-eddn-market-pilot"
+main = "index.js"
+compatibility_date = "2026-10-01"
+workers_dev = false
+preview_urls = false
+
+[vars]
+# Set one fixed ISO UTC start time only for an approved 24-hour pilot.
+PILOT_START_UTC = ""
+
+[triggers]
+crons = ["*/5 * * * *"]
+
+[[containers]]
+class_name = "MarketListener"
+scheduling_policy = "durable_object"
+
+[containers.images.base]
+dockerfile = "./Dockerfile"
+
+[[durable_objects.bindings]]
+name = "RELAY"
+class_name = "MarketListener"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["MarketListener"]
