@@ -2,9 +2,14 @@ import {RELEASE_INDEX,resolveToolReleases} from '../../../lib/mongrel-tool-relea
 import {LAST_VERIFIED_RELEASES} from '../../../lib/mongrel-tool-known-releases.js';
 const HEADERS={'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'};
 const json=(body,status=200,headers=HEADERS)=>new Response(JSON.stringify(body),{status,headers});
+// Incident hold is enforced on the server, not merely on the download card.
+// Do not remove it until the exact detected installer has been investigated.
+const hudHold='security-review';
+const held=releases=>({...releases,hud:null,hudHold});
+const heldResponse=()=>new Response('Advanced HUD downloads are paused during an antivirus detection investigation. Do not bypass Windows security warnings. Scout downloads remain available.',{status:503,headers:{'Content-Type':'text/plain; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'}});
 async function lookup(context){
   let cache,cacheKey;
-  try{cacheKey=new Request(new URL('/api/downloads/mongrel-tools?internal-release-cache=v2',context.request.url));cache=globalThis.caches?.default;const hit=await cache?.match(cacheKey);if(hit)return await hit.json();}catch{}
+  try{cacheKey=new Request(new URL('/api/downloads/mongrel-tools?internal-release-cache=v3',context.request.url));cache=globalThis.caches?.default;const hit=await cache?.match(cacheKey);if(hit)return held(await hit.json());}catch{}
   let releases;
   const controller=new AbortController();
   const timeout=setTimeout(()=>controller.abort(),3000);
@@ -20,21 +25,22 @@ async function lookup(context){
   }catch{
     releases={...LAST_VERIFIED_RELEASES,source:'last-verified'};
   }finally{clearTimeout(timeout);}
-  try{if(cache&&cacheKey&&releases.scout&&releases.hud){
+  try{if(cache&&cacheKey&&releases.scout){
     const ttl=releases.source==='live'?300:30;
-    const write=cache.put(cacheKey,json(releases,200,{...HEADERS,'Cache-Control':'public, max-age='+ttl})).catch(()=>{});
+    const write=cache.put(cacheKey,json(held(releases),200,{...HEADERS,'Cache-Control':'public, max-age='+ttl})).catch(()=>{});
     if(context.waitUntil)context.waitUntil(write);else await write;
   }}catch{}
-  return releases;
+  return held(releases);
 }
 export async function onRequestGet(context){
   const params=new URL(context.request.url).searchParams;
   const product=params.get('product');
   if(product!==null&&!['scout','hud','scout-notes','hud-notes','scout-checksum','hud-notices'].includes(product))
     return json({error:'Unknown Mongrel tool'},400);
+  if(product?.startsWith('hud'))return heldResponse();
   let releases;
   try{releases=await lookup(context);}
-  catch{releases={...LAST_VERIFIED_RELEASES,source:'last-verified'};}
+  catch{releases=held({...LAST_VERIFIED_RELEASES,source:'last-verified'});}
   if(!product)return json(releases);
   const [key,kind]=product.split('-');
   const release=releases[key];

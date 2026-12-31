@@ -35,21 +35,26 @@ globalThis.fetch=async url=>{lookups++;assert.equal(url,RELEASE_INDEX);return Re
 const request=(query='')=>onRequestGet({request:new Request('https://example.test/api/downloads/mongrel-tools'+query)});
 try{
   const manifest=await request();assert.equal(manifest.status,200);
-  const data=await manifest.json();assert.equal(data.scout.sequence,42);assert.equal(data.hud.sequence,110);
+  const data=await manifest.json();assert.equal(data.scout.sequence,42);assert.equal(data.hud,null);assert.equal(data.hudHold,'security-review');
   const sc=await request('?product=scout');assert.equal(sc.status,302);assert.equal(sc.headers.get('Location'),newer.assets[0].browser_download_url);
-  const hu=await request('?product=hud');assert.equal(hu.headers.get('Location'),hud.assets[0].browser_download_url);
-  const notes=await request('?product=hud-notes');assert.equal(notes.headers.get('Location'),data.hud.release);
+  const heldBefore=lookups;
+  for(const product of ['hud','hud-notes','hud-notices']){const hu=await request('?product='+product);assert.equal(hu.status,503);assert.equal(hu.headers.get('Location'),null);assert.match(await hu.text(),/antivirus/i);}
+  assert.equal(lookups,heldBefore,'A held HUD link must not look up or redirect to a release');
   const checksum=await request('?product=scout-checksum');assert.equal(checksum.headers.get('Location'),data.scout.supporting);
   const before=lookups;assert.equal((await request('?product=evil')).status,400);assert.equal(lookups,before);
   globalThis.fetch=async()=>new Response('rate limited',{status:429});
-  const fallback=await request();assert.equal(fallback.status,200);assert.equal((await fallback.json()).source,'last-verified');
+  const fallback=await request();assert.equal(fallback.status,200);const safeFallback=await fallback.json();assert.equal(safeFallback.source,'last-verified');assert.equal(safeFallback.hud,null);assert.equal(safeFallback.hudHold,'security-review');
   const fallbackDownload=await request('?product=scout');assert.equal(fallbackDownload.status,302);assert.equal(fallbackDownload.headers.get('Location'),LAST_VERIFIED_RELEASES.scout.download);
   globalThis.fetch=async()=>Response.json([dev,legacy]);
   assert.equal((await request('?product=hud')).status,503);
+  assert.equal((await request('?product=scout')).status,503);
 }finally{globalThis.fetch=savedFetch;}
 const read=path=>readFileSync(path,'utf8');
 const tools=read('mongrel-tools/index.html'),legacyPage=read('mongrel-tools/legacy/index.html');
-for(const value of ['Mongrel Scout','Mongrel Advanced HUD','Reporting candidate','Reporting starts disabled','LAPTOP-TEST.md','owner-bound','Never share the token','Do not use both reporters','/mongrel-tools/legacy/','product=scout','product=hud','product=scout-checksum','product=hud-notices','/member/#mongrel-scout-setup','mongrel-hud.local:43858/'])assert.ok(tools.includes(value),value);
+assert.doesNotMatch(tools,/href="[^"]*product=hud/);
+assert.match(tools,/data-tool-download="hud" disabled/);
+assert.match(read('js/mongrel-tools.js'),/const products=\['scout'\]/);
+for(const value of ['Mongrel Scout','Mongrel Advanced HUD','Reporting candidate','Reporting starts disabled','LAPTOP-TEST.md','owner-bound','Never share the token','Do not use both reporters','/mongrel-tools/legacy/','product=scout','HUD setup paused','product=scout-checksum','antivirus detection','/member/#mongrel-scout-setup','mongrel-hud.local:43858/'])assert.ok(tools.includes(value),value);
 for(const value of ['/api/downloads/mongrel-scout','/api/downloads/mongrel-hud','/downloads/mongrel-scout/README.md','/downloads/mongrel-hud/README.md','Never enable both reporting systems together','Get EDMC'])assert.ok(legacyPage.includes(value),value);
 for(const path of ['member/index.html','js/member-dashboard.js','wolf-bgs/index.html','operations/index.html','scout-jobs/index.html']){
   const content=read(path);assert.match(content,/\/mongrel-tools\//);
