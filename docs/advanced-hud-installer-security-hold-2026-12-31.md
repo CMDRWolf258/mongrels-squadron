@@ -35,9 +35,18 @@ provenance and functional qualification, not malware clearance.
 
 Trace the exact installer source/build, scan its unchanged published bytes
 with current active Defender in an isolated environment where available,
-and submit the exact public binary to Microsoft's developer analysis
-service. A failed or unavailable scan is not a clean scan. A single
+and retain a private comparison record. The owner has chosen not to
+submit the binary to Microsoft's developer analysis service. No file
+was submitted. A failed or unavailable scan is not a clean scan. A single
 non-detection is not a definitive malware analysis.
+
+The first hosted Windows diagnostic stopped because the runner already
+had real-time protection inactive. An explicitly labeled on-demand
+diagnostic may use an active local Defender engine and fresh signatures
+on that ephemeral runner only, with automatic sample submission set to
+NeverSend and verified before download or scanning. It does not reproduce
+a protected desktop download and can never clear the distribution hold.
+No user-machine security preference is changed.
 
 Microsoft references:
 - https://www.microsoft.com/en-us/wdsi/threats/malware-encyclopedia-description?name=Trojan%3AWin32%2FBearfoos.A%21ml&threatid=2147731250
