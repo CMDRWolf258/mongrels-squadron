@@ -467,6 +467,12 @@ body[data-rail=compact] .nav-toggle{justify-content:center}
 /* Dashboard instrument bank: compact, readable service states; details on demand. */
 #dashboard .hero{padding:16px 20px}
 #dashboard .identity{margin-top:10px}
+.community-links{display:flex;gap:8px;flex-wrap:wrap;margin-top:4px}
+.community-links button{padding:3px 0;border:0;background:transparent;color:var(--accent);font-size:12px;text-align:left}
+.community-links button:hover:not(:disabled){text-decoration:underline}
+.community-links button:disabled{opacity:.45;cursor:default}
+#community-feedback:empty{display:none}
+#community-feedback{margin-top:6px}
 #dashboard .deck-strip{margin:10px 0}
 #dashboard .deck-strip>div{padding:9px 12px}
 .readiness{margin:12px 0 14px;padding:10px 12px;border:1px solid var(--line);border-radius:9px;background:var(--panel);min-width:0}
@@ -590,7 +596,7 @@ body[data-rail=compact] .nav-toggle{justify-content:center}
 </style></head><body>
 <aside><div class="brand"><span class="mark">◈</span><span class="brand-name"> MONGREL</span><small>SCOUT // X</small></div><div class="eyebrow rail-caption">Command deck</div><button type="button" class="nav-toggle" id="rail-toggle" aria-label="Collapse navigation" aria-expanded="true"><span class="nav-toggle-label">Navigation</span><span id="rail-symbol" aria-hidden="true">«</span></button><nav id="nav"></nav><div class="foot"><span id="build-label">—</span></div></aside>
 <main><header><div><div class="eyebrow">Regiment of Imperial Mongrels</div><h1 id="page-title">Dashboard</h1></div><div class="chip" id="health">WAITING FOR ENGINE</div></header>
-<section id="dashboard"><div class="hero"><div class="eyebrow">Commander / Current session</div><h2 id="commander">—</h2><div class="identity"><div><div class="muted">VESSEL</div><strong id="ship">—</strong></div><div><div class="muted">STAR SYSTEM</div><strong id="system">—</strong></div></div></div>
+<section id="dashboard"><div class="hero"><div class="eyebrow">Commander / Current session</div><h2 id="commander">—</h2><div class="identity"><div><div class="muted">VESSEL</div><strong id="ship">—</strong></div><div><div class="muted">STAR SYSTEM</div><strong id="system">—</strong><div class="community-links hidden" id="system-links"><button type="button" id="inara-system" aria-label="Open current system in Inara" disabled>Inara ↗</button><button type="button" id="edsm-system" aria-label="Open current system in EDSM" disabled>EDSM ↗</button></div></div><div class="hidden" id="docked-station"><div class="muted">DOCKED STATION</div><strong id="current-station">—</strong><div class="community-links"><button type="button" id="inara-station" aria-label="Open current station in Inara" disabled>Inara ↗</button></div></div></div><div class="muted" id="community-feedback" role="status"></div></div>
 <div class="deck-strip"><div><span class="eyebrow">Route / Destination</span><strong id="route-destination">—</strong></div><div><span class="eyebrow">Next waypoint</span><strong id="route-next">—</strong></div><div><span class="eyebrow">Report queue</span><strong id="queue-summary">—</strong></div></div>
 <div id="service-alerts" role="status"></div>
 <div class="command-layout"><article class="instrument-panel"><div class="eyebrow">Flight instruments</div><div class="grid" id="telemetry"></div></article>
@@ -2530,9 +2536,25 @@ function drawReadiness(services){
  if($("service-details").open)cards($("service-details-grid"),rows.map(s=>[s.label,s.state,[s.detail,s.recovery].filter(Boolean).join(" · "),null,s.tone]));
 }
 $("service-details").addEventListener("toggle",()=>drawReadiness(model?.services||[]));
+for(const [id,action] of [["inara-system","community_inara_system"],["edsm-system","community_edsm_system"],["inara-station","community_inara_station"]]){
+ $(id).addEventListener("click",async()=>{
+  try{
+   const accepted=await window.pywebview.api.request(action);
+   text($("community-feedback"),accepted?"":"Scout is busy. Try the link again.");
+  }catch{text($("community-feedback"),"Browser link controls are unavailable.");}
+ });
+}
 function drawDashboard(m){
  const t=m.telemetry||{},services=m.services||[];
  for(const id of ["commander","ship","system","event","eventTime"])text($(id),m[id]);
+ const links=m.communityLinks||{},hasSystem=typeof links.system==="string"&&!!links.system&&links.system===m.system;
+ const hasStation=hasSystem&&typeof links.station==="string"&&!!links.station;
+ $("system-links").classList.toggle("hidden",!hasSystem);
+ $("docked-station").classList.toggle("hidden",!hasStation);
+ text($("current-station"),hasStation?links.station:"—");
+ $("inara-system").disabled=$("edsm-system").disabled=!hasSystem||!window.pywebview?.api?.request;
+ $("inara-station").disabled=!hasStation||!window.pywebview?.api?.request;
+ if(!hasSystem)text($("community-feedback"),"");
  drawNavigationMap(m);
  const loc=m.location||{};text($("tactical-system"),loc.name);text($("tactical-coords"),Array.isArray(loc.coordinates)?loc.coordinates.map(x=>fmt(x)).join(" / "):"—");text($("tactical-target"),loc.target);text($("tactical-class"),loc.starClass);text($("tactical-jumps"),fmt(loc.remainingJumps));
  text($("route-destination"),m.navigation?.[0]);text($("route-next"),m.navigation?.[1]);text($("queue-summary"),m.queue?m.queue.pending+" pending · "+m.queue.review+" review":"—");

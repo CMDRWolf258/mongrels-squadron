@@ -8,6 +8,7 @@ from hud_desktop import ACTIONS as HUD_DESKTOP_ACTIONS
 from expedition_journal import ACTIONS as JOURNAL_ACTIONS
 from mining_history import ACTIONS as MINING_HISTORY_ACTIONS
 from logistics_brief import ACTIONS as LOGISTICS_ACTIONS
+from community_links import ACTIONS as COMMUNITY_ACTIONS
 
 ACTIONS={
     "connections":"Connections",
@@ -52,7 +53,7 @@ ACTIONS={
     "return_to_deck":None,
     "exit_scout":None,
     **{"hud_desktop_"+action:None for action in HUD_DESKTOP_ACTIONS},
-    **{action:None for action in JOURNAL_ACTIONS+MINING_HISTORY_ACTIONS+LOGISTICS_ACTIONS},
+    **{action:None for action in JOURNAL_ACTIONS+MINING_HISTORY_ACTIONS+LOGISTICS_ACTIONS+COMMUNITY_ACTIONS},
 }
 PREFERENCES={
     "tray_on":("closeToTray",True),"tray_off":("closeToTray",False),
@@ -97,6 +98,8 @@ def dispatch(app,action):
     if not command_deck_available() or app.closed:
         return False
     encode_action(action)
+    if action in COMMUNITY_ACTIONS:
+        return app.open_community_link(action)
     if action in LOGISTICS_ACTIONS:
         return app.request_logistics_brief(action)
     if action in MINING_HISTORY_ACTIONS:

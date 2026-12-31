@@ -24,6 +24,7 @@ jobs:
       - run: python scripts/test_standalone_scout_journal.py
       - run: python scripts/test_standalone_scout_eddn.py
       - run: python scripts/test_standalone_scout_station_inventory.py
+      - run: python scripts/test_standalone_scout_community_links.py
       - run: python scripts/test_standalone_scout_lifecycle.py
       - run: python scripts/test_standalone_scout_desktop.py
       - run: python scripts/test_standalone_scout_personal_bookmarks.py --ui

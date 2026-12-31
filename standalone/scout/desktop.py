@@ -649,6 +649,26 @@ class Desktop:
         age=(datetime.now(timezone.utc)-self.last_poll_at).total_seconds() if self.last_poll_at else None
         return scoped_commander(self.last_snapshot,self.generation,age)
 
+    def open_community_link(self,action):
+        # Renderer requests are fixed verbs, and the latest detached journal
+        # snapshot is rechecked on the native owner thread.
+        from community_links import destination
+        import webbrowser
+        if self.closed:
+            return False
+        age=(datetime.now(timezone.utc)-self.last_poll_at).total_seconds() if self.last_poll_at else None
+        url=destination(action,self.last_snapshot,age)
+        if url is None:
+            self.settings_text.set("Current system or station is unavailable")
+            return False
+        try:
+            if webbrowser.open_new_tab(url):
+                return True
+        except (OSError,webbrowser.Error):
+            pass
+        self.settings_text.set("Could not open the public reference page")
+        return False
+
     def engineering_scope(self):
         snap=self.last_snapshot or {}
         # Inventory projections exist only for qualified live-game evidence.

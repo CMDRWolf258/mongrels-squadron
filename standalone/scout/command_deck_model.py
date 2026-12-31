@@ -147,6 +147,7 @@ def frame(snapshot,bridge,*,age,bridge_open=False,reporting_capable=False,report
                 connection_state.update(feedStatus="expired",feedMessage=FEED_MESSAGES["expired"])
     fresh=type(age) in (int,float) and 0<=age<=5 and mapping(snapshot).get("status")=="observed" and mapping(snapshot).get("unread") is False
     from navigation_observation import project_navigation
+    from community_links import project as project_community_links
     observed=project_navigation(mapping(snapshot).get("navigationObservation")) if current else {}
     system=mapping(observed.get("system"))
     target=mapping(observed.get("target"))
@@ -191,7 +192,7 @@ def frame(snapshot,bridge,*,age,bridge_open=False,reporting_capable=False,report
             "services":[{k:label(s[k]) for k in ("label","state","tone","detail","recovery","evidence")} for s in view["services"]],
             "queue":{key:label(view[key]) for key in ("pending","review","acknowledged")},"reportDetail":label(view["reportDetail"]),
             "telemetry":fields,"settings":settings,"connections":connection_state,"updates":update_state,"hudManagement":deck_view(hud_desktop),
-            "activity":activity_view(snapshot,fresh),"location":location,"controls":control_state,
+            "activity":activity_view(snapshot,fresh),"location":location,"communityLinks":project_community_links(snapshot,age),"controls":control_state,
             "navigation":[label(x) for x in view["navigation"]],
             "flightBriefing":briefing,"navigationMap":tactical,
             "mining":[label(x) for x in view["mining"]],
