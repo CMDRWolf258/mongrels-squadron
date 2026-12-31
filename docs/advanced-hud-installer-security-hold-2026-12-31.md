@@ -48,6 +48,15 @@ NeverSend and verified before download or scanning. It does not reproduce
 a protected desktop download and can never clear the distribution hold.
 No user-machine security preference is changed.
 
+The second diagnostic, [job 164136359391](https://github.com/CMDRWolf258/mongrels-squadron/actions/runs/53009768202/job/164136359391),
+verified the published SHA-256, signatures dated December 31, and NeverSend.
+However, MpCmdRun reported that scanning the file was **skipped**, despite
+a zero exit code. This job is inconclusive; it is not a negative scan. The
+diagnostic now requires explicit per-target scan completion with no threats
+and rejects skipped or ambiguous output. Hosted CI cannot substitute for
+a normally protected Windows test environment; do not change exclusions or
+security settings to force a result. Manual dispatch only for future tests.
+
 Microsoft references:
 - https://www.microsoft.com/en-us/wdsi/threats/malware-encyclopedia-description?name=Trojan%3AWin32%2FBearfoos.A%21ml&threatid=2147731250
 - https://www.microsoft.com/en-us/wdsi/filesubmission
