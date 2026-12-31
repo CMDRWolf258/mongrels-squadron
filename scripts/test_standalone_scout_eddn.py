@@ -328,15 +328,18 @@ def codex_discoveries(root):
         (root/"Status.json").write_text(json.dumps(data),encoding="utf-8")
     system = dict(StarSystem="Fixture", SystemAddress=12345, StarPos=[1.,2.,3.])
     location = event("Location", **system, Body="Fixture 7 a", BodyType="Planet", BodyID=0)
-    base = dict(System="Fixture",SystemAddress=12345,EntryID=104,
+    base = dict(System="Fixture",SystemAddress=12345,
                 Name="$Codex_Ent_Bacterial_01_Name;",Name_Localised="PRIVATE",
                 Category="$Codex_Category_Biology;",Region="$Codex_RegionName_18;",
                 SubCategory="$Codex_SubCategory_Organic_Structures;",
                 Latitude=12.1, Longitude=-23.4, Traits=["$Codex_Trait_Ice;"],
                 NewTraitsDiscovered=True, IsNewEntry=True, VoucherAmount=999,
                 Commander="PRIVATE", NearestDestination="PRIVATE", Notes="PRIVATE")
+    # Windows clock ticks (and real Elite timestamps) may cover multiple
+    # entries. Give distinct discoveries distinct IDs. Reuse a row for replay.
+    ids = iter(range(100, 200))
     def discovery(**fields):
-        return event("CodexEntry",**{**base,**fields})
+        return event("CodexEntry",**{**base,"EntryID":next(ids),**fields})
     poll(event("Fileheader",gameversion="4.1.0.3",build="r133",part=1),
          event("LoadGame",Commander="PRIVATE",GameMode="Solo",Horizons=True,Odyssey=True),
          location, discovery())
@@ -362,7 +365,7 @@ def codex_discoveries(root):
     status()
     d = discovery()
     msg = send(d)
-    assert msg["EntryID"]==104 and msg["BodyID"]==0 and msg["BodyName"]=="Fixture 7 a"
+    assert msg["EntryID"]==d["EntryID"] and msg["BodyID"]==0 and msg["BodyName"]=="Fixture 7 a"
     assert msg["Latitude"]==12.1 and msg["Longitude"]==-23.4 and msg["Traits"]==base["Traits"]
     assert msg["StarPos"]==system["StarPos"] and msg["System"]=="Fixture" and msg["odyssey"]
     assert not set(msg).intersection(("NewTraitsDiscovered","IsNewEntry","VoucherAmount","NearestDestination"))
@@ -372,6 +375,8 @@ def codex_discoveries(root):
     poll(d, discovery(System="Other"), discovery(SystemAddress=123), discovery(StarPos=[0,0,0]),
          discovery(timestamp=ts(-3600)), discovery(EntryID=True), discovery(EntryID=0))
     assert len(calls)==1 and not reporter.pending and reporter.view()["codexStatus"].startswith("Skipped")
+    second = discovery(timestamp=d["timestamp"])
+    assert send(second)["EntryID"]==second["EntryID"]!=d["EntryID"]
     # A different binary moon can be present without a new ApproachBody.
     status("Fixture 7 b")
     msg = send(discovery(BodyID=0, BodyName="Fixture 7 a"))
