@@ -398,14 +398,14 @@ def publish(folder):
             raise ValueError("Release asset checksum mismatch")
     if wanted[PACKAGE]!={"size":offer["size"],"digest":"sha256:"+offer["sha256"]}:
         raise ValueError("Release package changed after qualification")
-    incremental=prepare_incremental_asset(folder,offer)
-    if incremental is not None:
-        name,asset=incremental
-        wanted[name]=asset
-        # Bind the optional asset to the same receipt as the full archive;
-        # draft and final release verification checks every listed digest.
-        (folder/RECEIPT).write_bytes(json_bytes(receipt))
+    # A patch generated at publication time has not been through the exact-byte
+    # security qualification. The first reviewed return-to-service release is
+    # full-package-only; a future incremental stage needs its own qualification.
     wanted[RECEIPT]={"size":(folder/RECEIPT).stat().st_size,"digest":"sha256:"+sha(folder/RECEIPT)}
+    if review["windowsTrust"]!="signed-and-reviewed":
+        raise ValueError("Public Advanced HUD requires reviewed signed first-party executables")
+    from advanced_hud_security_gate import require_final_asset_security
+    security_evidence_sha=require_final_asset_security(folder,wanted,revision,receipt["sequence"])
     tag=TAG_PREFIX+revision[:12]
     # Refuse to modify any existing published release. Draft upload can be
     # resumed only when its exact identity/metadata and assets match.
@@ -413,7 +413,8 @@ def publish(folder):
           "Advanced HUD commit: "+revision+"\n"
           "Advanced HUD distribution: approved\n\n"
           "Download the Windows setup executable. Third-party notices are available as a separate asset. The first installation requires acceptance of the Microsoft runtime terms included in setup; open-source software retains its own licenses.\n"
-          "Windows publisher review: "+review["windowsTrust"]+"\n\nSource offers:\n"+"\n".join(review["sourceOffers"]))
+          "Windows publisher review: "+review["windowsTrust"]+"\n"
+          "Exact-byte security evidence SHA-256: "+security_evidence_sha+"\n\nSource offers:\n"+"\n".join(review["sourceOffers"]))
     def current():
         r=gh("release","view",tag,"--repo",REPO,"--json","databaseId,isDraft,isPrerelease,tagName,body",check=False)
         if r.returncode:return None
