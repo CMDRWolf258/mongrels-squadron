@@ -22,7 +22,9 @@ connection, EDDN toggle or environment variable can activate the sender.
 The native window shows up to 16 projected events in memory. The Command Deck
 gets status and counts only. No preview event can later be uploaded. EDDN and
 the Mongrels website use their own settings. Inara does not supply station
-market data for Trader’s Outpost.
+market data for Trader’s Outpost. The Dashboard's public system and docked
+station shortcuts open reference pages only when clicked. They require no
+Inara account, API key or synchronization approval.
 
 ## Proposed live scope
 

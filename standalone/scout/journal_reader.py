@@ -932,7 +932,11 @@ class JournalReader:
                 and live_version(self.observation.game_version) and self.observation.game_mode in ("Open","Solo","Group")):
             navigation_map["history"]=self.travel_history.update(self.observation.commander,self.path,
                 self.navigation.system,navigation_map["visits"],self.observation.timestamp,live_version)
+        from community_links import observed_location
+        community_location=observed_location(self.observation,self.navigation.snapshot(),self.eddn_collector) if (
+            navigation_map is not None and self._caught_up and not replaying and not self._clock_blocked) else None
         result = {"status": status, "historicalOnly": True, "liveGalaxyVerified": False,
+                "communityLocation":community_location,
                 "unread": unread, "replayingPriorPart": replaying,
                 "liveAppendCatchup": bool(status=="observed" and unread and not replaying
                     and self._append_continuity and self._fresh_append and not self._clock_blocked),

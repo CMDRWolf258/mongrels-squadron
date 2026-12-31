@@ -1481,6 +1481,26 @@ def main():
             if width in (880,1250):
                 item["warning"] = capture(page, args.output, f"dashboard-warning-{width}")
             render(page, data)
+            linked=copy.deepcopy(data)
+            linked["communityLinks"]={"system":data["system"],"station":"Synthetic dock & <literal>"}
+            render(page,linked)
+            expect(page.locator("#current-station")).to_have_text("Synthetic dock & <literal>")
+            assert dimensions(page)["scrollWidth"] <= dimensions(page)["viewport"]+2
+            for button in ("#inara-system","#edsm-system","#inara-station"):
+                expect(page.locator(button)).to_be_enabled()
+            if width==1250:
+                assert page.evaluate("window.testRequests")==[]
+                for button in ("#inara-system","#edsm-system","#inara-station"):
+                    page.locator(button).click()
+                assert page.evaluate("window.testRequests")==["community_inara_system","community_edsm_system","community_inara_station"]
+                page.evaluate("window.testRequests=[]")
+            linked["communityLinks"]["station"]=""
+            render(page,linked)
+            expect(page.locator("#docked-station")).to_be_hidden()
+            expect(page.locator("#inara-system")).to_be_enabled()
+            render(page,data)
+            expect(page.locator("#system-links")).to_be_hidden()
+            expect(page.locator("#inara-station")).to_be_disabled()
             if width == 1250:
                 verify_states(page, data)
             assert not errors, errors

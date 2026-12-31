@@ -14,7 +14,7 @@ original EDMC user interface, command line or plugin host is reproduced.
 | Public galaxy and discovery data | Opt-in EDDN journal, station, survey and Codex schemas; downstream delivery depends on each consumer |
 | Personal Inara synchronization | Local preview; live link requires application approval and controlled qualification |
 | Personal EDSM synchronization | No direct personal sync; public EDDN and local expedition history exist |
-| Direct current system/station browser links | Remaining convenience feature; no personal synchronization needed |
+| Direct current system/station browser links | Dashboard shortcuts to Inara system/station and EDSM system; available on verified local Live location, no personal synchronization needed |
 | Additional export formats and CLI | Trade Dangerous, exact EDMC CLI compatibility and legacy player/fleet location CSV are optional gaps; use the actual requested workflows to prioritize |
 | Third-party EDMC plugins | No general plugin host; implement useful features in Scout where requested |
 | Operational retirement | Verify a real current standalone installation with normal gameplay, live receipts, restart and updater before removing fallback |
