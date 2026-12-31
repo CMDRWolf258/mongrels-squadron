@@ -1,0 +1,44 @@
+name: Advanced HUD release hold
+on:
+  pull_request:
+    paths:
+      - 'scripts/advanced_hud_release_hold.py'
+      - 'scripts/test-advanced-hud-release-hold.py'
+      - 'scripts/advanced_hud_public_release.py'
+      - '.github/workflows/advanced-hud-release-hold.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'scripts/advanced_hud_release_hold.py'
+      - 'scripts/test-advanced-hud-release-hold.py'
+      - 'scripts/advanced_hud_public_release.py'
+      - '.github/workflows/advanced-hud-release-hold.yml'
+permissions:
+  contents: read
+concurrency:
+  group: advanced-hud-release-hold-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - run: python3 scripts/test-advanced-hud-release-hold.py
+  apply-hold:
+    if: github.repository == 'CMDRWolf258/mongrels-squadron' && github.ref == 'refs/heads/main' && github.event_name == 'push'
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Withdraw approval from exact build 330, retain intact assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/advanced_hud_release_hold.py
