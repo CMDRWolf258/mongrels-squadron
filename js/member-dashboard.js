@@ -373,6 +373,16 @@
         <p class="member-scout-note" data-dock-result role="status" style="overflow-wrap:anywhere"></p>
       </section>
 
+      <section class="frontier-scout-box" data-dock-public hidden>
+        <strong>Public EDDN prices on docking</strong>
+        <p class="member-scout-note">Requires a current standalone Scout with website reporting and Community data (EDDN) enabled. At eligible docks, Frontier prices, stock, demand and the station and observation time can be shared publicly with EDDN without opening the market. Your Frontier key and commander profile are not shared. Disable here to stop these automatic lookups; a request already sent may finish.</p>
+        <div class="frontier-scout-actions">
+          <button class="btn btn-ghost" type="button" data-public-toggle hidden>Enable public EDDN on docking</button>
+          <button class="btn btn-ghost" type="button" data-public-refresh>Refresh status</button>
+        </div>
+        <p class="member-scout-note" data-public-result role="status" style="overflow-wrap:anywhere"></p>
+      </section>
+
       <section class="frontier-scout-box" data-dock-equipment hidden>
         <strong>Shipyard and outfitting on docking</strong>
         <p class="member-scout-note">With Scout website reporting active, let the website check Frontier when you dock and share the station’s ships and modules with squad members. Your own fleet and loadout stay private. This is separate from automatic prices and public EDDN sharing.</p>
@@ -526,6 +536,7 @@
     if (!badge) return;
     renderDockMarkets(payload.connected?payload.dockMarkets:null);
     renderDockMarkets(payload.connected?payload.dockEquipment:null,'equipment');
+    renderDockMarkets(payload.connected?payload.dockPublic:null,'public');
     const cardBadge=$('[data-frontier-card-badge]'),cardStatus=$('[data-frontier-card-status]');
     const showActivity=$('.frontier-scout-activity');
     badge.dataset.feedState='ready';
@@ -645,12 +656,12 @@
     });
   }
 
-  const dockStates={prices:null,equipment:null};
+  const dockStates={prices:null,equipment:null,public:null};
   function renderDockMarkets(state,service='prices'){
     dockStates[service]=state;
-    const equipment=service==='equipment';
-    const prefix=equipment?'equipment':'dock';
-    const box=$(equipment?'[data-dock-equipment]':'[data-dock-markets]');
+    const equipment=service==='equipment',publicFeed=service==='public';
+    const prefix=equipment?'equipment':publicFeed?'public':'dock';
+    const box=$(equipment?'[data-dock-equipment]':publicFeed?'[data-dock-public]':'[data-dock-markets]');
     const button=$('[data-'+prefix+'-toggle]'),line=$('[data-'+prefix+'-result]');
     if(!box||!button||!line)return;
     box.hidden=!state;
@@ -658,14 +669,14 @@
     const enabled=state.enabled===true;
     button.disabled=false;
     button.hidden=(!state.available&&!enabled)||!state.authorizedAt||typeof state.enabled!=='boolean';
-    button.textContent=(enabled?'Disable ':'Enable ')+(equipment?'inventory reports':'automatic prices');
+    button.textContent=(enabled?'Disable ':'Enable ')+(equipment?'inventory reports':publicFeed?'public EDDN on docking':'automatic prices');
     if(!state.available){
-      line.textContent=equipment?'Inventory reports are unavailable.':'Automatic lookup unavailable. Open the Commodity Market to send a direct Scout report.';
+      line.textContent=equipment?'Inventory reports are unavailable.':publicFeed?'Public automatic reporting unavailable. Scout panel-based EDDN is separate.':'Automatic lookup unavailable. Open the Commodity Market to send a direct Scout report.';
       return;
     }
-    if(!enabled){line.textContent=equipment?'Off. You can still search squad observations.':'Off. Opening the Commodity Market still works.';return;}
+    if(!enabled){line.textContent=equipment?'Off. You can still search squad observations.':publicFeed?'Off. Scout can still share panel observations when EDDN is enabled.':'Off. Opening the Commodity Market still works.';return;}
     const last=state.last;
-    if(!last){line.textContent='On. Waiting for the next eligible Scout docking report.';return;}
+    if(!last){line.textContent=publicFeed?'On. Waiting for the next eligible dock with Scout EDDN enabled.':'On. Waiting for the next eligible Scout docking report.';return;}
     const messages={
       checking:'Checking Frontier…', stored:(last.commodityCount||0)+' commodities updated',
       already_current:'An equal or newer market report is already on file.',
@@ -688,8 +699,16 @@
         storage:'Inventory storage could not confirm this report.'
       });
     }
+    if(publicFeed)Object.assign(messages,{
+      accepted:'EDDN accepted '+(last.commodityCount||0)+' commodities. Downstream imports are separate.',
+      direct_market:'A newer direct panel observation is on file. Check the Scout EDDN receipt.',
+      eddn_rejected:'EDDN rejected the observation.',
+      eddn_rate_limited:'EDDN requested a pause.',
+      eddn_unavailable:'EDDN did not confirm delivery.',
+      storage:'Could not verify recent direct reporting. No public upload attempted.'
+    });
     const details=messages[last.result]||'Station check unavailable.';
-    const fallback=equipment||['checking','stored','already_current','no_market'].includes(last.result)?'':' Open the Commodity Market for a direct Scout report.';
+    const fallback=equipment||['checking','stored','accepted','direct_market','already_current','no_market'].includes(last.result)?'':' Open the Commodity Market for a direct Scout report.';
     line.textContent='On · '+last.station+' · '+frontierDate(last.observedAt||last.attempt)+' · '+details+fallback;
   }
   function bindDockActions(service,prefix,field){
@@ -717,6 +736,7 @@
   function bindFrontierActions() {
     bindDockActions('prices','dock','dockMarkets');
     bindDockActions('equipment','equipment','dockEquipment');
+    bindDockActions('public','public','dockPublic');
     document.querySelector('[data-frontier-sync]')?.addEventListener('click',async event=>{
       const button=event.currentTarget;button.disabled=true;button.textContent='Syncing…';
       let reconnect=false;

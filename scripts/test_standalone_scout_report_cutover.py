@@ -860,3 +860,45 @@ with TemporaryDirectory() as tmp:
         factory.return_value.request.assert_not_called()
         cap.close()
 print("Existing explicit excluded receipts recover without resending activity passed")
+
+# A public auto-market request marker belongs only to a newly observed,
+# qualified Live Docked report while local EDDN consent is active. The
+# account-side preference remains an independent server decision.
+from eddn_reporting import EddnReporter
+with TemporaryDirectory() as tmp:
+    root=Path(tmp)
+    path=root/("Journal."+datetime.now(timezone.utc).strftime("%Y-%m-%dT%H%M%S")+".01.log")
+    def live_event(kind,**fields):
+        return {"event":kind,"timestamp":datetime.now(timezone.utc).isoformat(),**fields}
+    system={"StarSystem":"Fixture","SystemAddress":123,"StarPos":[1,2,3]}
+    port={"StationName":"Test Port","MarketID":42,"StationType":"Coriolis"}
+    append(path,live_event("Fileheader",part=1,gameversion="4.0.0",build="r1"),
+           live_event("LoadGame",Commander="Pilot",GameMode="Solo",Horizons=True,Odyssey=False),
+           live_event("Location",**system))
+    reader=JournalReader(root,shadow_surveyor=Shadow())
+    feed=EddnReporter(root/"prefs",capable=True,transport=lambda _:200)
+    reader.eddn_reporter=feed
+    snap=reader.poll()
+    cap=CutoverCapture(root/"prefs")
+    cap.arm(reader,snap)
+    def capture(*events):
+        append(path,*events)
+        reader.poll()
+        assert cap.active,cap.reason
+        return [json.loads(r[0]) for r in cap.connection.execute(
+            "SELECT payload FROM reports WHERE kind='facility_visit' ORDER BY offset")]
+    rows=capture(live_event("Docked",**system,**port))
+    assert len(rows)==1 and "eddnDock" not in rows[-1]
+    feed.set_enabled(True)
+    rows=capture(live_event("Undocked",MarketID=42),live_event("DockingRequested",**system,**port),
+                 live_event("Docked",**system,**port))
+    assert len(rows)==3 and "eddnDock" not in rows[-2]
+    assert rows[-1]["eddnDock"]=={"version":1,"horizons":True,"odyssey":False}
+    # The display snapshot and native local EDDN publisher never expose this
+    # marker or a website token; it is detached solely for the facility report.
+    assert "eddnDock" not in reader.snapshot_preview.latest["facility_visit"]
+    feed.set_enabled(False)
+    rows=capture(live_event("Undocked",MarketID=42),live_event("Docked",**system,**port))
+    assert len(rows)==4 and "eddnDock" not in rows[-1]
+    cap.close();feed.close()
+print("Automatic public market marker: qualified fresh dock, local EDDN consent, real capture and display isolation passed")

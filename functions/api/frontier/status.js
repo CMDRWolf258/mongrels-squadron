@@ -24,6 +24,7 @@ export async function onRequestGet({request,env}) {
     account:publicAccount(account),
     dockEquipment:account?await dockMarketStatus(env,auth.session.sub,account,'equipment'):null,
     dockMarkets:account?await dockMarketStatus(env,auth.session.sub,account):null,
+    dockPublic:account?await dockMarketStatus(env,auth.session.sub,account,'public'):null,
     targetSystems,
     claimTrackingEnabled:true,
     summary:summarizeEvents(events),

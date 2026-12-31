@@ -919,6 +919,52 @@ def verify_dock_market_controls(browser,url):
         s.close()
     print("Dock price opt-in, receipt refresh, disable and failure recovery passed")
 
+def verify_public_dock_controls(browser,url):
+    for size in (SIZES[0],SIZES[-1]):
+        s=Scenario(browser,url,size,modes={FEEDS["frontier"]:"hold"})
+        p=s.page
+        prefs={"available":True,"enabled":False,"authorizedAt":"fixture"}
+        state(p,"frontier","loading")
+        s.data[FEEDS["frontier"]].update(dockPublic=prefs,
+            dockMarkets={"available":True,"enabled":False,"authorizedAt":"fixture"},
+            dockEquipment={"available":True,"enabled":False,"authorizedAt":"fixture"})
+        s.release(FEEDS["frontier"])
+        settled(s)
+        show_workspace(p,"connections")
+        changes=[]
+        def change(route):
+            req=route.request
+            assert req.method=="POST" and req.post_data_json=={
+                "service":"public","enabled":not prefs["enabled"],"authorizedAt":"fixture"}
+            changes.append(req.post_data_json["enabled"])
+            prefs.update(enabled=changes[-1],last=None)
+            route.fulfill(json={"ok":True,"dockPublic":prefs})
+        p.route("**/api/frontier/dock-markets",change)
+        toggle=p.locator("[data-public-toggle]")
+        status=p.locator("[data-public-result]")
+        expect(toggle).to_have_text("Enable public EDDN on docking")
+        expect(p.locator("[data-dock-public]")).to_contain_text("Community data (EDDN) enabled")
+        assert changes==[]
+        toggle.click()
+        expect(toggle).to_have_text("Disable public EDDN on docking")
+        expect(status).to_contain_text("with Scout EDDN enabled")
+        expect(p.locator("[data-dock-toggle]")).to_have_text("Enable automatic prices")
+        expect(p.locator("[data-equipment-toggle]")).to_have_text("Enable inventory reports")
+        prefs["last"]={"station":"<b>Fixture</b>","attempt":"2026-12-30T11:00:00Z","result":"accepted","commodityCount":42}
+        p.locator("[data-public-refresh]").click()
+        expect(status).to_contain_text("EDDN accepted 42 commodities")
+        expect(status).to_contain_text("<b>Fixture</b>")
+        assert status.locator("b").count()==0
+        prefs["last"]["result"]="direct_market"
+        p.locator("[data-public-refresh]").click()
+        expect(status).to_contain_text("Check the Scout EDDN receipt")
+        toggle.click()
+        expect(status).to_contain_text("Off.")
+        assert changes==[True,False]
+        s.valid();s.close()
+    print("Public EDDN dock opt-in, independent controls, external gateway receipt and disable passed")
+
+
 def verify_station_stock(browser,url):
     for size in (SIZES[0],SIZES[2],SIZES[-1]):
         s=Scenario(browser,url,size,modes={FEEDS["frontier"]:"hold"})
@@ -1986,6 +2032,7 @@ def main():
         focused_baseline=bool(baseline and b"data-portal-view" in baseline["/member/"])
         if legacy:print("Baseline failure reproduction:",verify_baseline(browser,url,baseline))
         verify_independence(browser,url);verify_timeout(browser,url);verify_roles(browser,url);verify_frontier_reconnect(browser,url);verify_dock_market_controls(browser,url)
+        verify_public_dock_controls(browser,url)
         verify_station_stock(browser,url)
         verify_command_navigation(browser,url,args.output)
         verify_trade_roles(browser,url,args.output)
