@@ -86,7 +86,7 @@ def official_environment(env):
             and env.get("RUNNER_OS") == "Windows"
             and env.get("RUNNER_ARCH") == "X64")
 
-def audit_setup(setup):
+def audit_setup(setup, *, source_commit):
     # Use the pinned upstream parser to read our own fresh build, never import
     # or execute modules stored inside it. No extraction to executable files.
     import PyInstaller
@@ -141,7 +141,7 @@ def audit_setup(setup):
                      if previous.get(name) != actual_native.get(name))
     result = {
         "scope": "unsigned-build-only; not malware or runtime qualification",
-        "commit": os.environ["GITHUB_SHA"],
+        "commit": source_commit,
         "runId": os.environ["GITHUB_RUN_ID"],
         "setup": {"bytes": len(data), "sha256": digest(data)},
         "archiveEntries": len(reader.toc),
@@ -161,6 +161,20 @@ def audit_setup(setup):
     print("BUILD_CHECK_RESULT " + json.dumps(result, separators=(",", ":")), flush=True)
     if changes:
         raise ValueError("Native inventory differs from reviewed baseline; provenance review required")
+    return result
+
+def freeze_setup(work):
+    # Keep the existing supported freezer format/flags. No packing
+    # experiments, obfuscation or antivirus exclusions.
+    command = [sys.executable, "-m", "PyInstaller", "--noconfirm",
+               "--onefile", "--windowed", "--name", "MongrelHUDAdvancedSetup",
+               "--distpath", str(work / "setup-dist"),
+               "--workpath", str(work / "setup-build"), "--specpath", str(work),
+               "--paths", str(SOURCE), "--collect-all", "truststore",
+               "--exclude-module", "PySide6", str(SOURCE / "advanced_setup.py")]
+    subprocess.run(command, check=True, timeout=300, cwd=work, stdin=subprocess.DEVNULL)
+    return work / "setup-dist/MongrelHUDAdvancedSetup.exe"
+
 
 def build():
     from advanced_hud_release_hold import COMMIT, require_publication_permitted
@@ -183,16 +197,7 @@ def build():
             raise RuntimeError(f"Unexpected package version: {package}")
     with tempfile.TemporaryDirectory(prefix="mongrel-setup-build-", dir=os.environ["RUNNER_TEMP"]) as directory:
         work = Path(directory)
-        # Keep the existing supported freezer format/flags. No packing
-        # experiments, obfuscation or antivirus exclusions.
-        command = [sys.executable, "-m", "PyInstaller", "--noconfirm",
-                   "--onefile", "--windowed", "--name", "MongrelHUDAdvancedSetup",
-                   "--distpath", str(work / "setup-dist"),
-                   "--workpath", str(work / "setup-build"), "--specpath", str(work),
-                   "--paths", str(SOURCE), "--collect-all", "truststore",
-                   "--exclude-module", "PySide6", str(SOURCE / "advanced_setup.py")]
-        subprocess.run(command, check=True, timeout=300, cwd=work, stdin=subprocess.DEVNULL)
-        audit_setup(work / "setup-dist/MongrelHUDAdvancedSetup.exe")
+        audit_setup(freeze_setup(work), source_commit=commit)
     print("Build-only temporary directory removed; no installer retained or published.")
 
 def self_test():
