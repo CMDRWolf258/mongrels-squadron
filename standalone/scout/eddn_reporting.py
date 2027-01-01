@@ -33,6 +33,7 @@ EXTRA_SCHEMAS = {
     "FCMaterials": "fcmaterials_journal/1",
 }
 SCHEMAS = {"Market": "commodity/3", "Outfitting": "outfitting/2", "Shipyard": "shipyard/2"}
+STATION_SCHEMA_KINDS = {schema: kind for kind, schema in SCHEMAS.items()}
 SURVEY_SCHEMAS = {
     "FSSDiscoveryScan": "fssdiscoveryscan/1", "FSSAllBodiesFound": "fssallbodiesfound/1",
     "FSSBodySignals": "fssbodysignals/1", "NavBeaconScan": "navbeaconscan/1",
@@ -455,8 +456,7 @@ class EddnReporter:
         self.codex_epoch = 0
         self.codex_key = None
         self.codex_status = ""
-        self.market_key = None
-        self.market_status = ""
+        self.station_receipts = {}
         self.last_success = ""
         self.status_scope = None
         self.status = "Waiting for fresh Elite observations" if self.enabled else "Sharing disabled"
@@ -473,8 +473,7 @@ class EddnReporter:
                 self.codex = False
                 self.codex_key = None
                 self.codex_status = ""
-                self.market_key = None
-                self.market_status = ""
+                self.station_receipts.clear()
                 self.pending.clear()
                 self.generation += 1
                 self.status_scope = None
@@ -553,19 +552,27 @@ class EddnReporter:
             self.extra and scope == (self.generation, "extra", self.extra_epoch) or
             self.codex and scope == (self.generation, "codex", self.codex_epoch))
 
-    def begin_market(self, scope, timestamp, dock):
+    def begin_station(self, kind, scope, timestamp, dock):
         with self.lock:
-            if not self._active(scope):
+            if kind not in SCHEMAS or not self._active(scope):
                 return
             key = (timestamp, *dock) if dock else (timestamp, "", None)
-            if key != self.market_key:
-                self.market_key = key
-                self.market_status = "Waiting for Market.json" if dock else "Not sent — could not verify the dock"
+            if key != self.station_receipts.get(kind, (None, ""))[0]:
+                self.station_receipts[kind] = (key, f"Waiting for {kind}.json" if dock else
+                                               "Not sent — could not verify the dock")
+
+    def station_observed(self, kind, scope, timestamp, dock, status):
+        with self.lock:
+            key = (timestamp, *dock)
+            if self._active(scope) and self.station_receipts.get(kind, (None, ""))[0] == key:
+                self.station_receipts[kind] = (key, status)
+
+    # Retain the existing commodity receipt interface.
+    def begin_market(self, scope, timestamp, dock):
+        self.begin_station("Market", scope, timestamp, dock)
 
     def market_observed(self, scope, timestamp, dock, status):
-        with self.lock:
-            if self._active(scope) and self.market_key == (timestamp, *dock):
-                self.market_status = status
+        self.station_observed("Market", scope, timestamp, dock, status)
 
     def codex_skipped(self, scope, timestamp):
         with self.lock:
@@ -581,10 +588,12 @@ class EddnReporter:
                           "body verified" if "BodyID" in msg else
                           "body name only" if "BodyName" in msg else "system only")
                 self.codex_status = status + " · " + detail
-        if priority(payload) == 2:
+        kind = STATION_SCHEMA_KINDS.get(payload["$schemaRef"].split("/schemas/")[-1])
+        if kind:
             msg = payload["message"]
-            if self.market_key == (msg["timestamp"], msg.get("stationName"), msg.get("marketId")):
-                self.market_status = status
+            key = (msg["timestamp"], msg.get("stationName"), msg.get("marketId"))
+            if self.station_receipts.get(kind, (None, ""))[0] == key:
+                self.station_receipts[kind] = (key, status)
 
     def _schedule(self, scope, payload, attempt, due):
         if priority(payload) == 2:
@@ -691,12 +700,16 @@ class EddnReporter:
 
     def view(self):
         with self.lock:
+            receipts = {}
+            for kind in SCHEMAS:
+                key, status = self.station_receipts.get(kind, (None, ""))
+                prefix = kind.lower()
+                receipts.update({prefix+"Status": status, prefix+"Station": key[1] if key else "",
+                                 prefix+"Observed": key[0] if key else ""})
             return {"available": self.capable, "enabled": self.enabled, "status": self.status,
                     "codex": self.codex, "codexStatus": self.codex_status,
                     "codexObserved": self.codex_key[0] if self.codex_key else "",
-                    "extra": self.extra, "marketStatus": self.market_status,
-                    "marketStation": self.market_key[1] if self.market_key else "",
-                    "marketObserved": self.market_key[0] if self.market_key else "",
+                    "extra": self.extra, **receipts,
                     "lastSuccess": self.last_success, "sent": self.sent, "pending": len(self.pending), "dropped": self.dropped}
 
     def close(self):
@@ -707,6 +720,7 @@ class EddnReporter:
             self.codex = False
             self.codex_key = None
             self.codex_status = ""
+            self.station_receipts.clear()
             self.pending.clear()
             self.lock.notify_all()
 
@@ -717,9 +731,10 @@ class EddnCollector:
         self.reset()
 
     def reset(self, reporter=None):
-        if reporter is not None and "Market" in self.pending:
-            timestamp, _, dock, original = self.pending["Market"]
-            reporter.market_observed(original, timestamp, dock, "Not sent — journal continuity lost")
+        if reporter is not None:
+            for kind, (timestamp, _, dock, original) in self.pending.items():
+                if kind in SCHEMAS:
+                    reporter.station_observed(kind, original, timestamp, dock, "Not sent — journal continuity lost")
         self.version = self.build = ""
         self.live = False
         self.system = self.dock = None
@@ -782,9 +797,11 @@ class EddnCollector:
             self.local_visit += 1
             self.docked_at = None
             self.dock_type = ""
-        if kind in DOCK_BOUNDARIES and "Market" in self.pending and reporter is not None:
-            timestamp, _, dock, original = self.pending["Market"]
-            reporter.market_observed(original, timestamp, dock, "No matching Market.json before dock changed")
+        if kind in DOCK_BOUNDARIES and reporter is not None:
+            for panel, (timestamp, _, dock, original) in self.pending.items():
+                if panel in SCHEMAS:
+                    reporter.station_observed(panel, original, timestamp, dock,
+                                              f"No matching {panel}.json before dock changed")
         if kind == "Fileheader":
             version = event.get("gameversion")
             if version != self.version or event.get("part") == 1:
@@ -840,8 +857,7 @@ class EddnCollector:
                 self.local_panels[kind] = (event["timestamp"], self.system[0], self.system[1], *self.dock)
             if live:
                 self.pending.pop(kind, None)
-                if kind == "Market":
-                    reporter.begin_market(scope, event["timestamp"], self.dock if valid_visit else None)
+                reporter.begin_station(kind, scope, event["timestamp"], self.dock if valid_visit else None)
                 if valid_visit:
                     self.pending[kind] = (event["timestamp"], self.system[0], self.dock, scope)
         extra = None
@@ -939,16 +955,16 @@ class EddnCollector:
             current = reporter.extra_scope() if kind == "FCMaterials" else reporter.scope()
             if not self.live or not self.system or self.system[0] != system or self.dock != dock or current != scope or not fresh(timestamp, now, 120):
                 del self.pending[kind]
-                if kind == "Market":
-                    reporter.market_observed(scope, timestamp, dock, "No matching Market.json in time")
+                if kind in SCHEMAS:
+                    reporter.station_observed(kind, scope, timestamp, dock, f"No matching {kind}.json in time")
                 continue
             try:
                 with (Path(directory)/(kind+".json")).open("rb") as stream:
                     raw = stream.read(MAX_SIDE+1)
                 if len(raw) > MAX_SIDE:
                     del self.pending[kind]
-                    if kind == "Market":
-                        reporter.market_observed(scope, timestamp, dock, "Market.json too large")
+                    if kind in SCHEMAS:
+                        reporter.station_observed(kind, scope, timestamp, dock, f"{kind}.json too large")
                     continue
                 data = json.loads(raw)
             except (OSError, ValueError, UnicodeError, RecursionError):
@@ -969,8 +985,9 @@ class EddnCollector:
             if data.get("StarSystem") != system or data.get("StationName") != dock[0]:
                 continue
             items = station_items(kind, data, self.dock_type)
-            if kind == "Market" and items is None:
-                reporter.market_observed(scope, timestamp, dock, "Waiting for complete commodity data")
+            if items is None:
+                detail = "commodity data" if kind == "Market" else kind.lower()+" data"
+                reporter.station_observed(kind, scope, timestamp, dock, "Waiting for complete "+detail)
             if items is not None:
                 del self.pending[kind]
                 reporter.enqueue(SCHEMAS[kind], {"timestamp": timestamp, "systemName": system,

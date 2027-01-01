@@ -286,6 +286,7 @@ def verify_comms(page, data):
     assert page.locator("#reporting-controls").evaluate("(e)=>e.getBoundingClientRect().top")<=controls_y+1
     expect(page.locator("#eddn-toggle")).to_have_text("Enable sharing")
     assert not page.locator("#eddn-extra").count() and not page.locator("#eddn-market").count()
+    assert not page.locator("#eddn-shipyard").count() and not page.locator("#eddn-outfitting").count()
     assert not page.locator("#eddn-codex").count()
     page.locator("#eddn-toggle").click()
     assert page.evaluate("window.testRequests.at(-1)")=="eddn_toggle"
@@ -300,11 +301,17 @@ def verify_comms(page, data):
     assert page.evaluate("window.testRequests.at(-1)")=="eddn_codex"
     page.evaluate("window.testRequests=[]")
     expect(page.locator("#eddn-market")).to_contain_text("Open a station")
+    expect(page.locator("#eddn-shipyard")).to_contain_text("Shipyard")
+    expect(page.locator("#eddn-outfitting")).to_contain_text("Outfitting")
     page.locator("#eddn-extra").click()
     assert page.evaluate("window.testRequests.at(-1)")=="eddn_extra"
     page.evaluate("window.testRequests=[]")
     eddn["connections"]["eddn"].update(extra=True,marketStation="Fixture Port",marketStatus="Waiting for Market.json",
-                                       marketObserved="2026-12-27T19:23:01Z")
+                                       marketObserved="2026-12-27T19:23:01Z",
+                                       shipyardStatus="Accepted by EDDN",shipyardStation="Fixture Port",
+                                       shipyardObserved="2026-12-27T19:23:02Z",
+                                       outfittingStatus="Retry in at least 60 seconds",outfittingStation="Second Port",
+                                       outfittingObserved="2026-12-27T19:23:03Z")
     render(page,eddn)
     expect(page.locator("#eddn-extra")).to_have_text("Disable extra observations")
     expect(page.locator("#eddn-codex")).to_have_text("Enable Codex sharing")
@@ -322,6 +329,10 @@ def verify_comms(page, data):
     expect(page.locator("#eddn-market")).to_contain_text("Fixture Port")
     expect(page.locator("#eddn-market")).to_contain_text("Waiting for Market.json")
     assert "accepted" not in page.locator("#eddn-market").inner_text().lower()
+    expect(page.locator("#eddn-shipyard")).to_contain_text("Fixture Port")
+    expect(page.locator("#eddn-shipyard")).to_contain_text("Accepted by EDDN")
+    expect(page.locator("#eddn-outfitting")).to_contain_text("Second Port")
+    expect(page.locator("#eddn-outfitting")).to_contain_text("Retry in at least 60 seconds")
     expect(page.locator("#eddn-toggle")).to_have_text("Disable sharing")
     assert not page.locator("#inara-connection").is_visible()
     eddn["connections"]["inara"]={"available":False,"enabled":False,"preview":2,"status":"Local preview only"}

@@ -3252,3 +3252,21 @@ with patch("command_deck_dialogs.deck_work_area",return_value=None),patch("comma
 from persistent_surveyor import ACTIONS as SURVEYOR_HTTP_ACTIONS
 assert "carto_checkpoint" not in SURVEYOR_HTTP_ACTIONS and "carto_confirm_empty" not in SURVEYOR_HTTP_ACTIONS
 print("Cartographics native confirmation: decline, changed scope, single queued worker action and no HUD HTTP exposure passed")
+
+# Independent EDDN station receipts stay bounded and private to the local UI.
+public={"available":True,"enabled":True,"status":"EDDN accepted observation",
+        "marketStatus":"Waiting for Market.json","marketStation":"Market Test",
+        "marketObserved":"2026-12-30T00:01:00Z","shipyardStatus":"Accepted by EDDN",
+        "shipyardStation":"Ship Test","shipyardObserved":"2026-12-30T00:02:00Z",
+        "outfittingStatus":"EDDN rejected observation (HTTP 400)",
+        "outfittingStation":"Module Test","outfittingObserved":"2026-12-30T00:03:00Z",
+        "uploaderID":"SECRET","outfittingPayload":"SECRET"}
+projected=frame(None,None,age=None,connections={"eddn":public})["connections"]["eddn"]
+assert projected["marketStatus"]=="Waiting for Market.json"
+assert projected["shipyardStation"]=="Ship Test" and projected["shipyardStatus"]=="Accepted by EDDN"
+assert projected["outfittingStation"]=="Module Test" and "400" in projected["outfittingStatus"]
+assert "uploaderID" not in projected and "outfittingPayload" not in projected
+public["enabled"]=False
+projected=frame(None,None,age=None,connections={"eddn":public})["connections"]["eddn"]
+assert not any(key in projected for key in ("marketStation","shipyardStation","outfittingStation"))
+print("Bounded independent EDDN receipt projection and consent boundary passed")

@@ -1775,11 +1775,14 @@ function drawSetup(){
   if(publicFeed.lastSuccess)item.append(node("p","muted","Last accepted observation · "+mongrelDisplayTime(publicFeed.lastSuccess)));
   if(publicFeed.enabled)item.append(node("p","muted",`Accepted: ${publicFeed.sent||0} · Pending: ${publicFeed.pending||0} · Dropped: ${publicFeed.dropped||0}`));
   if(publicFeed.enabled){
-   const market=node("div","notice");market.id="eddn-market";
-   market.append(node("strong","","Commodity market"+(publicFeed.marketStation?" · "+publicFeed.marketStation:"")),
-    node("p","muted",publicFeed.marketStatus?publicFeed.marketStatus+" · Observed "+mongrelDisplayTime(publicFeed.marketObserved):"Open a station’s Commodity Market to report prices to EDDN."),
-    node("p","muted","Trader’s Outpost and other services update separately."));
-   item.append(market);
+   for(const [key,title,panel] of [["market","Commodity market","Commodity Market"],["shipyard","Shipyard","Shipyard"],["outfitting","Outfitting","Outfitting"]]){
+    const receipt=node("div","notice");receipt.id="eddn-"+key;
+    receipt.append(node("strong","",title+(publicFeed[key+"Station"]?" · "+publicFeed[key+"Station"]:"")),
+     node("p","muted",publicFeed[key+"Status"]?publicFeed[key+"Status"]+" · Observed "+mongrelDisplayTime(publicFeed[key+"Observed"]):
+      "Open a station’s "+panel+" to report to EDDN."));
+    if(key==="market")receipt.append(node("p","muted","Automatic docking and Trader’s Outpost receipts are separate."));
+    item.append(receipt);
+   }
   }
   const button=node("button","action",publicFeed.enabled?"Disable sharing":"Enable sharing");button.type="button";button.id="eddn-toggle";
   button.disabled=publicFeed.available!==true||!window.pywebview?.api?.request;

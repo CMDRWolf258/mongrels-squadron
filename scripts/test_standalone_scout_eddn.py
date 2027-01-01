@@ -96,11 +96,19 @@ with TemporaryDirectory() as temp:
     reader.poll();assert len(calls)==1
     shipyard=event("Shipyard",MarketID=42)
     outfit=event("Outfitting",MarketID=42)
+    append(shipyard,outfit)
+    reader.poll()
+    assert reporter.view()["shipyardStatus"] == "Waiting for Shipyard.json"
+    assert reporter.view()["outfittingStatus"] == "Waiting for Outfitting.json"
+    assert reporter.view()["marketStatus"] == "Accepted by EDDN"
     (root/"Shipyard.json").write_text(json.dumps({**shipyard,**system,**dock,"PriceList":[{"ShipType":"Python","ShipPrice":1}]}))
     (root/"Outfitting.json").write_text(json.dumps({**outfit,**system,**dock,"Items":[
         {"Name":"Int_Engine_Size3_Class5"},{"Name":"Int_PlanetApproachSuite"},{"Name":"Hpt_Secret","sku":"RANK_LOCKED"},{"Name":"PaintJob"}]}))
-    append(shipyard,outfit)
     reader.poll();wait_for(lambda:reporter.view()["sent"]==3)
+    for kind,obs in (("shipyard",shipyard),("outfitting",outfit)):
+        assert reporter.view()[kind+"Status"] == "Accepted by EDDN"
+        assert reporter.view()[kind+"Station"] == dock["StationName"]
+        assert reporter.view()[kind+"Observed"] == obs["timestamp"]
     assert {x["$schemaRef"].split("/schemas/")[-1] for x in calls}=={"commodity/3","shipyard/2","outfitting/2"}
     assert next(x["message"]["modules"] for x in calls if "/outfitting/" in x["$schemaRef"])==["int_engine_size3_class5"]
     assert next(x["message"]["ships"] for x in calls if "/shipyard/" in x["$schemaRef"])==["python"]
@@ -685,3 +693,37 @@ def panel_boundary_coverage(root):
 with TemporaryDirectory() as temp:
     panel_boundary_coverage(Path(temp))
 print("EDDN conflict intelligence, station/carrier metadata, same-poll relocation and strict visit boundaries passed")
+
+# Station-service receipts distinguish retries, failures and later observations
+# without changing the existing upload policy or contacting the live gateway.
+with TemporaryDirectory() as temp:
+    started=threading.Event(); released=threading.Event()
+    def station_transport(payload):
+        if payload["$schemaRef"].endswith("/shipyard/2"):
+            started.set()
+            assert released.wait(2)
+            return 503
+        return 400
+    reporter=EddnReporter(Path(temp),capable=True,transport=station_transport)
+    reporter.set_enabled(True);scope=reporter.scope()
+    old=ts(-1);new=ts()
+    shipyard={"timestamp":old,"stationName":"Old Port","marketId":42,"ships":[]}
+    outfit={"timestamp":old,"stationName":"Old Port","marketId":42,"modules":[]}
+    reporter.begin_station("Shipyard",scope,old,("Old Port",42))
+    reporter.enqueue("shipyard/2",shipyard,"4.0","build",scope)
+    assert started.wait(2)
+    assert reporter.view()["shipyardStatus"]=="Sending"
+    reporter.begin_station("Shipyard",scope,new,("New Port",43))
+    reporter.begin_station("Outfitting",scope,old,("Old Port",42))
+    reporter.enqueue("outfitting/2",outfit,"4.0","build",scope)
+    released.set()
+    wait_for(lambda:reporter.view()["outfittingStatus"]=="EDDN rejected observation (HTTP 400)")
+    v=reporter.view()
+    assert v["shipyardStation"]=="New Port" and v["shipyardStatus"]=="Waiting for Shipyard.json"
+    assert v["outfittingStation"]=="Old Port" and not v["marketStatus"]
+    reporter.station_observed("Shipyard",scope,new,("New Port",43),"No matching Shipyard.json before dock changed")
+    assert "before dock changed" in reporter.view()["shipyardStatus"]
+    reporter.set_enabled(False)
+    assert not any(reporter.view()[key+"Status"] for key in ("market","outfitting","shipyard"))
+    reporter.close()
+print("Independent station-service EDDN receipts, delayed retry isolation and revocation passed")
