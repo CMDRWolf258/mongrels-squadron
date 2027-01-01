@@ -152,6 +152,9 @@ class DeliveryCapture(CutoverCapture):
             state TEXT NOT NULL CHECK(state IN ('sending','deferred','acknowledged','review')),
             next_attempt INTEGER NOT NULL DEFAULT 0,reason TEXT NOT NULL)""")
         db.execute("UPDATE receipts SET state='review',reason='interrupted_attempt' WHERE state='sending'")
+        # The current-run claim should not walk unrelated report history.
+        # SQLite maintains this ordinary index atomically with row writes.
+        db.execute("CREATE INDEX IF NOT EXISTS delivery_reports_run ON reports(run)")
         # Additive migration: keep every report ID, source hash, payload hash,
         # run and receipt. Only settled payloads can move into the archive.
         db.execute("""CREATE TABLE IF NOT EXISTS archived_report_payloads (
@@ -538,6 +541,14 @@ class LiveDeliveryCapture(DeliveryCapture):
 
     def _before_new_run(self,db):
         super()._before_new_run(db)
+        # The market-only lane is intentionally restricted to known-safe
+        # market candidates, but it must still respect account-wide deferred
+        # receipts. Index those exact predicates, not a cached authority or
+        # a duplicate pending-report ledger. These small partial indexes are
+        # additive for old databases and maintained by SQLite on every write.
+        db.execute("CREATE INDEX IF NOT EXISTS delivery_market_run ON reports(run) WHERE kind='market'")
+        db.execute("""CREATE INDEX IF NOT EXISTS delivery_deferred_due ON receipts(reason,next_attempt)
+            WHERE state='deferred'""")
         db.execute("""CREATE TABLE IF NOT EXISTS report_owners (
             run TEXT PRIMARY KEY,owner_key TEXT NOT NULL)""")
         db.execute("""CREATE TABLE IF NOT EXISTS resolutions (
