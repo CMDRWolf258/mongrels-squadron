@@ -353,6 +353,15 @@
           <div class="wmm-body operation-body">
             <div class="logistics-panel-links"><a href="#logistics-command-center">Back to logistics tools</a> <a href="#logistics-cargo-capacity">Set ship cargo capacity</a></div>
             <p>Use one origin and one final destination. Enter separate commodity requirements and actual cargo custody, or copy a requirement from construction or a single-destination wing mission group. No cargo, funding, or mission progress is assumed.</p>
+            <div class="operation-section">
+              <div class="crew-roster-actions"><button class="btn btn-ghost" type="button" data-operation-file-save>Save draft</button><button class="btn btn-ghost" type="button" data-operation-file-open>Open saved draft</button><input type="file" accept=".json,application/json" data-operation-file-input hidden aria-label="Operation draft file"></div>
+              <div class="operation-card" data-operation-file-preview hidden>
+                <strong data-operation-file-summary></strong>
+                <p class="wmm-muted">Restoring replaces the current manifest. Saved quantities and purchase eligibility must be reviewed; carrier location, free space and access confirmations are cleared.</p>
+                <div class="crew-roster-actions"><button class="btn btn-primary" type="button" data-operation-file-apply>Restore draft</button><button class="btn btn-ghost" type="button" data-operation-file-cancel>Cancel</button></div>
+              </div>
+              <p class="wmm-muted" data-operation-file-status role="status"></p>
+            </div>
             <form data-operation-context class="operation-context" id="operation-context-form">
               <div class="crew-fields">
                 <label class="wmm-field"><span>Operation name</span><input name="title" maxlength="160" placeholder="e.g. King's Mountain View supply"></label>
@@ -394,7 +403,7 @@
               </form>
             </div>
             <div class="operation-checks">
-              <label class="wmm-check"><input form="operation-context-form" name="confirmed" type="checkbox"><span>I reviewed the target and all cargo quantities for this operation and its locations.</span></label>
+              <label class="wmm-check"><input form="operation-context-form" name="confirmed" type="checkbox"><span>I reviewed the target, purchase eligibility, cargo quantities and locations for this operation.</span></label>
               <label class="wmm-check"><input form="operation-context-form" name="transferAccess" type="checkbox"><span>Current origin / carrier transfer access confirmed.</span></label>
               <label class="wmm-check"><input form="operation-context-form" name="finalAccess" type="checkbox"><span>Final receiver access and acceptance confirmed.</span></label>
             </div>
@@ -409,7 +418,7 @@
             <p class="wmm-muted" data-operation-stage-status role="status"></p>
             <div class="operation-list" data-operation-batches></div>
             <small class="wmm-muted" data-operation-copy-status role="status"></small>
-            <p class="wmm-muted">Uses available cargo in the shared hauling planner above. Mixed load packing is not an inter-station route. Each stage is separate; edit actual custody only after verified movement. The manifest stays in this tab until reload or close; open buy searches in new tabs to retain it.</p>
+            <p class="wmm-muted">Uses available cargo in the shared hauling planner above. Mixed load packing is not an inter-station route. Each stage is separate; edit actual custody only after verified movement. Save a draft file before closing or reloading this tab. Draft files stay under your control; they are not shared or uploaded. Open buy searches in new tabs to retain the current plan.</p>
           </div>
         </details>
         <details class="wmm-workspace" id="carrier-staging" data-logistics-pane="staging">
@@ -559,7 +568,7 @@
 <script src="../js/wing-mining-planner.js?v=5"></script>
 <script src="../js/crew-workload-planner.js?v=4"></script>
 <script src="../js/carrier-staging.js?v=3"></script>
-<script src="../js/multi-commodity-operation.js?v=4"></script>
+<script src="../js/multi-commodity-operation.js?v=5"></script>
 <script src="../js/member-workspaces.js?v=1"></script>
 <script src="../js/member-dashboard.js?v=103"></script>
 <script src="../js/mongrel-assistant.js?v=69"></script>

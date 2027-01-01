@@ -1,4 +1,4 @@
-/* Local, advisory multi-commodity manifest and capacity packing. No persistence,
+/* Local, advisory multi-commodity manifest and capacity packing. No automatic persistence,
  * stock reservation, game movement, route/ETA inference, or delivery credit. */
 (() => {
   const MAX_TOTAL=128000000,MAX_HOLD=100000,MAX_ROWS=20;
@@ -157,6 +157,54 @@
       stageTotal:packed.total,loads:packed.loads,rows:stageRows,firstLoad};
     return new TextEncoder().encode(JSON.stringify(envelope)).length<=16384?envelope:null;
   }
+  // Portable, explicitly saved planning data, never a live cargo or access assertion.
+  const DRAFT_KIND='mongrel-logistics-operation-draft',DRAFT_MAX_BYTES=65536;
+  const draftFields=['mode','title','origin','destination','carrier','desired','strategy','near','pad','stage'];
+  const rowFields=['commodity','target','origin','aboard','staged','delivered','priority','marketAllowed','source','sourceDestination'];
+  const exact=(v,keys)=>v!==null&&typeof v==='object'&&!Array.isArray(v)&&Object.keys(v).length===keys.length&&keys.every(k=>Object.hasOwn(v,k));
+  const draftText=(v,max)=>typeof v==='string'&&v===v.trim()&&v.length<=max&&!/[\x00-\x1f\x7f-\x9f]/.test(v);
+  const draftError=error=>({error});
+  const reviewContext=context=>({...context,phase:'unknown',free:'',confirmed:false,transferAccess:false,finalAccess:false,departure:false});
+  function validateDraft(value){
+    if(!exact(value,['kind','version','savedAt','context','rows'])||value.kind!==DRAFT_KIND||value.version!==1)
+      return draftError('This is not a supported Mongrel operation draft.');
+    if(typeof value.savedAt!=='string'||!/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/.test(value.savedAt)||
+       !Number.isFinite(Date.parse(value.savedAt))||new Date(value.savedAt).toISOString()!==value.savedAt)
+      return draftError('The saved date is invalid.');
+    const c=value.context;
+    if(!exact(c,draftFields)||!['carrier','direct'].includes(c.mode)||!['ready','priority'].includes(c.strategy)||
+       !['','1','2','3'].includes(c.pad)||!(c.mode==='carrier'?['acquisition','loading','unloading','delivery']:['acquisition','direct','delivery']).includes(c.stage)||
+       !draftText(c.title,160)||!draftText(c.origin,320)||!draftText(c.destination,320)||!draftText(c.carrier,160)||!draftText(c.near,140)||
+       typeof c.desired!=='string'||(c.desired!==''&&(integer(c.desired,1,MAX_HOLD)===null||String(Number(c.desired))!==c.desired)))
+      return draftError('The saved operation settings are invalid.');
+    if(!Array.isArray(value.rows)||!value.rows.length||value.rows.length>MAX_ROWS)
+      return draftError('A draft must contain 1–20 commodity requirements.');
+    const rows=[];
+    for(const r of value.rows){
+      if(!exact(r,rowFields)||!draftText(r.commodity,100)||!draftText(r.source,320)||!draftText(r.sourceDestination,320)||
+         Boolean(r.source)!==Boolean(r.sourceDestination)||typeof r.marketAllowed!=='boolean'||!['high','normal','low'].includes(r.priority)||
+         !whole(r.target,1,MAX_TOTAL)||!whole(r.aboard,0,MAX_HOLD)||['origin','staged','delivered'].some(k=>!whole(r[k],0,MAX_TOTAL)))
+        return draftError('The saved commodity requirements are invalid.');
+      const normalized=normalizeRow(r);if(normalized.error)return normalized;rows.push(normalized);
+    }
+    const raw=reviewContext(c),plan=calculate(raw,rows);
+    if(plan.error)return draftError(plan.error);
+    return {savedAt:value.savedAt,context:raw,rows,total:plan.total};
+  }
+  function readDraft(text){
+    if(typeof text!=='string'||text.length>DRAFT_MAX_BYTES||new TextEncoder().encode(text).length>DRAFT_MAX_BYTES)
+      return draftError('The operation draft exceeds the 64 KiB size limit.');
+    try{return validateDraft(JSON.parse(text));}catch{return draftError('The operation draft is not valid JSON.');}
+  }
+  function writeDraft(raw,manifest,now=new Date()){
+    if(!(now instanceof Date)||!Number.isFinite(now.getTime())||!Array.isArray(manifest)||manifest.length>MAX_ROWS)return draftError('Unable to create operation draft.');
+    const context=Object.fromEntries(draftFields.map(k=>[k,typeof raw[k]==='string'?raw[k].trim():raw[k]]));
+    if(context.desired!==''){const desired=integer(context.desired,1,MAX_HOLD);if(desired===null)return draftError('Enter a valid optional lift target.');context.desired=String(desired);}
+    const rows=manifest.map(r=>Object.fromEntries(rowFields.map(k=>[k,r[k]])));
+    const text=JSON.stringify({kind:DRAFT_KIND,version:1,savedAt:now.toISOString(),context,rows},null,2);
+    const checked=readDraft(text);
+    return checked.error?checked:{text};
+  }
   let controller=null;
   function connect(root){
     if(!root)return null;
@@ -281,7 +329,52 @@
       draftStatus.textContent=demand.source+' Enter actual custody separately; previous mission stock and proposed purchases are not imported.';
       formStatus.textContent='Review target and enter all confirmed custody quantities before adding.';rf.origin.focus();return true;
     }
+    const draftSave=$('[data-operation-file-save]'),draftOpen=$('[data-operation-file-open]'),draftInput=$('[data-operation-file-input]'),
+      draftPreview=$('[data-operation-file-preview]'),draftSummary=$('[data-operation-file-summary]'),draftApply=$('[data-operation-file-apply]'),
+      draftCancel=$('[data-operation-file-cancel]'),fileStatus=$('[data-operation-file-status]');
+    let pendingFile=null,fileGeneration=0;
+    function dismissFile(){fileGeneration++;pendingFile=null;draftPreview.hidden=true;draftSummary.textContent='';}
+    function rowDraftBlocked(){if(!dirty())return false;fileStatus.textContent='Finish or cancel the current commodity edit first.';return true;}
+    draftSave.addEventListener('click',()=>{
+      if(rowDraftBlocked())return;
+      const result=writeDraft(read(fields),manifest);
+      if(result.error){fileStatus.textContent=result.error;return;}
+      let url,link;
+      try{
+        url=URL.createObjectURL(new Blob([result.text],{type:'application/json'}));
+        link=el('a','');link.href=url;link.download='Mongrel-operation-draft.json';
+        document.body.append(link);link.click();fileStatus.textContent='Draft download requested. Save the file somewhere you can find it later.';
+      }catch{fileStatus.textContent='Unable to download draft in this browser. Your plan is unchanged.';}
+      finally{link?.remove();if(url)setTimeout(()=>URL.revokeObjectURL(url),10000);}
+    });
+    draftOpen.addEventListener('click',()=>{if(!rowDraftBlocked())draftInput.click();});
+    draftInput.addEventListener('change',async()=>{
+      const file=draftInput.files?.[0];draftInput.value='';
+      dismissFile();const generation=fileGeneration;
+      if(!file)return;
+      if(file.size>DRAFT_MAX_BYTES){fileStatus.textContent='The operation draft exceeds the 64 KiB size limit.';return;}
+      fileStatus.textContent='Reading local draft…';
+      let result;
+      try{result=readDraft(await file.text());}catch{result=draftError('Unable to read this draft file.');}
+      if(generation!==fileGeneration)return;
+      if(result.error){fileStatus.textContent=result.error+' Current plan unchanged.';return;}
+      pendingFile=result;
+      draftSummary.textContent=(result.context.title||'Untitled operation')+' · '+result.rows.length+' commodities · '+fmt(result.total)+' t · Saved '+new Date(result.savedAt).toLocaleString();
+      draftPreview.hidden=false;fileStatus.textContent='Draft ready for review. Current plan unchanged.';
+    });
+    draftCancel.addEventListener('click',()=>{dismissFile();fileStatus.textContent='Draft restore canceled. Current plan unchanged.';});
+    draftApply.addEventListener('click',()=>{
+      if(!pendingFile||rowDraftBlocked())return;
+      const restored=pendingFile;
+      for(const [k,v] of Object.entries(restored.context)){
+        if(k==='stage')continue;
+        if(fields[k].type==='checkbox')fields[k].checked=v===true;else fields[k].value=v;
+      }
+      resetStageOptions();fields.stage.value=restored.context.stage;
+      manifest=restored.rows;resetDraft();clearConfirmations();dismissFile();renderRows();changed();
+      fileStatus.textContent='Draft restored. Saved quantities and purchase eligibility are not current confirmations. Recheck cargo, location, free space and access before planning actions.';
+    });
     resetStageOptions();resetDraft();renderRows();render();controller={prepareDemand};return controller;
   }
-  globalThis.MongrelMultiCommodityOperation=Object.freeze({normalizeRow,calculate,pack,normalizeDemand,sourceUrl,flightBrief,connect,prepareDemand:v=>controller?.prepareDemand(v)??false});
+  globalThis.MongrelMultiCommodityOperation=Object.freeze({normalizeRow,calculate,pack,normalizeDemand,sourceUrl,flightBrief,readDraft,writeDraft,connect,prepareDemand:v=>controller?.prepareDemand(v)??false});
 })();
