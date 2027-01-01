@@ -10,6 +10,7 @@ on:
       - 'js/carrier-staging.js'
       - 'js/multi-commodity-operation.js'
       - 'js/mixed-supplier-planner.js'
+      - 'js/mixed-pickup-itinerary.js'
       - 'css/multi-commodity-operation.css'
       - 'functions/api/member/wing-mining-missions.js'
       - 'js/trade-market.js'

@@ -425,6 +425,23 @@
               <p class="wmm-muted" data-mixed-summary></p>
               <div class="operation-list" data-mixed-suppliers></div>
               <div class="crew-roster-actions" data-mixed-pages hidden><button type="button" class="btn btn-ghost" data-mixed-prev>Previous suppliers</button><span class="wmm-muted" data-mixed-page-status></span><button type="button" class="btn btn-ghost" data-mixed-next>Next suppliers</button></div>
+              <section class="operation-section" data-mixed-itinerary hidden aria-label="Pickup itinerary">
+                <h3>Pickup itinerary</h3>
+                <p class="wmm-muted">Build repeated shiploads from the selected supplier proposal. Each trip starts and unloads at the return system you choose. System coordinates may come from matching market observations or your own confirmed coordinates.</p>
+                <div class="crew-fields">
+                  <label class="wmm-field"><span>Return / receiving system</span><input data-itinerary-name list="mixed-itinerary-systems" maxlength="160" placeholder="System name"><datalist id="mixed-itinerary-systems" data-itinerary-known-systems></datalist></label>
+                  <label class="wmm-field"><span>Itinerary priority</span><select data-itinerary-priority><option value="loads">Fewest shiploads</option><option value="distance">Shortest geometric distance</option></select></label>
+                  <label class="wmm-field"><span>Return X (ly, optional)</span><input data-itinerary-x type="number" step="any"></label>
+                  <label class="wmm-field"><span>Return Y (ly, optional)</span><input data-itinerary-y type="number" step="any"></label>
+                  <label class="wmm-field"><span>Return Z (ly, optional)</span><input data-itinerary-z type="number" step="any"></label>
+                </div>
+                <div class="crew-roster-actions"><button type="button" class="btn btn-ghost" data-itinerary-reference>Use search reference as return system</button><button type="button" class="btn btn-secondary" data-itinerary-build>Build pickup itinerary</button><button type="button" class="btn btn-ghost" data-itinerary-copy hidden>Copy itinerary</button></div>
+                <p class="wmm-muted" role="status" data-itinerary-status></p>
+                <small class="wmm-muted" role="status" data-itinerary-copy-status></small>
+                <div class="operation-list" data-itinerary-comparison></div>
+                <div class="operation-list" data-itinerary-groups></div>
+                <div class="crew-roster-actions" data-itinerary-pages hidden><button type="button" class="btn btn-ghost" data-itinerary-prev>Previous loads</button><span class="wmm-muted" data-itinerary-page-status></span><button type="button" class="btn btn-ghost" data-itinerary-next>Next loads</button></div>
+              </section>
             </section>
 
             <div class="wmm-plan-head"><h3>Shared shipload manifest</h3><div class="crew-roster-actions"><button class="btn btn-ghost" type="button" data-operation-copy hidden>Copy stage manifest</button><button class="btn btn-ghost" type="button" data-operation-copy-brief hidden>Copy Scout flight brief</button><button class="btn btn-secondary" type="button" data-operation-crew hidden>Plan crew workload</button></div></div>
@@ -585,8 +602,10 @@
 <script src="../js/wing-mining-planner.js?v=5"></script>
 <script src="../js/crew-workload-planner.js?v=4"></script>
 <script src="../js/carrier-staging.js?v=3"></script>
+<script src="../js/logistics-route-planner.js?v=2"></script>
 <script src="../js/commodity-sourcing.js?v=5"></script>
-<script src="../js/mixed-supplier-planner.js?v=1"></script>
+<script src="../js/mixed-pickup-itinerary.js?v=1"></script>
+<script src="../js/mixed-supplier-planner.js?v=2"></script>
 <script src="../js/multi-commodity-operation.js?v=6"></script>
 <script src="../js/member-workspaces.js?v=1"></script>
 <script src="../js/member-dashboard.js?v=103"></script>
