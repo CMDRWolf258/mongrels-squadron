@@ -226,7 +226,13 @@ The lookup does not run the journal sync or change the last activity time.
 
 Scout visits must be within 90 seconds. The website allows one lookup per
 minute per opt-in and waits until seven seconds after docking for Frontier
-to settle. It checks /profile and /market against the linked commander,
+to settle. A stale or cached response, or a matching commander whose profile
+still points at a previous dock, can trigger one shared read retry after
+2.5 seconds if the visit and background time budget permit. Authorization
+and consent are checked again before the retry. Invalid or future timestamps,
+fresh contradictory identities, rate limits and credential failures do not
+trigger recovery. Public EDDN writes are never retried by this mechanism.
+It checks /profile and /market against the linked commander,
 system and station, accepts a recent response timestamp or HTTP Date, and
 rejects incomplete rows. Direct observations from the visit take priority
 when present at the storage checks. The durable writer rejects older reports.
@@ -269,11 +275,12 @@ system/claim authorizations.
 Each participating member uses one new preference/receipt row in the existing
 SCOUT_AUTH_DB D1 binding, created only on opt-in. Private and public claims
 are independent, with a one-minute cooldown each. When both are enabled,
-they share one verified Frontier profile and market request. The profile
+they share a verified Frontier profile and market lookup, including the single
+bounded read retry described above. The profile
 must identify the linked commander, dock, system and station; the market
 must match the market ID, any supplied station/system identity and a recent
 source timestamp (or HTTP Date) during that visit. Stale, cached, contradictory
-and incomplete data are skipped. A direct-market snapshot received during
+and incomplete data that cannot be qualified are skipped. A direct-market snapshot received during
 the visit suppresses the automatic public upload to avoid redundant
 publication. This is not a positive EDDN receipt; check the local Scout
 receipt for the panel report.

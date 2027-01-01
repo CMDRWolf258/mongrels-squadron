@@ -47,9 +47,16 @@ const auth={ownerId:owner,ownerCommander:cmdr,scope:'trusted',id:'test',label:'P
   hash:Buffer.from(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(token))).toString('hex')};
 async function setToken(value){await env.DAILY_ORDERS.put('wolf-bgs-scout-tokens-v1',JSON.stringify({tokens:{test:value}}));}
 await setToken(auth);
-const oldFetch=globalThis.fetch,oldTime=Date.now;
+const oldFetch=globalThis.fetch,oldTime=Date.now,oldTimeout=globalThis.setTimeout;
 let now=oldTime();
 Date.now=()=>now;
+// Simulate just the recovery delay. Network timeouts retain real timers.
+let retryWaits=0,onRetry=null,retryError;
+globalThis.setTimeout=(fn,delay,...args)=>delay===2500?oldTimeout(async()=>{
+  retryWaits++;now+=delay;
+  try{await onRetry?.();}catch(error){retryError=error;}
+  fn(...args);
+},0):oldTimeout(fn,delay,...args);
 const stamp=(offset=0)=>new Date(now+offset).toISOString();
 const profile={commander:{id:57,name:cmdr,docked:true,balance:12345678},lastSystem:{name:system},
   lastStarport:{name:name+' +',id:9901,services:{commodities:'1'}},ship:{secret:'private'}};
@@ -75,6 +82,7 @@ globalThis.fetch=async (url,init)=>{
   assert.equal(new URL(url).host,'companion.orerve.net');
   assert.equal(init.headers.Authorization,'Bearer fixture-access');
   calls.push(path);
+  const count=calls.filter(p=>p===path).length;
   if(mode==='429')return new Response('',{status:429});
   if(mode==='offline')throw Error('secret should never escape');
   if(path==='/shipyard'){
@@ -96,6 +104,7 @@ globalThis.fetch=async (url,init)=>{
   const data=structuredClone(path==='/profile'?profile:market);
   if(path==='/profile'){
     if(mode==='pilot')data.commander.id=24;
+    if((mode==='profileLagOnce'||mode==='twoStale')&&count===1)data.lastStarport.name='Previous port';
     if(mode==='system')data.lastSystem.name='Other';
     if(mode==='undocked')data.commander.docked=false;
     if(mode==='station')data.lastStarport.name='Other';
@@ -107,6 +116,7 @@ globalThis.fetch=async (url,init)=>{
     if(mode==='empty')data.commodities=[];
     if(mode==='partial')delete data.commodities[0].stock;
     if(mode==='future')data.timestamp=stamp(60000);
+    if(mode==='twoStale'||(['marketStaleOnce','retryRevoked','retryExpired'].includes(mode)&&count===1))data.timestamp=stamp(-20000);
     if(mode==='revoke')await setToken(null);
     if(mode==='disabled')await toggleFor(false);
     if(mode==='revokePublic')await preference(false,'public');
@@ -114,7 +124,8 @@ globalThis.fetch=async (url,init)=>{
     if(mode==='marketSystem')data.lastSystem={name:'Other'};
     if(gate)await gate();
   }
-  return Response.json(data,{headers:{Date:new Date(now-(mode==='old'?200000:0)).toUTCString()}});
+  return Response.json(data,{headers:{Date:new Date(now-(mode==='old'?200000:0)).toUTCString(),
+    ...(mode==='marketCachedOnce'&&path==='/market'&&count===1?{Age:'5'}:{})}});
 };
 async function link(){
   await env.DAILY_ORDERS.put('frontier-oauth-flow:flow',JSON.stringify({userId:owner,verifier:'fake'}));
@@ -180,7 +191,8 @@ assert.equal(leg?.sourceMarketSource,'Mongrel Scout · Frontier');
 assert.equal(leg.quantity,1234);assert.equal(leg.buyPrice,10);assert.equal(leg.sourceObservedAt,first.observedAt);
 for(const [test,reason] of Object.entries({old:'stale',future:'stale',pilot:'identity',station:'lag',system:'lag',undocked:'lag',
     service:'no_market',mismatch:'identity',empty:'invalid_market',partial:'invalid_market',offline:'frontier',429:'rate_limited',revoke:'changed'})){
-  now+=61000;mode=test;await dock();await finish();
+  now+=61000;mode=test;calls=[];const waits=retryWaits;await dock();await finish();
+  assert.equal(retryWaits-waits,['old','station','system','undocked'].includes(test)?1:0,test);
   assert.equal((await status()).last.result,reason,test);
   assert.equal((await stored()).observedAt,first.observedAt);
 }
@@ -352,6 +364,47 @@ gatewayStatus=302;now+=61000;await dock(marked);await finish();
 assert.equal((await publicStatus()).last.result,'eddn_unavailable');assert.equal(publicCalls.length,4);
 gatewayStatus=200;
 mode='revokePublic';now+=61000;await dock(marked);await finish();assert.equal((await publicStatus()).enabled,false);assert.equal(publicCalls.length,4);
+// Recover lagging/cached reads once, shared by private and public prices.
+await preference(true,'public');await toggleFor(true);
+for(const [test,expected] of Object.entries({profileLagOnce:['/profile','/profile','/market'],
+    marketStaleOnce:['/profile','/market','/market'],marketCachedOnce:['/profile','/market','/market']})){
+  mode=test;now+=61000;calls=[];const posts=publicCalls.length,waits=retryWaits;
+  await dock(marked);await finish();
+  assert.deepEqual(calls,expected,test);assert.equal(retryWaits-waits,1,test);
+  assert.equal(publicCalls.length,posts+1,test);
+  assert.equal((await status()).last.result,'stored');assert.equal((await publicStatus()).last.result,'accepted');
+  assert.equal(publicCalls.at(-1).message.timestamp,new Date(new Date(now).toUTCString()).toISOString());
+  assert.equal((await stored()).observedAt,publicCalls.at(-1).message.timestamp);
+}
+// Revoking only public sharing must not cancel the still-consented private retry.
+mode='marketStaleOnce';now+=61000;calls=[];
+const beforeWithdrawal=publicCalls.length;
+onRetry=()=>preference(false,'public');
+await dock(marked);await finish();onRetry=null;assert.ifError(retryError);
+assert.deepEqual(calls,['/profile','/market','/market']);
+assert.equal(publicCalls.length,beforeWithdrawal);
+assert.equal((await status()).last.result,'stored');assert.equal((await publicStatus()).enabled,false);
+await preference(true,'public');
+mode='twoStale';now+=61000;calls=[];
+const posts=publicCalls.length,waits=retryWaits,lastObserved=(await stored()).observedAt;
+await dock(marked);await finish();
+assert.deepEqual(calls,['/profile','/profile','/market']);assert.equal(retryWaits-waits,1);
+assert.equal(publicCalls.length,posts);assert.equal((await stored()).observedAt,lastObserved);
+assert.equal((await status()).last.result,'stale');assert.equal((await publicStatus()).last.result,'stale');
+mode='retryRevoked';now+=61000;calls=[];
+onRetry=async()=>{await preference(false,'public');await toggleFor(false);};
+await dock(marked);await finish();onRetry=null;assert.ifError(retryError);
+assert.deepEqual(calls,['/profile','/market']);assert.equal(publicCalls.length,posts);
+assert.equal((await stored()).observedAt,lastObserved);
+assert.equal((await status()).enabled,false);assert.equal((await publicStatus()).enabled,false);
+await preference(true,'public');await toggleFor(true);
+mode='retryExpired';now+=61000;calls=[];onRetry=()=>{now+=90000;};
+await dock(marked);await finish();onRetry=null;
+assert.deepEqual(calls,['/profile','/market']);assert.equal(publicCalls.length,posts);
+assert.equal((await stored()).observedAt,lastObserved);
+assert.equal((await status()).last.result,'stale');assert.equal((await publicStatus()).last.result,'stale');
+await toggleFor(false);
+console.log('Dock read recovery: lag, stale/cache, one shared retry, renewed consent, deadline and single EDDN submission passed.');
 mode='';await preference(true,'public');now+=61000;account=await link();calls=[];
 assert.equal((await publicStatus()).enabled,false);
 await dock(marked);await finish();assert.deepEqual(calls,[]);
@@ -392,5 +445,5 @@ for(const value of [null,false,'',-1,1.5,undefined,Number.MAX_SAFE_INTEGER+1])as
 assert.throws(()=>dockCommodities([row,row]));
 for(const value of [null,undefined,'',4,-1,false])assert.throws(()=>dockCommodities([{...row,demandBracket:value}]));
 assert.throws(()=>dockCommodities(Array.from({length:251},(_,i)=>({...row,name:'test'+i}))));
-globalThis.fetch=oldFetch;Date.now=oldTime;
+globalThis.fetch=oldFetch;Date.now=oldTime;globalThis.setTimeout=oldTimeout;
 console.log('Dock markets: member consent, real Scout ingestion, D1 claims, mocked Frontier, durable SQLite and 1,234 t refresh passed.');
