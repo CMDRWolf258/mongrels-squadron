@@ -727,3 +727,170 @@ with TemporaryDirectory() as temp:
     assert not any(reporter.view()[key+"Status"] for key in ("market","outfitting","shipyard"))
     reporter.close()
 print("Independent station-service EDDN receipts, delayed retry isolation and revocation passed")
+
+# The station snapshots have separate identities, even for a single station.
+# A failed old list must not be retried when a newer list has arrived.
+def station_supersession(root):
+    started, release = threading.Event(), threading.Event()
+    calls = []
+    def transport(payload):
+        calls.append(payload)
+        if len(calls) == 1:
+            started.set()
+            assert release.wait(2)
+            return 503
+        return 200
+    reporter = EddnReporter(root, capable=True, transport=transport)
+    reporter.set_enabled(True)
+    scope = reporter.scope()
+    old, new = ts(-2), ts(-1)
+    def put(schema, kind, at, port, market_id, values):
+        msg = {"timestamp":at, "stationName":port, "marketId":market_id, **values}
+        reporter.begin_station(kind, scope, at, (port, market_id))
+        reporter.enqueue(schema, msg, "4.0", "fixture", scope)
+    try:
+        put("shipyard/2","Shipyard",old,"Port A",1,{"ships":["sidewinder"]})
+        assert started.wait(2)
+        put("shipyard/2","Shipyard",new,"Port A",1,{"ships":["cobra_mk_iii"]})
+        put("outfitting/2","Outfitting",old,"Port A",1,{"modules":["int_old"]})
+        put("outfitting/2","Outfitting",new,"Port A",1,{"modules":["int_new"]})
+        put("commodity/3","Market",new,"Port A",1,{"commodities":[]})
+        put("shipyard/2","Shipyard",new,"Port B",2,{"ships":["eagle"]})
+        assert len(reporter.pending) == 4
+        release.set()
+        wait_for(lambda: reporter.view()["sent"] == 4)
+        assert len(calls) == 5 and reporter.view()["pending"] == 0
+        assert calls[1]["$schemaRef"].endswith("/commodity/3")
+        assert reporter.view()["dropped"] == 2
+        assert [p["message"]["ships"] for p in calls[1:] if "ships" in p["message"]] == [["cobra_mk_iii"], ["eagle"]]
+        assert [p["message"]["modules"] for p in calls if "modules" in p["message"]] == [["int_new"]]
+        assert reporter.view()["shipyardStation"] == "Port B"
+        assert reporter.view()["shipyardStatus"] == "Accepted by EDDN"
+    finally:
+        release.set()
+        reporter.close()
+        if reporter.thread is not None: reporter.thread.join(2)
+
+with TemporaryDirectory() as temp:
+    station_supersession(Path(temp))
+
+# HTTP 429 pauses the whole gateway queue, including new captures, until the
+# supplied Retry-After deadline. Inject both clocks; never sleep for 60s or send
+# real requests. Expiry/consent and the one-retry policy still apply.
+from unittest.mock import patch
+from email.utils import format_datetime
+import eddn_reporting as eddn
+
+with TemporaryDirectory() as temp:
+    started, release = threading.Event(), threading.Event()
+    calls = []
+    clock = [100.]
+    wall = [datetime.now(timezone.utc).replace(microsecond=0)]
+    def transport(payload):
+        calls.append(payload)
+        if len(calls) == 1:
+            started.set()
+            assert release.wait(2)
+            return 429, "90"
+        return 429 if len(calls) == 2 else 200
+    def advance(seconds):
+        with reporter.lock:
+            clock[0] += seconds
+            wall[0] += timedelta(seconds=seconds)
+            reporter.lock.notify_all()
+    def put(schema, at, **fields):
+        reporter.enqueue(schema, {"timestamp":at.isoformat(), **fields}, "4.0", "fixture", reporter.scope())
+    with patch.object(eddn, "utc", lambda: wall[0]):
+        reporter = EddnReporter(Path(temp), capable=True, transport=transport, clock=lambda:clock[0])
+        try:
+            reporter.set_enabled(True)
+            at = wall[0]
+            put("commodity/3", at, marketId=1)
+            assert started.wait(2)
+            put("journal/1", at-timedelta(seconds=290), event="Scan", BodyID=1)
+            put("shipyard/2", at, marketId=2)
+            release.set()
+            wait_for(lambda: reporter.view()["status"] == "EDDN rate limited — uploads paused")
+            assert reporter.rate_limited_until == 190
+            assert len(calls) == 1 and reporter.view()["pending"] == 3
+            advance(89)
+            wait_for(lambda: reporter.view()["pending"] == 2)
+            assert len(calls) == 1 and reporter.view()["dropped"] == 1
+            # Fresh traffic must also respect the shared pause.
+            put("outfitting/2", wall[0], marketId=3)
+            assert len(calls) == 1 and reporter.view()["pending"] == 3
+            advance(1)
+            wait_for(lambda: reporter.rate_limited_until == 250)
+            assert len(calls) == 2 and reporter.view()["pending"] == 2
+            assert calls[0] == calls[1]  # One retry of the exact snapshot.
+            assert reporter.view()["dropped"] == 2
+            # Disable/re-enable clears pending and receipts, but not a
+            # server rate limit. New eligible observations can resume later.
+            reporter.set_enabled(False)
+            assert reporter.view()["pending"] == 0
+            reporter.set_enabled(True)
+            put("journal/1", wall[0], event="Scan", BodyID=2)
+            advance(59)
+            assert len(calls) == 2
+            advance(1)
+            wait_for(lambda: reporter.view()["sent"] == 1)
+            assert len(calls) == 3 and calls[-1]["message"]["BodyID"] == 2
+        finally:
+            release.set()
+            reporter.close()
+            if reporter.thread is not None: reporter.thread.join(2)
+
+now = datetime.now(timezone.utc).replace(microsecond=0)
+assert eddn.rate_limit_delay("0", now) == 60
+assert eddn.rate_limit_delay("invalid", now) == 60
+assert eddn.rate_limit_delay(None, now) == 60
+assert eddn.rate_limit_delay("120", now) == 120
+assert eddn.rate_limit_delay(format_datetime(now+timedelta(seconds=180), usegmt=True), now) == 180
+assert eddn.rate_limit_delay(format_datetime(now-timedelta(seconds=180), usegmt=True), now) == 60
+print("EDDN station-service supersession, gateway-wide Retry-After, expiry and bounded recovery passed")
+
+# An optional report can be revoked during its in-flight POST. The response
+# still establishes the gateway wait, without reviving the revoked report.
+with TemporaryDirectory() as temp:
+    clock = [10.]
+    started, release = threading.Event(), threading.Event()
+    calls = []
+    def revoked_transport(payload):
+        calls.append(payload)
+        if len(calls) == 1:
+            started.set()
+            assert release.wait(2)
+            return 429, "75"
+        return 200
+    reporter = EddnReporter(Path(temp), capable=True, transport=revoked_transport, clock=lambda:clock[0])
+    try:
+        reporter.set_enabled(True)
+        reporter.set_extra(True)
+        reporter.enqueue("dockingdenied/1", event("DockingDenied"), "4.0", "fixture", reporter.extra_scope())
+        assert started.wait(2)
+        reporter.set_extra(False)
+        reporter.enqueue("journal/1", event("Scan"), "4.0", "fixture", reporter.scope())
+        release.set()
+        wait_for(lambda: reporter.view()["status"] == "EDDN rate limited — uploads paused")
+        assert len(calls) == 1 and reporter.view()["pending"] == 1 and not reporter.view()["extra"]
+        with reporter.lock:
+            clock[0] = 85.
+            reporter.lock.notify_all()
+        wait_for(lambda: reporter.view()["sent"] == 1)
+        assert len(calls) == 2 and calls[1]["message"]["event"] == "Scan"
+    finally:
+        release.set()
+        reporter.close()
+        if reporter.thread is not None: reporter.thread.join(2)
+
+# Exercise the actual production transport boundary without network access.
+from unittest.mock import Mock
+connection = Mock()
+connection.getresponse.return_value.status = 429
+connection.getresponse.return_value.getheader.return_value = "180"
+with patch.object(eddn.http.client, "HTTPSConnection", return_value=connection), patch.object(eddn, "website_tls_context"):
+    assert eddn.send_message({"fixture":True}) == (429, "180")
+connection.getresponse.return_value.getheader.assert_called_once_with("Retry-After")
+connection.close.assert_called_once()
+assert connection.request.call_args.args[:2] == ("POST", "/upload/")
+print("EDDN revoked-report gateway pause and transport Retry-After extraction passed")

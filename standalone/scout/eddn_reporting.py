@@ -5,6 +5,7 @@ No credentials, raw journals, history replay or blocking network on the reader.
 """
 from collections import deque
 from datetime import datetime, timezone
+from email.utils import parsedate_to_datetime
 import hashlib
 import http.client
 import json
@@ -25,6 +26,7 @@ SOFTWARE_VERSION = VERSION + "+build." + str(build_identity()["buildSequence"] o
 MAX_AGE = 300
 MAX_SIDE = 4 * 1024 * 1024
 MAX_QUEUE = 128
+RETRY_DELAY = 60
 MAX_SIGNALS = 512
 CODEX_SCHEMA = "codexentry/1"
 EXTRA_SCHEMAS = {
@@ -422,9 +424,24 @@ def send_message(payload):
             return 413
         conn.request("POST", "/upload/", body, {"Content-Type": "application/json", "User-Agent": "MongrelScout/"+VERSION})
         response = conn.getresponse()
-        return response.status
+        return response.status, response.getheader("Retry-After") if response.status == 429 else None
     finally:
         conn.close()
+
+
+def rate_limit_delay(value, now):
+    """Honor a usable HTTP Retry-After value, with the existing 60s minimum."""
+    if isinstance(value, str) and len(value) <= 128:
+        value = value.strip()
+        if re.fullmatch(r"[0-9]{1,12}", value):
+            return max(RETRY_DELAY, int(value))
+        try:
+            when = parsedate_to_datetime(value)
+            if when.tzinfo is not None:
+                return max(RETRY_DELAY, math.ceil((when-now).total_seconds()))
+        except (ValueError, TypeError, OverflowError):
+            pass
+    return RETRY_DELAY
 
 
 def priority(payload):
@@ -436,10 +453,14 @@ def priority(payload):
 
 class EddnReporter:
     """One in-memory, bounded sender. Revocation clears unsent messages."""
-    def __init__(self, root, *, capable=REPORTING_CAPABLE, transport=send_message):
+    def __init__(self, root, *, capable=REPORTING_CAPABLE, transport=send_message, clock=time.monotonic):
         self.root = Path(root)
         self.capable = capable is True
         self.transport = transport
+        self.clock = clock
+        # One gateway-wide rate limit, independent of an observation or
+        # consent category. A consent toggle does not reset the gateway limit.
+        self.rate_limited_until = 0
         self.lock = threading.Condition()
         self.pending = deque()
         self.seen = deque(maxlen=512)
@@ -596,18 +617,20 @@ class EddnReporter:
                 self.station_receipts[kind] = (key, status)
 
     def _schedule(self, scope, payload, attempt, due):
-        if priority(payload) == 2:
-            # A failed older visit must never be retried after a newer
-            # snapshot of this market. Preserve other ports and their retries.
+        if payload["$schemaRef"].split("/schemas/")[-1] in STATION_SCHEMA_KINDS:
+            # Replace older queued snapshots of the same station service.
+            # A market, shipyard and outfitting list are independent even
+            # when all three refer to the same market ID.
             msg = payload["message"]
             for index in range(len(self.pending)-1, -1, -1):
                 previous = self.pending[index][1]
-                if priority(previous) != 2 or previous["message"].get("marketId") != msg.get("marketId"):
+                if (previous["$schemaRef"] != payload["$schemaRef"]
+                        or previous["message"].get("marketId") != msg.get("marketId")):
                     continue
                 previous_time = stamp(previous["message"]["timestamp"])
                 observed = stamp(msg["timestamp"])
                 if previous_time > observed or (attempt and previous_time == observed):
-                    self._receipt(payload, "Skipped — newer prices queued")
+                    self._receipt(payload, "Skipped — newer station observation queued")
                     self.dropped += 1
                     return False
                 del self.pending[index]
@@ -646,7 +669,7 @@ class EddnReporter:
                 # Retries keep the original message. Retain only its identity
                 # and time for the UI, never a copy of the discovery or position.
                 self.codex_key = (message["timestamp"], id(message))
-            if not self._schedule(scope, payload, 0, time.monotonic()):
+            if not self._schedule(scope, payload, 0, self.clock()):
                 return
             self.seen.append(fingerprint)
             self._receipt(payload, "Queued")
@@ -660,7 +683,21 @@ class EddnReporter:
             with self.lock:
                 if self.closed:
                     return
-                now = time.monotonic()
+                now = self.clock()
+                if now < self.rate_limited_until:
+                    # Expired observations should not occupy the queue during
+                    # an extended rate limit. No send or retry is attempted.
+                    wall = utc()
+                    for i in range(len(self.pending)-1, -1, -1):
+                        scope, payload, _, _ = self.pending[i]
+                        if not self._active(scope) or not fresh(payload["message"]["timestamp"], wall):
+                            del self.pending[i]
+                            self.dropped += 1
+                            self._receipt(payload, "Expired before delivery")
+                            if self._active(scope):
+                                self.status = "EDDN observation expired before delivery"
+                    self.lock.wait(timeout=min(1, self.rate_limited_until-now) if self.pending else None)
+                    continue
                 index = max((i for i, x in enumerate(self.pending) if x[3] <= now),
                             key=lambda i: priority(self.pending[i][1]), default=None)
                 if index is None:
@@ -676,10 +713,16 @@ class EddnReporter:
                 self.status = "Sending community observation"
                 self._receipt(payload, "Sending")
             try:
-                status = self.transport(payload)
+                reply = self.transport(payload)
+                status, retry_after = reply if isinstance(reply, tuple) else (reply, None)
             except Exception:
-                status = 0
+                status, retry_after = 0, None
             with self.lock:
+                # Even if the particular observation was revoked while the
+                # request was in flight, the gateway limit applies to the
+                # remaining (still consented) reports, not just this message.
+                if status == 429:
+                    self.rate_limited_until = self.clock()+rate_limit_delay(retry_after, utc())
                 if not self._active(scope):
                     continue
                 if status == 200:
@@ -688,11 +731,14 @@ class EddnReporter:
                     self.last_success = utc().isoformat().replace("+00:00", "Z")
                     self.sent += 1
                 elif status in (0, 408, 429, 500, 502, 503, 504) and attempt < 1:
-                    if self._schedule(scope, payload, attempt+1, time.monotonic()+60):
-                        self.status = "EDDN unavailable — retry in at least 60 seconds"
-                        self._receipt(payload, "Retry in at least 60 seconds")
+                    due = max(self.clock()+RETRY_DELAY, self.rate_limited_until)
+                    if self._schedule(scope, payload, attempt+1, due):
+                        self.status = ("EDDN unavailable — rate limit received" if status == 429 else
+                                       "EDDN unavailable — retry in at least 60 seconds")
+                        self._receipt(payload, "Retry after rate limit" if status == 429 else "Retry in at least 60 seconds")
                     else:
-                        self.status = "Queue full — dropped community observation"
+                        self.status = ("EDDN unavailable — rate limit received" if status == 429 else
+                                       "Community observation dropped — superseded or queue full")
                 else:
                     self.dropped += 1
                     self.status = "EDDN rejected observation (HTTP %s)" % status if status else "EDDN unreachable — observation dropped"
@@ -706,7 +752,10 @@ class EddnReporter:
                 prefix = kind.lower()
                 receipts.update({prefix+"Status": status, prefix+"Station": key[1] if key else "",
                                  prefix+"Observed": key[0] if key else ""})
-            return {"available": self.capable, "enabled": self.enabled, "status": self.status,
+            # The limit applies even if a revoked in-flight report triggered it.
+            status = ("EDDN rate limited — uploads paused" if self.enabled and self.pending
+                      and self.clock() < self.rate_limited_until else self.status)
+            return {"available": self.capable, "enabled": self.enabled, "status": status,
                     "codex": self.codex, "codexStatus": self.codex_status,
                     "codexObserved": self.codex_key[0] if self.codex_key else "",
                     "extra": self.extra, **receipts,

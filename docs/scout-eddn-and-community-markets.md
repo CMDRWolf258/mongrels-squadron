@@ -22,7 +22,10 @@ Live append qualification is independent of the website writer; historic
 replay, unsupported game modes, malformed snapshots and legacy/beta versions
 do not publish. The bounded volatile sender drops expired items (no disk
 replay), retries transient failures once after >=60 seconds, never retries
-HTTP 400/426, and exposes accepted/pending/dropped counts. Actual EDDN
+HTTP 400/426, and exposes accepted/pending/dropped counts. A gateway HTTP
+429 pauses all pending and newly collected public uploads for at least 60
+seconds (longer for a valid Retry-After value). The original observation
+freshness limit and consent remain in force during the pause. Actual EDDN
 acceptance does not guarantee when any downstream service ingests a record.
 
 Journal-derived station market, shipyard and outfitting updates require
@@ -139,9 +142,13 @@ consumer has imported a report.
 While a request is in flight, newly captured observations wait. When that
 request finishes, ready commodity reports go first, then station inventories
 and then other observations. A full queue discards lower-priority observations
-first. Newer price snapshots for the same market replace queued older ones,
-including pending retries. Disabling the public feed clears the local receipt
-and unsent reports. The website and private Inara preview are unaffected.
+first. Newer commodity, shipyard and outfitting snapshots replace queued
+older snapshots of the same service and market ID, including pending retries.
+Other services and stations remain independent. If a newer observation
+arrives while an older one is in flight, the already-started request may
+finish, but its failed retry cannot replace the newer queued observation.
+Disabling the public feed clears the local receipt and unsent reports; it
+does not lift an outstanding gateway rate limit. The website and private Inara preview are unaffected.
 
 ## Extra public observations
 
