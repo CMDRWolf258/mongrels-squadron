@@ -21,11 +21,18 @@ and sidecars must match event timestamp, station, system and MarketID.
 Live append qualification is independent of the website writer; historic
 replay, unsupported game modes, malformed snapshots and legacy/beta versions
 do not publish. The bounded volatile sender drops expired items (no disk
-replay), retries transient failures once after >=60 seconds, never retries
-HTTP 400/426, and exposes accepted/pending/dropped counts. A gateway HTTP
-429 pauses all pending and newly collected public uploads for at least 60
-seconds (longer for a valid Retry-After value). The original observation
-freshness limit and consent remain in force during the pause. Actual EDDN
+replay), retries uncertain transient HTTP/request outcomes once after >=60
+seconds, never retries HTTP 400/426 or TLS verification failures, and exposes
+accepted/pending/dropped counts. A verified connection failure before any
+POST pauses all public uploads for 60 seconds and can retry while the original
+observation is still fresh; this does not consume the single uncertain-send
+retry. A gateway HTTP 429 independently pauses all pending and newly collected
+public uploads for at least 60 seconds (longer for a valid Retry-After value).
+The original five-minute observation freshness limit and consent remain in
+force during both pauses. An exact queued or in-flight observation cannot
+acquire a second upload job even when the recent-fingerprint history rolls
+over. A lost HTTP response is still not proof of non-delivery; a bounded
+retry of an uncertain public observation may be received twice by EDDN. Actual EDDN
 acceptance does not guarantee when any downstream service ingests a record.
 
 Journal-derived station market, shipyard and outfitting updates require
