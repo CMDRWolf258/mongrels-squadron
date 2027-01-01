@@ -362,7 +362,13 @@ locations. Market search source status and incomplete coverage are visible.
 ## Station coverage in Trader’s Outpost
 
 A manual commodity or loop search can retrieve up to three Spansh pages
-when the first page omits stations. Complete first pages need one request.
+when the first page omits stations. A first page with a valid total that
+matches the distinct station IDs checked needs one request. If the total
+is absent, invalid, changes between ordinary pages, or is lower than the
+IDs already seen, the search cannot establish completeness. It continues
+within the same request budget while new IDs appear, keeps any recovered
+markets and explicitly marks the station total uncertain (including an empty
+response with no total). Scheduled and rare searches keep one request.
 The extra pages share up to four seconds within the existing request timeout.
 The search stops if a page fails or repeats without adding any station IDs.
 It keeps the usable results and marks limited coverage. A missing station
@@ -398,7 +404,11 @@ the exact system name locally. The server's `spanshCoverage` includes the
 reported station count, distinct IDs checked, usable market count, markets
 retained from later requests, pages read and the reason for partial
 coverage. It also reports the normalized sample size when shortlisting
-and whether the final commodity request used a refined filter.
+and whether the final commodity request used a refined filter. When totals
+are unreliable, `countUncertain` is true, `reported` retains the greatest
+valid count or number of distinct IDs checked for compatibility, and the
+user-facing warning uses the actual checked count rather than asserting a
+reported total. A refinement requires a reliable original search count.
 A high count can include stations without a usable price.
 
 Managed routes with the same search settings share a lookup and stop
