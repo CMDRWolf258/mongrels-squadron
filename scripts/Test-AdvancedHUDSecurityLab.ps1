@@ -1,16 +1,33 @@
 # Read-only readiness probe. Run before copying any suspect/candidate file
-# into an isolated disposable Windows test VM. Never change user PC settings.
+# into a protected owner workstation or optional dedicated VM. Never change settings.
 param([Parameter(Mandatory)][string]$EmptyTestFolder,
-      [Parameter(Mandatory)][switch]$DedicatedDisposableVM)
+      [switch]$DedicatedDisposableVM,
+      [switch]$OwnerWorkstation,
+      [ValidateSet(1,2)][int]$ReviewedExistingSampleConsent = 2,
+      [switch]$LocalNonSharedInspectionFolder,
+      [switch]$EndCheck)
 $ErrorActionPreference = 'Stop'
 # CheckExclusion uses exit code 1 for a non-excluded target; handle it ourselves.
 $PSNativeCommandUseErrorActionPreference = $false
-if (-not $DedicatedDisposableVM) { throw 'Only a dedicated disposable Windows security test VM is supported.' }
+if ($DedicatedDisposableVM.IsPresent -eq $OwnerWorkstation.IsPresent) { throw 'Specify exactly one actual environment. Do not relabel a workstation as a VM.' }
+if ($DedicatedDisposableVM -and $ReviewedExistingSampleConsent -ne 2) { throw 'VM mode requires reviewed NeverSend preference.' }
+if ($OwnerWorkstation -and -not $LocalNonSharedInspectionFolder) { throw 'Confirm a dedicated ordinary local, non-shared, non-synchronized inspection folder.' }
+$kind = if ($OwnerWorkstation) { 'owner-workstation-nonexecuting' } else { 'disposable-windows-vm' }
 $folder = Get-Item -LiteralPath $EmptyTestFolder -ErrorAction Stop
 if (-not $folder.PSIsContainer -or ($folder.Attributes -band [IO.FileAttributes]::ReparsePoint) -or
-    @(Get-ChildItem -Force -LiteralPath $folder.FullName).Count -ne 0) {
-    throw 'Supply a real, empty test folder before introducing any file.'
+    (-not $EndCheck -and @(Get-ChildItem -Force -LiteralPath $folder.FullName).Count -ne 0)) {
+    throw 'Supply a real, non-linked test folder; it must be empty for the start check.'
 }
+# Check the path and each ancestor without following a reparse point.
+$walk = $folder
+while ($null -ne $walk) {
+    if ($walk.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'Linked inspection path is not allowed.' }
+    $walk = $walk.Parent
+}
+if ($folder.FullName -notmatch '^[A-Za-z]:\\') { throw 'Use an ordinary local disk folder.' }
+$root = $folder.PSDrive.Root
+$drive = Get-CimInstance Win32_LogicalDisk -Filter ("DeviceID='" + $folder.FullName.Substring(0,2) + "'")
+if ($null -eq $drive -or $drive.DriveType -ne 3) { throw 'Use a local fixed disk.' }
 $s = Get-MpComputerStatus -ErrorAction Stop
 $p = Get-MpPreference -ErrorAction Stop
 $now = [DateTime]::UtcNow
@@ -25,7 +42,8 @@ $checks = [ordered]@{
     ArchiveScanning = ($p.DisableArchiveScanning -eq $false)
     FreshSignatures = ($null -ne $ageHours -and $ageHours -ge 0 -and $ageHours -le 48)
     CloudProtectionEnabled = ($null -ne $p.MAPSReporting -and [int]$p.MAPSReporting -in @(1,2))
-    NeverSendAutomaticSamples = ($null -ne $p.SubmitSamplesConsent -and [int]$p.SubmitSamplesConsent -eq 2)
+    PUAProtection = ($null -ne $p.PUAProtection -and [int]$p.PUAProtection -eq 1)
+    LocalNonSharedInspectionFolder = ($DedicatedDisposableVM.IsPresent -or $LocalNonSharedInspectionFolder.IsPresent)
     NoConfiguredPathExtensionProcessExclusions = (
         @($p.ExclusionPath | Where-Object { $_ }).Count -eq 0 -and
         @($p.ExclusionExtension | Where-Object { $_ }).Count -eq 0 -and
@@ -52,9 +70,12 @@ if ($engine) {
     $checks.TestFolderAndExpectedTargetsNotExcluded = $allowed
 }
 $unmet = @($checks.Keys | Where-Object { -not $checks[$_] })
+if ($null -eq $p.SubmitSamplesConsent -or [int]$p.SubmitSamplesConsent -ne $ReviewedExistingSampleConsent) { $unmet += 'ExistingSamplePreferenceMatchesOwnerReview' }
 [pscustomobject]@{
     observationUTC=$now.ToString('o')
+    environmentKind=$kind
     operatingMode=[string]$s.AMRunningMode
+    sampleSubmissionConsent=[int]$p.SubmitSamplesConsent
     antivirusSignatureVersion=$s.AntivirusSignatureVersion
     antivirusSignatureLastUpdatedUTC=if ($signatureTime) {$signatureTime.ToString('o')} else {$null}
     checks=$checks
@@ -62,4 +83,4 @@ $unmet = @($checks.Keys | Where-Object { -not $checks[$_] })
     ready=($unmet.Count -eq 0)
     note='Readiness only. No sample was downloaded, scanned, uploaded or executed. No security preference was changed.'
 } | ConvertTo-Json -Depth 5
-if ($unmet.Count) { throw 'LAB NOT READY: do not introduce candidate files. A valid protected Windows VM is required.' }
+if ($unmet.Count) { throw 'PROTECTED TEST NOT READY: stop; do not introduce candidate files or change security preferences.' }

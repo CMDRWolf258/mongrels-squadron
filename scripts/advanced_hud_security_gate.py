@@ -33,9 +33,42 @@ REV = re.compile(r"[a-f0-9]{40}")
 CHECKS = frozenset({
     "ActiveDefender", "RealTimeProtection", "BehaviorMonitor",
     "DownloadProtection", "OnAccessProtection", "ArchiveScanning",
-    "FreshSignatures", "CloudProtectionEnabled", "NeverSendAutomaticSamples",
+    "FreshSignatures", "CloudProtectionEnabled", "PUAProtection",
+    "LocalNonSharedInspectionFolder",
     "NoConfiguredPathExtensionProcessExclusions", "TestFolderAndExpectedTargetsNotExcluded",
 })
+WORKSTATION = "owner-workstation-nonexecuting"
+VM = "disposable-windows-vm"
+ENVIRONMENTS = frozenset({WORKSTATION, VM})
+SCAN_ID = re.compile(r"[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}")
+# Narrowly scoped alternative evidence path for the already sealed Build 331.
+# This draft requires separate explicit review; no automatic downgrade of a
+# download or guessed start-time exclusion result is permitted.
+BUILD331_SOURCE = 'cb8f91a5517959d04647269b02ce5280ec2db0fb'
+BUILD331_SEQUENCE = 331
+BUILD331_CHECKPOINT = {"size":332398267,"digest":"sha256:318626a588e5631d80e9589b214289e8a0f57149cae522217ba838c5443bdee0"}
+BUILD331_MEASUREMENT = {'assets': {'MongrelHUDAdvanced-ThirdPartyNotices.zip': {'digest': 'sha256:35fa071665b55f4bde591b751ee0a8f2e26b2950549d3bb17d6d5ae09bf4d6be',
+                                                         'size': 3621939},
+            'MongrelHUDAdvanced-Windows.zip': {'digest': 'sha256:466a4c17905d8635bd3369cc7bb5147a806f4489330bba84bbf84223a39a6425',
+                                               'size': 315914695},
+            'MongrelHUDAdvancedSetup.exe': {'digest': 'sha256:b9f32f504d40018447e8e846ee94b1ba706382dee0b6fe9a12f4fe9f8236562d',
+                                            'size': 12820280},
+            'advanced-public-receipt.json': {'digest': 'sha256:940e1f488e2bd873a5c82442e1bdcc862470b7c4c86113dc41f4dbda75899043',
+                                             'size': 832}},
+ 'executables': {'hud': {'digest': 'sha256:a32f4bb09eb652f4636d61b7650f3666eaa9d91f5de4f5fb004a99f5d23b8d19',
+                         'size': 428032},
+                 'installedUpdater': {'digest': 'sha256:b9f32f504d40018447e8e846ee94b1ba706382dee0b6fe9a12f4fe9f8236562d',
+                                      'size': 12820280},
+                 'overlay': {'digest': 'sha256:5f70b281ba95c4e1322a26254b0cc066b4f56cb946caa734931d84dccce2d3cd',
+                             'size': 2311437},
+                 'setup': {'digest': 'sha256:b9f32f504d40018447e8e846ee94b1ba706382dee0b6fe9a12f4fe9f8236562d',
+                           'size': 12820280}},
+ 'payloadFileCount': 4800,
+ 'payloadInventorySHA256': '70574a0b8157dd0a01245848aa939f94bf083a4df96aa4387dabda85e049f1c5'}
+DIRECT = "direct-marked-setup"
+MARKED_CHECKPOINT = "direct-observed-and-marked-checkpoint"
+START_TARGET_VERIFIED = "verified-at-start"
+START_TARGET_NOT_RETAINED = "start-output-not-retained-end-verified"
 MAX_ASSET = 2 * 1024**3
 MAX_PAYLOAD = 6 * 1024**3
 MAX_MEMBER = 2 * 1024**3
@@ -168,18 +201,26 @@ def utc(text):
         raise ValueError("Security qualification: invalid UTC timestamp") from e
 
 
-def check_readiness(ready):
-    exact_keys(ready, CHECKS, "missing/extra protected-lab readiness checks")
-    require(all(v is True for v in ready.values()), "protected lab readiness failed")
+def check_readiness(ready, *, target_not_retained=False):
+    exact_keys(ready, CHECKS, "missing/extra protected Windows readiness checks")
+    for key, value in ready.items():
+        if key == "TestFolderAndExpectedTargetsNotExcluded" and target_not_retained:
+            # Unknown original output is neither excluded nor verified.
+            require(value is None, "missing start output must be recorded as unknown")
+        else:
+            require(value is True, "protected Windows readiness failed")
 
 
-def require_completed(scan, label):
-    exact_keys(scan, {"result","explicitTargetCompleted","detectionCount","skippedCount","errorCount","logSHA256"},
-               label + " incomplete scan evidence")
+
+def require_completed(scan, label, expected_digest):
+    exact_keys(scan, {"result","explicitTargetCompleted","detectionCount","skippedCount","errorCount","logSHA256",
+                      "scanId","preScanDigest","postScanDigest"}, label + " incomplete scan evidence")
     require(scan["result"] == "completed-no-detections" and scan["explicitTargetCompleted"] is True
             and all(type(scan[k]) is int and scan[k] == 0 for k in ("detectionCount","skippedCount","errorCount"))
-            and isinstance(scan["logSHA256"],str) and HEX.fullmatch(scan["logSHA256"]),
-            label + " scan skipped, ambiguous, errored, detected, or lacks reviewed log digest")
+            and isinstance(scan["logSHA256"],str) and HEX.fullmatch(scan["logSHA256"])
+            and isinstance(scan["scanId"],str) and SCAN_ID.fullmatch(scan["scanId"])
+            and scan["preScanDigest"] == scan["postScanDigest"] == expected_digest,
+            label + " scan skipped, ambiguous, errored, detected, or differs from verified bytes")
 
 
 def verify_qualification(measured, commit, sequence, review, evidence_raw, *, windows_trust, now=None):
@@ -189,12 +230,23 @@ def verify_qualification(measured, commit, sequence, review, evidence_raw, *, wi
     require(windows_trust in ("signed-and-reviewed", "unsigned-and-reviewed"),
             "explicit distribution trust mode required")
     exact_keys(review, {"schema","commit","sequence","assets","approved","reviewer","reviewedUTC",
-                        "evidenceSHA256","incidentDispositionReviewed","windowsTrust","publisherSubject"},
+                        "evidenceSHA256","incidentDispositionReviewed","windowsTrust","publisherSubject",
+                        "environmentKind","sampleSubmissionConsent","ownerSamplePreferenceReviewed",
+                        "nonIsolatedWorkstationReviewed","protectedDownloadRoute","archiveDownloadEvidenceReviewed",
+                        "retrospectiveTargetExclusionReviewed"},
                "missing separate owner security review")
-    require(type(review["schema"]) is int and review["schema"] == 2 and review["commit"] == commit
+    require(type(review["schema"]) is int and review["schema"] == 4 and review["commit"] == commit
             and type(review["sequence"]) is int and review["sequence"] == sequence
             and review["assets"] == measured["assets"] and review["approved"] is True
             and review["incidentDispositionReviewed"] is True
+            and review["environmentKind"] in ENVIRONMENTS
+            and review["ownerSamplePreferenceReviewed"] is True
+            and review["protectedDownloadRoute"] in (DIRECT, MARKED_CHECKPOINT)
+            and review["archiveDownloadEvidenceReviewed"] is (review["protectedDownloadRoute"] == MARKED_CHECKPOINT)
+            and type(review["retrospectiveTargetExclusionReviewed"]) is bool
+            and review["nonIsolatedWorkstationReviewed"] is (review["environmentKind"] == WORKSTATION)
+            and type(review["sampleSubmissionConsent"]) is int
+            and review["sampleSubmissionConsent"] in ((1,2) if review["environmentKind"] == WORKSTATION else (2,))
             and isinstance(review["reviewer"],str) and review["reviewer"].strip()
             and review["windowsTrust"] == windows_trust
             and review["evidenceSHA256"] == digest(evidence_raw), "review not bound to exact final bytes and evidence")
@@ -208,17 +260,32 @@ def verify_qualification(measured, commit, sequence, review, evidence_raw, *, wi
     evidence = json.loads(evidence_raw, object_pairs_hook=no_duplicate_keys)
     exact_keys(evidence, {"schema","commit","sequence","assets","environment","assetScans",
                          "payload","publishers","protectedDownload","windowsTrust"}, "incomplete lab record")
-    require(type(evidence["schema"]) is int and evidence["schema"] == 2 and evidence["commit"] == commit
+    require(type(evidence["schema"]) is int and evidence["schema"] == 4 and evidence["commit"] == commit
             and type(evidence["sequence"]) is int and evidence["sequence"] == sequence
             and evidence["assets"] == measured["assets"] and evidence["windowsTrust"] == windows_trust,
-            "lab evidence not bound to exact final bytes and reviewed trust mode")
+            "protected Windows evidence not bound to exact final bytes and reviewed trust mode")
     env = evidence["environment"]
     exact_keys(env, {"kind","engine","signatureVersion","signatureUpdatedUTC","scanStartedUTC","scanCompletedUTC",
-                      "startChecks","endChecks"}, "incomplete protected Windows environment evidence")
-    require(env["kind"] == "disposable-windows-vm" and env["engine"] == "Microsoft Defender Antivirus"
+                      "startChecks","endChecks","startLogSHA256","endLogSHA256",
+                      "sampleSubmissionConsentStart","sampleSubmissionConsentEnd",
+                      "nonExecutingOnly","securitySettingsUnchanged","noManualSampleSubmission","startTargetObservation"},
+               "incomplete protected Windows environment evidence")
+    require(env["kind"] == review["environmentKind"] and env["kind"] in ENVIRONMENTS
+            and env["engine"] == "Microsoft Defender Antivirus"
+            and all(env[k] is True for k in ("nonExecutingOnly","securitySettingsUnchanged","noManualSampleSubmission"))
+            and all(type(env[k]) is int and env[k] == review["sampleSubmissionConsent"]
+                    for k in ("sampleSubmissionConsentStart","sampleSubmissionConsentEnd"))
+            and all(isinstance(env[k],str) and HEX.fullmatch(env[k]) for k in ("startLogSHA256","endLogSHA256"))
             and isinstance(env["signatureVersion"],str)
-            and re.fullmatch(r"\d+(?:\.\d+){3}",env["signatureVersion"]), "wrong lab, engine or definitions")
-    check_readiness(env["startChecks"])
+            and re.fullmatch(r"\d+(?:\.\d+){3}",env["signatureVersion"]), "wrong environment, protection attestation, sample preference, engine or definitions")
+    target_not_retained = env["startTargetObservation"] == START_TARGET_NOT_RETAINED
+    require(env["startTargetObservation"] in (START_TARGET_VERIFIED, START_TARGET_NOT_RETAINED)
+            and review["retrospectiveTargetExclusionReviewed"] is target_not_retained,
+            "start target observation not explicitly reviewed")
+    if target_not_retained or review["protectedDownloadRoute"] == MARKED_CHECKPOINT:
+        require(commit == BUILD331_SOURCE and sequence == BUILD331_SEQUENCE and measured == BUILD331_MEASUREMENT
+                and env["kind"] == WORKSTATION, "alternate evidence is limited to exact reviewed Build 331")
+    check_readiness(env["startChecks"], target_not_retained=target_not_retained)
     check_readiness(env["endChecks"])
     updated, start, end, reviewed = (utc(env["signatureUpdatedUTC"]),utc(env["scanStartedUTC"]),
                                      utc(env["scanCompletedUTC"]),utc(review["reviewedUTC"]))
@@ -227,21 +294,44 @@ def verify_qualification(measured, commit, sequence, review, evidence_raw, *, wi
             and now-end <= timedelta(days=7), "stale signatures/review, chronology or future timestamp")
     exact_keys(evidence["assetScans"], ASSET_NAMES, "not every exact distribution asset was scanned")
     for name, scan in evidence["assetScans"].items():
-        require_completed(scan, name)
+        require_completed(scan, name, measured["assets"][name]["digest"])
     payload = evidence["payload"]
     exact_keys(payload, {"fileCount","inventorySHA256","scan"}, "missing expanded full and renderer archive evidence")
     require(type(payload["fileCount"]) is int and payload["fileCount"] == measured["payloadFileCount"]
             and payload["inventorySHA256"] == measured["payloadInventorySHA256"],
             "expanded full/renderer archive scan inventory mismatch")
-    require_completed(payload["scan"], "expanded package and renderer")
+    require_completed(payload["scan"], "expanded package and renderer", "sha256:"+measured["payloadInventorySHA256"])
+    scans = [*evidence["assetScans"].values(), payload["scan"]]
+    require(len({scan["scanId"] for scan in scans}) == len(scans), "a scan ID was reused across distinct targets")
     download = evidence["protectedDownload"]
-    exact_keys(download, {"asset","digest","result","markOfTheWeb","realTimeProtection","noDetection","logSHA256"},
-               "missing ordinary protected installer download evidence")
+    exact_keys(download, {"asset","digest","result","markOfTheWeb","zoneId","realTimeProtection","noDetection",
+                          "logSHA256","route","checkpoint"}, "missing ordinary protected download evidence")
     require(download["asset"] == SETUP and download["digest"] == measured["assets"][SETUP]["digest"]
-            and download["result"] == "completed" and download["markOfTheWeb"] is True
-            and download["realTimeProtection"] is True and download["noDetection"] is True
+            and download["result"] == "completed" and download["realTimeProtection"] is True
+            and download["noDetection"] is True and download["route"] == review["protectedDownloadRoute"]
             and isinstance(download["logSHA256"],str) and HEX.fullmatch(download["logSHA256"]),
-            "normal protected download not demonstrated for exact setup")
+            "normal protected direct installer download not demonstrated for exact setup")
+    if download["route"] == DIRECT:
+        require(download["markOfTheWeb"] is True and type(download["zoneId"]) is int
+                and download["zoneId"] in (3,4) and download["checkpoint"] is None,
+                "direct download Internet origin not verified")
+    else:
+        require(download["markOfTheWeb"] is False and download["zoneId"] is None,
+                "absent direct marker must not be represented as verified")
+        archive = download["checkpoint"]
+        exact_keys(archive, {"asset","measurement","setupMember","setupDigest","zoneId","markOfTheWeb",
+                            "downloadCompleted","realTimeProtection","scanCompleted","noDetection","scanId",
+                            "logSHA256"}, "missing marked checkpoint evidence")
+        require(archive["asset"] == "MongrelHUD-Build331-PRIVATE-QUALIFICATION-ONLY.zip"
+                and archive["measurement"] == BUILD331_CHECKPOINT
+                and archive["setupMember"] == "release-stage/"+SETUP
+                and archive["setupDigest"] == measured["assets"][SETUP]["digest"]
+                and type(archive["zoneId"]) is int and archive["zoneId"] == 3
+                and all(archive[k] is True for k in ("markOfTheWeb","downloadCompleted","realTimeProtection","scanCompleted","noDetection"))
+                and isinstance(archive["scanId"],str) and SCAN_ID.fullmatch(archive["scanId"])
+                and archive["scanId"] not in {x["scanId"] for x in scans}
+                and isinstance(archive["logSHA256"],str) and HEX.fullmatch(archive["logSHA256"]),
+                "marked, protected, scanned checkpoint does not prove exact contained setup")
     exact_keys(evidence["publishers"], measured["executables"], "missing first-party publisher evidence")
     for label, measured_exe in measured["executables"].items():
         signer = evidence["publishers"][label]

@@ -1,0 +1,48 @@
+{
+  "schema": 1,
+  "commit": "cb8f91a5517959d04647269b02ce5280ec2db0fb",
+  "sequence": 331,
+  "windowsTrust": "unsigned-and-reviewed",
+  "measurement": {
+    "assets": {
+      "MongrelHUDAdvanced-ThirdPartyNotices.zip": {
+        "size": 3621939,
+        "digest": "sha256:35fa071665b55f4bde591b751ee0a8f2e26b2950549d3bb17d6d5ae09bf4d6be"
+      },
+      "MongrelHUDAdvanced-Windows.zip": {
+        "size": 315914695,
+        "digest": "sha256:466a4c17905d8635bd3369cc7bb5147a806f4489330bba84bbf84223a39a6425"
+      },
+      "MongrelHUDAdvancedSetup.exe": {
+        "size": 12820280,
+        "digest": "sha256:b9f32f504d40018447e8e846ee94b1ba706382dee0b6fe9a12f4fe9f8236562d"
+      },
+      "advanced-public-receipt.json": {
+        "size": 832,
+        "digest": "sha256:940e1f488e2bd873a5c82442e1bdcc862470b7c4c86113dc41f4dbda75899043"
+      }
+    },
+    "payloadFileCount": 4800,
+    "payloadInventorySHA256": "70574a0b8157dd0a01245848aa939f94bf083a4df96aa4387dabda85e049f1c5",
+    "executables": {
+      "setup": {
+        "size": 12820280,
+        "digest": "sha256:b9f32f504d40018447e8e846ee94b1ba706382dee0b6fe9a12f4fe9f8236562d"
+      },
+      "installedUpdater": {
+        "size": 12820280,
+        "digest": "sha256:b9f32f504d40018447e8e846ee94b1ba706382dee0b6fe9a12f4fe9f8236562d"
+      },
+      "hud": {
+        "size": 428032,
+        "digest": "sha256:a32f4bb09eb652f4636d61b7650f3666eaa9d91f5de4f5fb004a99f5d23b8d19"
+      },
+      "overlay": {
+        "size": 2311437,
+        "digest": "sha256:5f70b281ba95c4e1322a26254b0cc066b4f56cb946caa734931d84dccce2d3cd"
+      }
+    }
+  },
+  "checkpointSHA256": "318626a588e5631d80e9589b214289e8a0f57149cae522217ba838c5443bdee0",
+  "status": "integrity-reverified; security qualification pending"
+}

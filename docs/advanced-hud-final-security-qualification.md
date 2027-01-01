@@ -1,139 +1,34 @@
-# Advanced HUD return-to-service security qualification
+# Advanced HUD return-to-service: protected Windows qualification (v4)
 
-The build 330 incident hold remains active. This is preparation for a
-separately approved, properly qualified release, not permission to reopen
-distribution. The two independent gates (incident hold and exact-byte
-security qualification) are deliberately separate. No real security approval
-or malware verdict is created by source-only test fixtures.
+## Owner decision (2026-12-31)
 
-## Owner decision: defer paid code signing
+The owner explicitly agreed: "Let's no longer require the virtual machine." A normally protected, owner-controlled Windows workstation may now qualify the exact final files **only through non-executing inspection**. A disposable Windows VM remains optional and is not required. No candidate installer, HUD, renderer, packaged script or DLL may be run as part of this workstation security procedure. This is not isolation: residual risk is higher than testing in a disposable guest. The owner must review the actual environment and evidence before final approval. A no-detection result is scoped to the observed scanner, protections, definitions, bytes and time; it does not establish malware-free software or the old detection as a false positive.
 
-The owner elects to keep Mongrel HUD unsigned for now; a verified publisher
-and paid signing service are future improvements, not prerequisites for a
-new release. The existing distribution review already supports an explicit
-`unsigned-and-reviewed` state. The final exact-byte gate now supports that
-state as well, with no representation that the publisher is verified. The
-`signed-and-reviewed` path remains available when the owner later opts in.
-There is no automatic downgrade from a failed, invalid, or untrusted
-signature to unsigned status. Signing is separate from malware detection;
-the original build 330 detection is not established to be a false positive.
-This decision does not clear the incident hold, approve any candidate,
-change antivirus settings, or qualify the private trial artifact for release.
+The original Build 330 incident hold remains independent and unconditional in the current published code. This decision does not waive that hold, allow or restore anything detected, approve Build 331 for execution or publication, supply actual evidence, change protection settings, open an account, dispatch a build or authorize charges. The unsigned-and-reviewed option remains explicit; a verified publisher enrollment is not required. No first-party publisher certificate is claimed for an unsigned candidate.
 
-## Before candidate packaging
+## Readiness and privacy
 
-1. Review the unresolved build 330 detection and provenance evidence. Do not
-   declare it a false positive based on source or dependency matches alone.
-2. Arrange a **dedicated disposable Windows VM**, not a squad member's daily
-   machine. Use ordinary active Defender, current definitions, real-time,
-   download, behavior and archive protection, and no relevant exclusions.
-   The owner has declined sample submission; verify NeverSend in that
-   dedicated environment before any sample is introduced. Cloud reputation
-   queries may still involve metadata. Microsoft states that NeverSend also
-   disables sample-based Block at First Sight; a no-submission lab is not
-   equivalent to every consumer's default protection. Document this scope
-   and do not imply a Defender or Microsoft malware clearance. Do not change security settings on
-   the daily laptop or bypass a detection. No cloud account, costs or signing
-   identity are authorized by this document.
-3. Run the read-only readiness script against an empty lab folder:
-   `scripts/Test-AdvancedHUDSecurityLab.ps1`. It checks protection,
-   freshness, submission preference, configured exclusions and the
-   intended candidate paths using Defender's documented exclusion query.
-   A failed preflight means stop, without introducing executable files.
-   Hosted Windows readiness is diagnostic only.
+- Record the actual environment as `owner-workstation-nonexecuting` or optional `disposable-windows-vm`. Use a dedicated local, ordinary non-shared, nonsynchronized test folder, not the installed HUD, startup folders or system folders. Check free space, target/ancestor links, and current normal Defender service, real-time, download, on-access, behavior, archive, cloud and PUA protection. Require definitions under 48 hours, no configured path, extension or process exclusions, and explicit verification that the test folder and targets are not excluded. Unknown, hidden/NA or denied exclusion results are not evidence of zero exclusions; read using authorized administrator access or stop. No settings are changed. A failed readiness check means stop, not change protection to pass it.
+- Workstation: retain existing owner-reviewed sample preference, `1` (send safe samples automatically) or `2` (never send) only; both beginning and ending value must match. The owner previously elected to retain `1` on the laptop, and was informed that automatic safe sample transmission under ordinary Defender settings is possible. No separate manual sample submission to any malware analysis service or other provider. For optional VM retain prior reviewed NeverSend preference (`2`), which limits sample-based cloud block-at-first-sight and is not equivalent to every default consumer configuration. Do not change the daily workstation's sample preferences or bypass warnings. If the owner does not consent to any automatic submission under existing settings, stop the procedure and review alternatives.
+- Run the read-only readiness probe only against actual accurately identified environment and folder. Record initial and ending settings/logs, separate observed SHA-256 digests, timestamps and actual sample consent, not synthetic fixture values. No hosted CI readiness check can substitute for the owner environment itself.
 
-## Exact candidate qualification
+## Exact-file tests (same substantive coverage)
 
-The intended future workflow is build once, retain an immutable
-official-main staging artifact, and qualify the same final bytes within
-the dedicated VM. If a future release is signed, it must be signed before
-measurement and the owner must accept the identity and any costs. Do not
-sign or redistribute the held build 330. The first prospective return-to-service build is full-package
-only: do not make a delta from the held release or generate untested
-incremental content during publication. Restore incremental releases
-only with separately reviewed delta qualification.
+1. Maintain the private immutable candidate and review exact normal protected download of standalone setup, genuine Internet Mark-of-the-Web, unchanged SHA-256, no detection. Build 331 direct download and targeted custom scan already demonstrated; do not recreate or fabricate missing logs. Check the still-present original download's hash and zone marker. For consistent v3 qualification, do targeted scans with fresh start/end readiness evidence for all four exact assets.
+2. Verify SHA-256 and size of the checkpoint and all four retained assets: setup, full package, third-party notices and public receipt. Custom scan the exact checkpoint before extracting it. No full PC or offline Defender scan, no restart; ordinary Defender custom target scans only. Confirm explicit start + matching completion scan IDs, target identities, no detection, error or skipped scan, unchanged pre/post hashes, and original per-target log digests. Stop if blocked, flagged, skipped, unavailable, altered or unexpected. Do not allow/restore, exclude, or change any setting.
+3. Verify exact archive path safety, extract only the verified normal full package and nested renderer into a short, fresh inspection-only root without executing any file. Verify all expanded inventory member paths, lengths and digests before and after a separate recursive target scan. For Build 331 that is 4,800 files. Scan logs must correspond to the actual inspection root and unique scan IDs. Any changed or missing member fails. Never run packaged programs or copy files into the installed HUD. Inspect actual Authenticode status on all four first-party executable identities; signed mode requires valid reviewed publisher, unsigned mode explicit NotSigned and no certificate. No errors or mixed states accepted.
+4. Independently review protected download, per-target original logs, status before/after, expiry, sample consent, no-execution/no-settings-change/no-manual-submission attestations and exact before/after hashes. Review original unresolved Build 330 detection separately. The owner must approve exact candidate and incident disposition after seeing genuine evidence. No test result automatically clears the hold. Never label workstation evidence as a disposable VM or infer no malware from a process exit code.
 
-The exact four staged assets are the setup executable, full Windows ZIP,
-third-party notices ZIP and advanced public receipt. The measurement
-tool `python scripts/advanced_hud_security_gate.py <stage-folder>` records
-their sizes and SHA-256 digests, all outer and renderer ZIP member digests
-in a canonical inventory, and the four first-party executable identities
-(setup, installed updater, HUD and renderer). It does not run or approve
-any installer. Any changed stage bytes or extra asset requires fresh
-qualification.
+## Evidence and release guard
 
-Use normal protected Windows download of the exact setup bytes from an
-authorized **non-public** test location. Record the Mark-of-the-Web,
-post-download digest and whether the transfer completed without detection.
-Do not change protections to make a blocked transfer succeed. In the
-isolated lab, scan every exact asset, plus the safely expanded full
-package and nested renderer; verify the measured expanded inventory.
-Require explicit successful target scan output, no detections, no
-skipped/error results, and unchanged digests. For all four first-party
-executables, review the actual Authenticode results and bind them to the
-measured SHA-256. In unsigned mode each must explicitly report `NotSigned`,
-with no signer or certificate thumbprint; do not accept missing checks,
-invalid/untrusted signatures, mixed states, or inspection errors. In signed
-mode each must report `Valid` under the same reviewed publisher subject.
-Neither status is a malware verdict.
-No scan result is automatically inferred from zero exit status. Do not
-execute the installer until the security review permits controlled testing.
+V3 of `advanced_hud_security_gate.py` binds the original source commit and sequence, reviewed Windows trust mode, all measured asset and payload bytes, genuine protected download, environment kind, owner-reviewed sample consent, explicit consent to the non-isolated workstation approach, no candidate execution, unchanged security settings, no manual submission, both readiness records, unique matching scan IDs and before/after digests for all five scan targets, and explicit Authenticode metadata. The actual evidence and approval docs stay absent until independent review; no conversion of v2 records by relabeling. Synthetic fixtures exercise both workstation and VM modes, rejects missing readiness, unsupported/changed sample preference, fabricated environment labels, absent non-execution attestations, repeated scan IDs, altered pre/post hashes, stale/missing/failed evidence, held builds, and missing approvals. A signed file or clean scan alone does not guarantee safety. Existing source/distribution review, user-managed runtime proof, notices, source offers and independent incident gate remain mandatory.
 
-Retain sanitized original lab readiness, scan, download and signature
-logs in the owner's controlled evidence store. Keep actual per-target log
-digests and start/end protected-lab checks. Review the original logs;
-a manually filled record cannot substitute for these observations. No
-binary or private machine logs are submitted to a malware analysis service.
+After genuine qualification and owner-approved incident/release disposition, publish only the original retained exact four assets. No late delta, rebuild or held Build 330 distribution. The private immutable-handoff draft still needs reviewed official workflow and authorized exact-checkpoint transport. Recheck actual release history; only after verified publication restore normal website links and updates. No release until then.
 
-## Publication
+## Final Build 331 disposition and subsequent releases (2026-12-31)
 
-`advanced_hud_security_gate.py` validates the separately reviewed
-`docs/advanced-hud-final-security-evidence.json` and
-`docs/advanced-hud-final-security-approval.json` (intentionally absent).
-The schema is exercised by inert test fixtures in
-`scripts/test-advanced-hud-security-gate.py`; never use fixture records or
-make a real approval until the owner has reviewed genuine evidence.
-The version 2 evidence and review records explicitly include `windowsTrust`
-matching the separate distribution review (`unsigned-and-reviewed` or
-`signed-and-reviewed`). The unsigned review has `publisherSubject: null`;
-all unsigned Authenticode rows have `status: NotSigned`, `subject: null`,
-and `certificateThumbprint: null`. There are no real prior records to migrate.
-The gate binds the exact build identity, all final asset hashes and
-sizes, expanded package inventory, ordinary protected download, active
-Defender and current definitions before/after, every scan and inspected
-first-party executable to the reviewed evidence digest. It rejects build
-330, mismatched executable/asset bytes, missing or skipped scan evidence,
-stale Defender definitions (48h), review older than seven days after the scan,
-unverified downloads, signature evidence inconsistent with the reviewed trust
-mode or claimed publisher, and
-late/unreviewed assets. Evidence JSON is a reviewed attestation, not
-cryptographically authenticated scanner output; the owner must verify
-underlying logs and approval separately.
+The owner completed the protected, non-executing inspection of the exact retained assets and all 4,800 expanded files. Defender reported no threats. The owner confirmed no candidate execution or Defender configuration change and a local, non-shared inspection directory. The standalone setup's original Zone.Identifier was absent at final review; the identical setup was independently recovered from an Internet-marked, scanned, exact checkpoint. Initial explicit per-target exclusion-check output was not recorded; both configured exclusion sets were empty and the final target checks confirmed no exclusions. The owner explicitly accepted these two narrowly scoped evidence limitations for the exact Build 331 seal alone. The V4 gate binds the genuine evidence, owner approval and the separate exact-replacement decision; these limitations are not reusable for other builds. This is not proof of malware absence or that the original Build 330 detection was erroneous.
 
-The legacy publisher now requires consistent reviewed Authenticode status and calls
-the exact-byte gate before any GitHub release API operation; it no
-longer generates a delta after measurement. It still refuses all
-publication via the incident guard. Future unsigned release notes must
-explicitly say there is no verified publisher and not to bypass security
-warnings. The old same-run build/publish
-handoff is **not** a complete two-stage workflow: before release, wire
-the official immutable staging artifact through a separately authorized
-publication dispatch using the original build identity and reviewed
-evidence. Keep ordinary source/distribution/functional checks mandatory.
-Do not rebuild after the scan, do not substitute PR artifacts and never
-make a public draft/approval while the hold is active. Reopen the
-website only after a separately accepted security disposition and a
-verified, qualified publication.
+Build 330 remains held, including as an updater rollback target. The one-time publication lane checks the original source, approved immutable seal and held release, stages a private draft, verifies every byte from the draft, then allows only those exact four assets to receive approved public distribution metadata. Do not rebuild or attach a late delta.
 
-
-## Current practical status
-
-The owner has deferred creating a dedicated VM to focus on correct
-installer source, provenance, and release preparation. This does not waive
-the actual security qualification or permit executing a held installer.
-A future non-executing protected download check is a useful diagnostic
-only after a reviewed candidate is ready, with the owner's sample
-submission preference respected; do not change a daily computer's
-security settings. The exact-byte gate and public incident hold remain
-unchanged. See the incident record for the complete native provenance
-follow-up and source-level update/launcher containment corrections.
+The owner elected to resume the normal development cadence after verified return to service: automated functional, packaging, integrity and routine security checks; no repeated extensive manual inspection or mandatory virtual machine for every routine build. A meaningful security alert, suspicious change or failed automated check triggers renewed investigation. The current generic incident-hold publisher remains blocked until a separately reviewed routine-release policy is implemented following verified Build 331 publication. No signing subscription, additional malware-analysis submission or changes to the owner's security settings are authorized.
