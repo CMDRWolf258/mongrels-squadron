@@ -1007,6 +1007,91 @@ class HudDiagnosticsTests(unittest.TestCase):
         self.assertEqual(persisted.data["eventCursor"],{"sessionId":session,"seq":len(events)})
         self.assertEqual(persisted.data["bounty"]["unclaimed"],99)
 
+    def test_unchanged_event_sequence_avoids_idle_transport_during_target_churn(self):
+        # Target state changes independently of the ordered event sequence.
+        # Exercise the actual poll with simulated slow empty event replies,
+        # and ensure new ordered events still trigger immediate delivery.
+        from urllib.parse import urlparse,parse_qs
+        clock=[100.0]; reads=[]; event_reads=[]; events=[]
+        session="target-churn"
+        def read(url,timeout):
+            if url==hud.SCOUT_STATE_URL:
+                tick=len(reads)
+                reads.append(clock[0])
+                if tick in (17,61):
+                    events.append({"sessionId":session,"seq":len(events)+1,"type":"bounty.awarded","totalReward":100})
+                return Response({**STATE,"source":"standalone-scout-hud-compatibility","sessionId":session,
+                    "seq":len(events),"target":{"locked":tick%3!=0,"pilotName":f"Contact {tick}"}})
+            after=int(parse_qs(urlparse(url).query)["after"][0])
+            event_reads.append((len(reads)-1,clock[0],after))
+            clock[0]+=.8
+            return Response({"sessionId":session,"after":after,"latestSeq":len(events),"events":events[after:]})
+        def sleep(delay):
+            clock[0]+=delay
+            if len(reads)==100:raise InterruptedError
+        with patch.object(hud.time,"monotonic",side_effect=lambda:clock[0]), \
+             patch.object(hud.time,"sleep",side_effect=sleep), \
+             patch.object(hud.urllib.request,"urlopen",side_effect=read), \
+             patch.object(self.app,"handle_voice_event"):
+            with self.assertRaises(InterruptedError):self.app.poll_scout()
+        self.assertEqual(len(reads),100)
+        self.assertLessEqual(len(event_reads),15,"do not request a confirmed unchanged queue every poll")
+        self.assertGreater(len(event_reads),2,"retain periodic endpoint validation")
+        self.assertIn(17,[tick for tick,_,_ in event_reads])
+        self.assertIn(61,[tick for tick,_,_ in event_reads])
+        self.assertLess(max(b-a for a,b in zip(reads,reads[1:])),1.1)
+        self.assertTrue(self.app.snapshot.connected)
+        self.assertEqual(self.app.snapshot.data["target"]["pilotName"],"Contact 99")
+        persisted=hud.LocalStore(self.app.store.path)
+        self.assertEqual(persisted.data["eventCursor"],{"sessionId":session,"seq":2})
+        self.assertEqual(persisted.data["bounty"]["unclaimed"],200)
+        print(f"Target churn fixture: {len(reads)} state reads, {len(event_reads)} event requests, both bounties committed.")
+
+    def test_event_sequence_shortcut_requires_fresh_verified_session_and_cursor(self):
+        clock=[100.]
+        first={**STATE,"source":"standalone-scout-hud-compatibility","sessionId":"one","seq":0}
+        def response(session="one",after=0):
+            return Response({"sessionId":session,"after":after,"latestSeq":after,"events":[]})
+        with patch.object(hud.time,"monotonic",side_effect=lambda:clock[0]), \
+             patch.object(hud.urllib.request,"urlopen",side_effect=lambda *a,**k:response()) as read:
+            self.app.poll_scout_events(first)
+            self.app.poll_scout_events(first)
+            self.assertEqual(read.call_count,1)
+            clock[0]+=2.1
+            self.app.poll_scout_events(first)
+            self.assertEqual(read.call_count,2)
+            for bad in ({**first,"seq":None},{**first,"seq":False},{**first,"source":"legacy"}):
+                self.app.poll_scout_events(bad)
+            self.assertEqual(read.call_count,5)
+            # Reconfirm after failure; no stale marker can mask a malformed
+            # reply, clock reversal, explicit state disconnect or new session.
+            self.app.poll_scout_events(first)
+            self.app.store.data["eventCursor"]={"sessionId":"one","seq":1}
+            read.side_effect=lambda *a,**k: response(after=1)
+            self.app.poll_scout_events(first)
+            self.assertEqual(read.call_count,7)
+            self.app.store.data.pop("eventCursor")
+            read.side_effect=lambda *a,**k: response()
+            self.app.poll_scout_events(first)
+            self.assertEqual(read.call_count,8)
+            clock[0]-=1
+            self.app.poll_scout_events(first)
+            self.assertEqual(read.call_count,9)
+            clock[0]+=2.1
+            read.side_effect=TimeoutError("test endpoint outage")
+            with self.assertRaises(TimeoutError):self.app.poll_scout_events(first)
+            read.side_effect=lambda *a,**k:response()
+            self.app.poll_scout_events(first)
+            self.assertEqual(read.call_count,11)
+            with patch.object(self.app,"_read_scout_state",side_effect=ConnectionRefusedError("Scout exited")), \
+                 patch.object(hud.time,"sleep",side_effect=InterruptedError):
+                with self.assertRaises(InterruptedError):self.app.poll_scout()
+            self.app.poll_scout_events(first)
+            self.assertEqual(read.call_count,12)
+            read.side_effect=lambda *a,**k:response("two")
+            self.app.poll_scout_events({**first,"sessionId":"two"})
+            self.assertEqual(read.call_count,13)
+
     def test_event_session_mismatch_and_replay_protection(self):
         self.app.store.data["eventCursor"]={"sessionId":"old","seq":2}
         self.app.store.data["bounty"]={"unclaimed":10}
