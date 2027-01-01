@@ -1,0 +1,45 @@
+name: Publish exact reviewed HUD Build 331
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: Prepare empty private draft, or publish after all four exact files are uploaded
+        type: choice
+        options: [prepare, publish]
+        required: true
+      draft_id:
+        description: Existing private staging draft ID (publish only)
+        type: string
+        required: false
+        default: ''
+permissions:
+  contents: read
+concurrency:
+  group: exact-reviewed-advanced-hud-release-331
+  cancel-in-progress: false
+jobs:
+  exact-release:
+    if: github.repository == 'CMDRWolf258/mongrels-squadron' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify exact evidence, source, held release and reviewed private draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MODE: ${{ inputs.mode }}
+          DRAFT_ID: ${{ inputs.draft_id }}
+        run: |
+          set -euo pipefail
+          if [[ "$MODE" == prepare && -z "$DRAFT_ID" ]]; then
+            python3 scripts/advanced_hud_release331.py prepare
+          elif [[ "$MODE" == publish && "$DRAFT_ID" =~ ^[0-9]+$ ]]; then
+            python3 scripts/advanced_hud_release331.py publish --draft-id "$DRAFT_ID"
+          else
+            echo 'Invalid explicit dispatch inputs.' >&2; exit 1
+          fi
