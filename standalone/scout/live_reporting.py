@@ -29,6 +29,10 @@ ENDPOINTS={"activity":"/api/operations/scout-activity",
            "snapshot":"/api/operations/scout-ingest",
            "mission_sync":"/api/operations/scout-mission-sync"}
 MIN_SEND_INTERVAL=35
+# These exact outcomes prove no report mutation was attempted/applied.
+# Keep the durable attempt fence increasing, but do not permanently block
+# the outbox simply because the internet or a verified rate limit persists.
+KNOWN_UNSENT_RETRY_REASONS=frozenset(("connection_not_sent","rate_limited"))
 # A periodic full display read is a safety backstop, not a stale-data TTL.
 SUMMARY_RECHECK_SECONDS=10
 
@@ -218,16 +222,20 @@ class DeliveryCapture(CutoverCapture):
                 return None
             extra,extra_params=self._claim_filter()
             row=db.execute("""SELECT p.id,p.kind,p.payload,p.payload_hash,
-                COALESCE(r.attempt,0),COALESCE(r.next_attempt,0),p.run
+                COALESCE(r.attempt,0),COALESCE(r.next_attempt,0),p.run,COALESCE(r.reason,'')
                 FROM reports p LEFT JOIN receipts r ON r.report_id=p.id AND r.run=p.run
                 WHERE ("""+predicate+""") AND (r.report_id IS NULL OR r.state='deferred') """+extra+"""
                 ORDER BY """+self._claim_order()+" LIMIT 1",params+extra_params).fetchone()
             if row is None or row[5]>now:
                 db.execute("COMMIT")
                 return None
-            key,kind,raw,ph,attempt,_,run=row
+            key,kind,raw,ph,attempt,_,run,reason=row
             payload=json.loads(raw)
-            if digest(payload)!=ph or attempt>=MAX_ATTEMPTS:
+            # An attempt remains a monotonically increasing receipt fence,
+            # including when connection setup failed. Only proven unsent or
+            # pre-mutation deferred receipts may exceed the old attempt cap.
+            if (digest(payload)!=ph or type(attempt) is not int or not 0<=attempt<2**63-1
+                    or (attempt>=MAX_ATTEMPTS and reason not in KNOWN_UNSENT_RETRY_REASONS)):
                 db.execute("""INSERT INTO receipts VALUES(?,?,?,'review',0,'stored_report_unverified')
                     ON CONFLICT(report_id) DO UPDATE SET state='review',reason='stored_report_unverified'""",
                     (key,run,attempt))
@@ -257,10 +265,12 @@ class DeliveryCapture(CutoverCapture):
                 status,raw=transport(route,body,stop=stop)
             else:
                 status,raw=transport(route,body)
-            return classify(kind,payload,status,raw,attempt)
+            return classify(kind,payload,status,raw,attempt,retry_known_unsent=True)
         except ConnectionNotSent:
-            return (Decision("deferred","connection_not_sent",min(300,MIN_SEND_INTERVAL*2**(attempt-1)))
-                    if attempt<MAX_ATTEMPTS else Decision("review","connection_retry_limit"))
+            # No request was made. Back off from 35 seconds to five minutes
+            # and keep trying while the verified reporting owner is active.
+            # Cap the exponent too: attempts can now exceed the old limit.
+            return Decision("deferred","connection_not_sent",min(300,MIN_SEND_INTERVAL*2**min(attempt-1,4)))
         except (ssl.SSLError, PermissionError):
             return Decision("review","transport_security_unverified")
         except (OSError,http.client.HTTPException):
@@ -564,15 +574,20 @@ class LiveDeliveryCapture(DeliveryCapture):
             SELECT p.id FROM reports p JOIN runs u ON p.run=u.id
             JOIN report_owners o ON p.run=o.run WHERE p.kind='activity' AND u.scope=? AND o.owner_key=?)""",
             (self.scope,self.transport.owner_key))
-        unresolved=db.execute("""SELECT p.id,r.state,r.reason,u.scope,o.owner_key,p.kind
+        unresolved=db.execute("""SELECT p.id,r.state,r.reason,u.scope,o.owner_key,p.kind,p.run,r.attempt
             FROM reports p LEFT JOIN receipts r ON p.id=r.report_id AND p.run=r.run
             LEFT JOIN runs u ON p.run=u.id LEFT JOIN report_owners o ON p.run=o.run
             LEFT JOIN resolutions z ON p.id=z.report_id AND p.payload_hash=z.payload_hash
             WHERE z.report_id IS NULL AND (r.state IS NULL OR r.state!='acknowledged')""")
         market_only_recovery=False
-        for _,state,reason,scope,owner_key,kind in unresolved:
-            known_unsent=(state is None or (state=="deferred" and reason in
-                         ("rate_limited","connection_not_sent")))
+        legacy_connection_reviews=[]
+        for key,state,reason,scope,owner_key,kind,run,attempt in unresolved:
+            known_unsent=(state is None or (state=="deferred" and reason in KNOWN_UNSENT_RETRY_REASONS))
+            # Earlier releases used this exact reason only after the fifth
+            # pre-POST failure. It is recoverable on explicit verified
+            # same-owner resume, unlike generic rate-limit or transport review.
+            legacy_connection_review=(state=="review" and reason=="connection_retry_limit"
+                                      and attempt==MAX_ATTEMPTS)
             idempotent_market_retry=(kind=="market" and state=="deferred" and reason in
                                      ("market_server_retry","market_transport_retry"))
             # Explicitly rejected, non-market receipts never authorize a
@@ -580,10 +595,26 @@ class LiveDeliveryCapture(DeliveryCapture):
             # restricted market lane after a confirmed same-owner restart.
             known_rejection=(kind!="market" and state=="review" and
                              reason in ("report_rejected","activity_rejected"))
-            if (not self.resume_pending or not (known_unsent or idempotent_market_retry or known_rejection)
+            if (not self.resume_pending or not (known_unsent or idempotent_market_retry or known_rejection or legacy_connection_review)
                     or scope!=self.scope or owner_key!=self.transport.owner_key):
                 raise PermissionError("Previous outbox requires reconciliation")
+            if legacy_connection_review:
+                legacy_connection_reviews.append((key,run,attempt))
             market_only_recovery |= known_rejection
+        if legacy_connection_reviews:
+            deadline=int(self.clock().astimezone(timezone.utc).timestamp())+MIN_SEND_INTERVAL
+            db.execute("BEGIN IMMEDIATE")
+            try:
+                for key,run,attempt in legacy_connection_reviews:
+                    changed=db.execute("""UPDATE receipts SET state='deferred',next_attempt=?,reason='connection_not_sent'
+                        WHERE report_id=? AND run=? AND attempt=? AND state='review' AND reason='connection_retry_limit'""",
+                        (deadline,key,run,attempt)).rowcount
+                    if changed!=1:
+                        raise ValueError("Legacy receipt changed before recovery")
+                db.execute("COMMIT")
+            except BaseException:
+                db.execute("ROLLBACK")
+                raise
         if market_only_recovery:
             self.send_blocked=True
             self.market_only=True
@@ -617,10 +648,9 @@ class LiveDeliveryCapture(DeliveryCapture):
         return (" AND p.kind='market'",()) if self.market_only else ("",())
 
     def _shared_backoff(self,now,predicate,params):
-        # Market-only selection must not evade a prior account-wide
+        # No delivery lane may evade a prior eligible account-wide
         # rate limit or shared transport outage on a different report.
-        if not self.market_only:
-            return False
+        # The partial deferred-receipt index bounds the idle check.
         return self.connection.execute("""SELECT 1 FROM reports p
             JOIN receipts r ON r.report_id=p.id AND r.run=p.run
             WHERE ("""+predicate+""") AND r.state='deferred'
@@ -1009,6 +1039,12 @@ class ReportingWorker:
         result["marketMessage"]=self._market_message(result)
         telemetry=self.telemetry
         capture=self.capture
+        # Only a task still owned by the journal worker can explain a
+        # sending receipt. An interrupted or failed-to-record attempt is
+        # not a routine in-flight upload.
+        result["deliveryInFlight"]=bool(capture is not None and
+            getattr(capture,"delivery_future",None) is not None and
+            getattr(capture,"delivery_claim",None) is not None)
         active=bool(telemetry is not None and capture is not None and capture.active
                     and not capture.send_blocked and capture._delivery_allowed()
                     and not self.stopping.is_set() and not self.update_stopping.is_set()

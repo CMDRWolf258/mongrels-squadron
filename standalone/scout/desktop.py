@@ -1249,6 +1249,10 @@ class Desktop:
                 "journal_commander_changed":"Journal commander changed; review required.",
                 "journal_timestamp_invalid":"Journal timestamp invalid; review required."}
             return "Reporting paused: "+friendly.get(reason,str(reason))+suffix
+        receipts=runtime.get("receipts")
+        deferred=receipts.get("deferred") if isinstance(receipts,dict) else None
+        if type(deferred) is int and deferred>0:
+            return "Reporting active · queued delivery will retry automatically."+suffix
         return "Reporting active · "+str(runtime.get("status","capturing"))+suffix
 
     @staticmethod

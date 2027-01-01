@@ -272,6 +272,138 @@ with TemporaryDirectory() as tmp:
         assert inspect_live_outbox(root/"fixture-only")["status"]=="not_created"
 print("Separate live outbox, pre-request retry and restart reconciliation guard passed")
 
+# Extended transport outages must not exhaust the retry budget for a
+# provably unsent report. The real HTTPS adapter is mocked at the socket
+# boundary: no POST is attempted until the network actually recovers.
+from datetime import timedelta
+from report_delivery import MAX_ATTEMPTS
+with TemporaryDirectory() as tmp:
+    root=Path(tmp)
+    path=root/"Journal.2026-12-13T100000.01.log"
+    append(path,event("Fileheader",part=1,gameversion="4.0"),
+        event("LoadGame",Commander="Pilot",GameMode="Solo"),
+        event("Location",StarSystem="Diaba",SystemAddress=123,Docked=True,StationName="Port",
+              StationType="Coriolis",StationFaction={"Name":"Mongrels"},MarketID=42))
+    clock=[datetime(2026,12,13,10,0,5,tzinfo=timezone.utc)]
+    factory=Mock()
+    conn=factory.return_value
+    conn.connect.side_effect=TimeoutError("fixture offline")
+    response=conn.getresponse.return_value
+    response.getheader.return_value="application/json"
+    response.status=200
+    response.read.return_value=b'{"ok":true,"accepted":true,"received":1,"normalized":1,"excluded":0,"rejected":0}'
+    with patch("live_reporting.LIVE_RELEASE_ENABLED",True),patch("live_reporting._get",return_value=({"status":"ok"},{"ownerId":"test-owner","commander":"Pilot"})):
+        def reopen(resume):
+            reader=JournalReader(root,shadow_surveyor=Shadow())
+            transport=WebsiteTransport("mscout_"+"x"*43,"Pilot",handoff_confirmed=True,connection_factory=factory)
+            cap=LiveDeliveryCapture(root/"prefs",lambda:clock[0],transport=transport,resume_pending=resume)
+            try:
+                cap.arm(reader,reader.poll())
+            except BaseException:
+                cap.close()
+                raise
+            return cap,reader
+        cap,reader=reopen(False)
+        clock[0]+=timedelta(seconds=5)
+        append(path,event("RedeemVoucher",6,Type="bounty",Amount=200,Faction="Mongrels"),
+            event("RedeemVoucher",7,Type="bounty",Amount=300,Faction="Mongrels"))
+        reader.poll()
+        report=cap.connection.execute("SELECT id,run,payload_hash,payload FROM reports ORDER BY rowid LIMIT 1").fetchone()
+        for attempt in range(1,MAX_ATTEMPTS+4):
+            assert cap.tick_delivery()=="deferred",attempt
+            conn.request.assert_not_called()
+            count=conn.connect.call_count
+            deadline=int(clock[0].timestamp())+min(300,35*2**(attempt-1))
+            assert cap.connection.execute("SELECT attempt,state,next_attempt,reason FROM receipts WHERE report_id=?",(report[0],)).fetchone()==(
+                attempt,"deferred",deadline,"connection_not_sent")
+            assert cap.summary()["outboxStates"]=={"deferred":1,"pending":1}
+            assert not cap.send_blocked
+            if attempt==MAX_ATTEMPTS+1:
+                cap.close()
+                cap,reader=reopen(True)
+                assert cap.summary()["outboxStates"]=={"deferred":1,"pending":1}
+            clock[0]=datetime.fromtimestamp(deadline-1,tz=timezone.utc)
+            assert cap.tick_delivery() in ("paced","idle")
+            assert conn.connect.call_count==count
+            clock[0]+=timedelta(seconds=1)
+        # A verified server rate limit is also a pre-mutation deferral, even
+        # after the old limit. Its exact deadline must survive restart.
+        conn.connect.side_effect=None
+        response.status=429
+        response.read.return_value=b'{"ok":false,"error":"scout_rate_limit_reached","retryAfterSeconds":600}'
+        assert cap.tick_delivery()=="deferred"
+        deadline=int(clock[0].timestamp())+600
+        assert cap.connection.execute("SELECT state,next_attempt,reason FROM receipts WHERE report_id=?",(report[0],)).fetchone()==("deferred",deadline,"rate_limited")
+        first_request=conn.request.call_args
+        cap.close()
+        cap,reader=reopen(True)
+        clock[0]=datetime.fromtimestamp(deadline-1,tz=timezone.utc)
+        assert cap.tick_delivery()=="idle" and conn.request.call_count==1
+        clock[0]+=timedelta(seconds=1)
+        response.status=200
+        response.read.return_value=b'{"ok":true,"accepted":true,"received":1,"normalized":1,"excluded":0,"rejected":0}'
+        assert cap.tick_delivery()=="acknowledged" and conn.request.call_count==2
+        assert conn.request.call_args==first_request
+        assert cap.connection.execute("SELECT id,run,payload_hash,payload FROM reports WHERE id=?",(report[0],)).fetchone()==report
+        clock[0]+=timedelta(seconds=35)
+        assert cap.tick_delivery()=="acknowledged" and conn.request.call_count==3
+        assert json.loads(conn.request.call_args.kwargs["body"])["events"][0]["amount"]==300
+        cap.close()
+        assert inspect_live_outbox(root/"prefs")["states"]=={"acknowledged":2}
+        # Old versions permanently reviewed this exact pre-POST condition.
+        # Model two preserved reports, one known not sent and one ambiguous.
+        cap,reader=reopen(False)
+        clock[0]+=timedelta(seconds=1)
+        append(path,*[{"event":"RedeemVoucher","timestamp":clock[0].isoformat(),
+                      "Type":"bounty","Amount":amount,"Faction":"Mongrels"} for amount in (400,500)])
+        reader.poll()
+        rows=cap.connection.execute("SELECT id,run,payload_hash FROM reports WHERE run=? ORDER BY rowid",(cap.run,)).fetchall()
+        assert len(rows)==2
+        cap.connection.executemany("INSERT INTO receipts VALUES(?,?,?,'review',0,?)",
+            [(rows[0][0],rows[0][1],MAX_ATTEMPTS,"connection_retry_limit"),
+             (rows[1][0],rows[1][1],1,"transport_outcome_unknown")])
+        cap.close()
+        for resume,owner in ((False,"test-owner"),(True,"other-owner"),(True,"test-owner")):
+            with patch("live_reporting._get",return_value=({"status":"ok"},{"ownerId":owner,"commander":"Pilot"})):
+                try:
+                    reopen(resume)
+                    raise AssertionError("Legacy review bypassed a required reconciliation")
+                except PermissionError:
+                    pass
+        reviewer=WebsiteTransport("mscout_"+"x"*43,"Pilot",handoff_confirmed=True,connection_factory=factory)
+        pending=review_live_reports(root/"prefs",reviewer,root)
+        assert {r["reason"] for r in pending}=={"connection_retry_limit","transport_outcome_unknown"}
+        # Explicit abandonment is a fixture decision, not a replay or a
+        # server acknowledgment. Only the provably-unsent row can be resumed.
+        reconcile_live_report(root/"prefs",reviewer,root,rows[1][0],rows[1][2],"operator_abandoned",confirmed=True)
+        reviewer.close()
+        cap,reader=reopen(True)
+        assert cap.connection.execute("SELECT attempt,state,reason FROM receipts WHERE report_id=?",(rows[0][0],)).fetchone()==(
+            MAX_ATTEMPTS,"deferred","connection_not_sent")
+        assert cap.tick_delivery()=="idle" and conn.request.call_count==3
+        clock[0]+=timedelta(seconds=35)
+        assert cap.tick_delivery()=="acknowledged" and conn.request.call_count==4
+        assert json.loads(conn.request.call_args.kwargs["body"])["events"][0]["amount"]==400
+        assert cap.summary()["outboxStates"]=={"acknowledged":3,"operator_abandoned":1}
+        # After a long offline period, a TLS failure remains a security stop;
+        # an exception once POST is attempted remains an ambiguous mutation.
+        import ssl
+        guard_factory=Mock()
+        guard_conn=guard_factory.return_value
+        guard_transport=WebsiteTransport("mscout_"+"x"*43,"Pilot",handoff_confirmed=True,connection_factory=guard_factory)
+        guard_conn.connect.side_effect=ssl.SSLError("fixture TLS refusal")
+        decision=DeliveryCapture._send_claim(guard_transport,"activity",json.loads(report[3]),8)
+        assert (decision.outcome,decision.reason)==("review","transport_security_unverified")
+        guard_conn.request.assert_not_called()
+        guard_conn.connect.side_effect=None
+        guard_conn.request.side_effect=TimeoutError("fixture ambiguous POST")
+        decision=DeliveryCapture._send_claim(guard_transport,"activity",json.loads(report[3]),8)
+        assert (decision.outcome,decision.reason)==("review","transport_outcome_unknown")
+        guard_conn.request.assert_called_once()
+        guard_transport.close()
+        cap.close()
+print("Extended provably-unsent outage, exact rate-limit deadline, owner restart, legacy recovery and ordered delivery passed")
+
 
 # Desktop worker cannot activate from the development reader even with a
 # test-only release gate. A disabled runtime creates no database or network.
@@ -637,6 +769,7 @@ with TemporaryDirectory() as tmp:
             assert bridge.state is not None and bridge.record_hud_receipt(bridge.session)
             session=bridge.session
             assert cap.summary()["outboxStates"]=={"sending":1}
+            assert worker.summary()["deliveryInFlight"] is True
             for second in range(2,81):
                 ticks[0]=float(second)
                 _,snap=Desktop.read(reader,root,reporting=worker)
@@ -654,6 +787,7 @@ with TemporaryDirectory() as tmp:
             worker.begin_update_stop()
             release.set()
             assert cap.finish_delivery(wait=True)=="acknowledged"
+            assert worker.summary()["deliveryInFlight"] is False
             _,snap=Desktop.read(reader,root,reporting=worker)
             assert cap.summary()["outboxStates"]=={"acknowledged":1,"pending":1}
             assert conn.request.call_count==1
@@ -700,7 +834,9 @@ with TemporaryDirectory() as tmp:
         payload={"id":key}
         db.execute("INSERT INTO reports VALUES(?,?,?,?,?)",(key,"r",kind,canonical(payload),digest(payload)))
     db.execute("INSERT INTO receipts VALUES('a','r',1,'deferred',100,'rate_limited')")
-    assert cap._claim(99) is None
+    db.execute("INSERT INTO receipts VALUES('b','r',1,'deferred',105,'connection_not_sent')")
+    assert cap._claim(99) is None and cap._claim(100) is None
+    db.execute("DELETE FROM receipts WHERE report_id='b'")
     first=cap._claim(100)
     assert first[0]=="a"
     db.execute("UPDATE receipts SET state='acknowledged' WHERE report_id='a'")

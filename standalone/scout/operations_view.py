@@ -164,6 +164,7 @@ def recovery_rows(services,*,fresh,current,bridge_open,feed,raven,review,observe
         "Stop and drain reporting before reviewing uncertain reports; verify receipts on the website. Do not resend them." if review is not None and review>0 else
         "This build cannot report; use a trusted reporting candidate only after the explicit handoff." if website=="Read-only build" else
         "Allow the ownership transition to finish." if website in ("Starting","Stopping") else
+        "Allow the scheduled retry; check network access if delivery remains deferred. No manual resend." if website=="Retry scheduled" else
         "Check the Reporting page and the current journal; review any unresolved reports before a manual handoff." if website=="Paused" else
         "Optional: verify the standalone website identity and complete the explicit reporting handoff." if website=="Not started" else
         "Local writer is active; use website receipts to confirm delivery.")
@@ -237,8 +238,13 @@ def project(snapshot,bridge,*,bridge_open=False,reporting_capable=False,age=None
     if not fresh or not isinstance(counts,dict):
         pending=review=ack=None
     else:
-        pending=sum(counts.get(k,0) for k in ("pending","retry"))
-        review=sum(v for k,v in counts.items() if k not in ("pending","retry","acknowledged","operator_confirmed_received","operator_abandoned"))
+        # A durable deferred receipt is queued, not an uncertain write.
+        # A sending receipt belongs to an in-flight task only while the
+        # live capture owns the outbox; after an interruption it needs review.
+        queued=("pending","retry","deferred")
+        owned_sending=min(counts.get("sending",0),1) if runtime.get("deliveryInFlight") is True else 0
+        pending=sum(counts.get(k,0) for k in queued)+owned_sending
+        review=sum(v for k,v in counts.items() if k not in queued+("acknowledged","operator_confirmed_received","operator_abandoned"))-owned_sending
         ack=counts.get("acknowledged",0)
     if not fresh:
         journal=service("Journal","Waiting","muted","No recent reader result")
@@ -267,7 +273,10 @@ def project(snapshot,bridge,*,bridge_open=False,reporting_capable=False,age=None
     elif reporting_action in ("start","stop"):
         website=service("Website reporting","Starting" if reporting_action=="start" else "Stopping","warn","Ownership transition in progress")
     elif runtime.get("reportingEnabled") is True and current:
-        website=service("Website reporting","Active","good","Qualified local writer; see receipts")
+        deferred=count(mapping(runtime.get("receipts")).get("deferred"))
+        website=(service("Website reporting","Retry scheduled","muted",
+                        "Reports retained locally; delivery retries automatically")
+                 if deferred else service("Website reporting","Active","good","Qualified local writer; see receipts"))
     elif runtime:
         website=service("Website reporting","Activity paused" if runtime.get("marketReportingEnabled") else "Paused","warn",
             "Direct markets active; activity needs review" if runtime.get("marketReportingEnabled") else human(runtime.get("status"),"Review reporting"))
