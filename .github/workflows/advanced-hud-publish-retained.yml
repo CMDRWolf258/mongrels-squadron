@@ -5,6 +5,7 @@ on:
     paths:
       - 'docs/advanced-hud-build331-reopen.json'
       - 'docs/advanced-hud-build331-publish-request.json'
+      - 'scripts/advanced_hud_release331.py'
   workflow_dispatch:
     inputs:
       mode:
