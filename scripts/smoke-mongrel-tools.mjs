@@ -12,13 +12,26 @@ function release(kind,seq,hex,opts={}){
   return {tag_name:tag,prerelease:true,draft:false,published_at:'2026-12-20T17:00:00Z',body:name+' build sequence: '+seq+'\n'+name+' commit: '+commit+'\n'+(hud?'Advanced HUD distribution: approved\nWindows publisher review: unsigned-and-reviewed\n':''),
     assets:(hud?hudNames:scoutNames).map(name=>({name,state:'uploaded',browser_download_url:'https://github.com/'+repo+'/releases/download/'+tag+'/'+name,size:100,digest:'sha256:'+'d'.repeat(64)})),...opts};
 }
-const older=release('scout',41,'a'),newer=release('scout',42,'b'),hud=release('hud',110,'c');
+const older=release('scout',41,'a'),newer=release('scout',42,'b');
+const sealedCommit="cb8f91a5517959d04647269b02ce5280ec2db0fb";
+const sealedTag='mongrel-hud-advanced-'+sealedCommit.slice(0,12);
+const sealedAssets={"MongrelHUDAdvanced-ThirdPartyNotices.zip": {"digest": "sha256:35fa071665b55f4bde591b751ee0a8f2e26b2950549d3bb17d6d5ae09bf4d6be", "size": 3621939}, "MongrelHUDAdvanced-Windows.zip": {"digest": "sha256:466a4c17905d8635bd3369cc7bb5147a806f4489330bba84bbf84223a39a6425", "size": 315914695}, "MongrelHUDAdvancedSetup.exe": {"digest": "sha256:b9f32f504d40018447e8e846ee94b1ba706382dee0b6fe9a12f4fe9f8236562d", "size": 12820280}, "advanced-public-receipt.json": {"digest": "sha256:940e1f488e2bd873a5c82442e1bdcc862470b7c4c86113dc41f4dbda75899043", "size": 832}};
+const hud=release('hud',331,'c',{tag_name:sealedTag,
+  body:'Advanced HUD build sequence: 331\nAdvanced HUD commit: '+sealedCommit+'\nAdvanced HUD distribution: approved\nWindows publisher review: unsigned-and-reviewed\n',
+  assets:hudNames.map(name=>({name,state:'uploaded',browser_download_url:'https://github.com/'+repo+'/releases/download/'+sealedTag+'/'+name,...sealedAssets[name]}))});
+const held=release('hud',330,'e');
+const future=release('hud',332,'f');
 const dev=release('scout',900,'d',{tag_name:'mongrel-scout-dev-'+ 'd'.repeat(12)});
 const legacy=release('hud',999,'e',{tag_name:'mongrel-hud-latest',prerelease:false});
 const draft=release('scout',1000,'f',{draft:true});
 const index=[hud,older,dev,legacy,draft,newer];
 assert.equal(selectToolRelease(index,'scout').sequence,42);
-assert.equal(selectToolRelease(index,'hud').sequence,110);
+assert.equal(selectToolRelease(index,'hud').sequence,331);
+assert.equal(selectToolRelease([held],'hud'),null,'Never serve held or older Builds even with an approval marker');
+assert.equal(selectToolRelease([hud,held],'hud').sequence,331);
+assert.equal(selectToolRelease([hud,future],'hud').sequence,332);
+assert.equal(selectToolRelease([hud,{...future,assets:[]}],'hud'),null,'Never fall back after a newer invalid build');
+assert.equal(selectToolRelease([{...hud,assets:[{...hud.assets[0],digest:'sha256:'+'0'.repeat(64)},...hud.assets.slice(1)]}],'hud'),null,'Build 331 seal is mandatory');
 assert.equal(selectToolRelease(index,'scout').supporting,newer.assets[1].browser_download_url);
 assert.equal(selectToolRelease(index,'hud').download,hud.assets[0].browser_download_url);
 assert.equal(selectToolRelease([older,{...newer,assets:[]}],'scout'),null,'Never downgrade silently when the highest candidate is incomplete');
@@ -35,15 +48,17 @@ globalThis.fetch=async url=>{lookups++;assert.equal(url,RELEASE_INDEX);return Re
 const request=(query='')=>onRequestGet({request:new Request('https://example.test/api/downloads/mongrel-tools'+query)});
 try{
   const manifest=await request();assert.equal(manifest.status,200);
-  const data=await manifest.json();assert.equal(data.scout.sequence,42);assert.equal(data.hud,null);assert.equal(data.hudHold,'security-review');
+  const data=await manifest.json();assert.equal(data.scout.sequence,42);assert.equal(data.hud.sequence,331);
   const sc=await request('?product=scout');assert.equal(sc.status,302);assert.equal(sc.headers.get('Location'),newer.assets[0].browser_download_url);
-  const heldBefore=lookups;
-  for(const product of ['hud','hud-notes','hud-notices']){const hu=await request('?product='+product);assert.equal(hu.status,503);assert.equal(hu.headers.get('Location'),null);assert.match(await hu.text(),/antivirus/i);}
-  assert.equal(lookups,heldBefore,'A held HUD link must not look up or redirect to a release');
+  for(const [product,destination] of [['hud',data.hud.download],['hud-notes',data.hud.release],['hud-notices',data.hud.supporting]]){const hu=await request('?product='+product);assert.equal(hu.status,302);assert.equal(hu.headers.get('Location'),destination);}
+  globalThis.fetch=async()=>Response.json([held,newer]);
+  const paused=await request('?product=hud');assert.equal(paused.status,503);assert.equal(paused.headers.get('Location'),null);
+  globalThis.fetch=async()=>Response.json(index);
   const checksum=await request('?product=scout-checksum');assert.equal(checksum.headers.get('Location'),data.scout.supporting);
   const before=lookups;assert.equal((await request('?product=evil')).status,400);assert.equal(lookups,before);
   globalThis.fetch=async()=>new Response('rate limited',{status:429});
-  const fallback=await request();assert.equal(fallback.status,200);const safeFallback=await fallback.json();assert.equal(safeFallback.source,'last-verified');assert.equal(safeFallback.hud,null);assert.equal(safeFallback.hudHold,'security-review');
+  const fallback=await request();assert.equal(fallback.status,200);const safeFallback=await fallback.json();assert.equal(safeFallback.source,'last-verified');assert.deepEqual(safeFallback.hud,LAST_VERIFIED_RELEASES.hud);assert.equal(safeFallback.hud.sequence,331);assert.equal(safeFallback.hud.sha256,sealedAssets['MongrelHUDAdvancedSetup.exe'].digest.slice(7));
+  const fallbackHud=await request('?product=hud');assert.equal(fallbackHud.status,302);assert.equal(fallbackHud.headers.get('Location'),LAST_VERIFIED_RELEASES.hud.download);
   const fallbackDownload=await request('?product=scout');assert.equal(fallbackDownload.status,302);assert.equal(fallbackDownload.headers.get('Location'),LAST_VERIFIED_RELEASES.scout.download);
   globalThis.fetch=async()=>Response.json([dev,legacy]);
   assert.equal((await request('?product=hud')).status,503);
@@ -51,10 +66,9 @@ try{
 }finally{globalThis.fetch=savedFetch;}
 const read=path=>readFileSync(path,'utf8');
 const tools=read('mongrel-tools/index.html'),legacyPage=read('mongrel-tools/legacy/index.html');
-assert.doesNotMatch(tools,/href="[^"]*product=hud/);
-assert.match(tools,/data-tool-download="hud" disabled/);
-assert.match(read('js/mongrel-tools.js'),/const products=\['scout'\]/);
-for(const value of ['Mongrel Scout','Mongrel Advanced HUD','Reporting candidate','Reporting starts disabled','LAPTOP-TEST.md','owner-bound','Never share the token','Do not use both reporters','/mongrel-tools/legacy/','product=scout','HUD setup paused','product=scout-checksum','antivirus detection','/member/#mongrel-scout-setup','mongrel-hud.local:43858/'])assert.ok(tools.includes(value),value);
+assert.match(tools,/data-tool-download="hud" href="\/api\/downloads\/mongrel-tools\?product=hud"/);
+assert.match(read('js/mongrel-tools.js'),/const products=\['scout','hud'\]/);
+for(const value of ['Mongrel Scout','Mongrel Advanced HUD','Reporting candidate','Reporting starts disabled','LAPTOP-TEST.md','owner-bound','Never share the token','Do not use both reporters','/mongrel-tools/legacy/','product=scout','product=hud','product=scout-checksum','Build 330 remains withdrawn','/member/#mongrel-scout-setup','mongrel-hud.local:43858/'])assert.ok(tools.includes(value),value);
 for(const value of ['/api/downloads/mongrel-scout','/api/downloads/mongrel-hud','/downloads/mongrel-scout/README.md','/downloads/mongrel-hud/README.md','Never enable both reporting systems together','Get EDMC'])assert.ok(legacyPage.includes(value),value);
 for(const path of ['member/index.html','js/member-dashboard.js','wolf-bgs/index.html','operations/index.html','scout-jobs/index.html']){
   const content=read(path);assert.match(content,/\/mongrel-tools\//);

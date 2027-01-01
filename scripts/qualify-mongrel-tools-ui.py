@@ -20,7 +20,7 @@ def offer(product, seq, tag):
             "download": GITHUB+"download/"+tag+"/"+asset, "release": GITHUB+"tag/"+tag,
             "supporting": GITHUB+"download/"+tag+"/"+(asset+".sha256" if product=="scout" else "MongrelHUDAdvanced-ThirdPartyNotices.zip")}
 MANIFEST = {"scout": offer("scout", 214, "mongrel-scout-rc-"+"a"*12),
-            "hud": offer("hud", 110, "mongrel-hud-advanced-"+"b"*12)}
+            "hud": offer("hud", 331, "mongrel-hud-advanced-cb8f91a55179")}
 CHECK = """<script>
 window.addEventListener('load',()=>{
   const check=()=>{
@@ -29,10 +29,9 @@ window.addEventListener('load',()=>{
     const fit=root.scrollWidth<=innerWidth+1;
     const links=legacy?!!document.querySelector('a[href="/api/downloads/mongrel-scout"]')&&!!document.querySelector('a[href="/api/downloads/mongrel-hud"]'):
       document.querySelector('[data-tool-download="scout"]')?.href.startsWith('https://github.com/CMDRWolf258/mongrels-squadron/releases/download/')&&
-      document.querySelector('[data-tool-download="hud"]')?.disabled===true&&
-      !document.querySelector('[data-tool-download="hud"]')?.hasAttribute('href')&&
-      !document.querySelector('[data-tool-release="hud"]')&&
-      document.querySelector('[data-tool-status="hud"]')?.textContent.includes('antivirus detection');
+      document.querySelector('[data-tool-download="hud"]')?.href.includes('/mongrel-hud-advanced-cb8f91a55179/MongrelHUDAdvancedSetup.exe')&&
+      !!document.querySelector('[data-tool-release="hud"]')?.href.includes('/mongrel-hud-advanced-cb8f91a55179')&&
+      document.querySelector('[data-tool-status="hud"]')?.textContent.includes('Build 331');
     const cards=[...document.querySelectorAll('.tool-card')];
     const inside=cards.length===2&&cards.every(card=>{const r=card.getBoundingClientRect();return r.left>=0&&r.right<=innerWidth+1&&r.width>100;});
     const nav=!!document.querySelector('[data-nav] a[href$="mongrel-tools/"]');
