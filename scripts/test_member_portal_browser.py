@@ -937,8 +937,10 @@ def verify_mixed_suppliers(browser,url,size,out):
     requests=[];fail_gold=[True]
     now=datetime.now(timezone.utc)
     def observation(commodity,id,station,stock,price):
-        return {"commodity":commodity,"marketId":id,"stationName":station,"systemName":"Supplier System","stationType":"Orbis Starport",
-                "carrier":False,"qualifies":True,"maxLandingPadSize":3,"supply":stock,"buyPrice":price,"distanceLy":10,
+        system,x={"a":("Steel System",10),"b":("Titanium System",11),"c":("Both System",12)}.get(id,("Silver System",15))
+        return {"commodity":commodity,"marketId":id,"stationName":station,"systemName":system,"stationType":"Orbis Starport",
+                "carrier":False,"qualifies":True,"maxLandingPadSize":3,"supply":stock,"buyPrice":price,"distanceLy":x,
+                "systemX":x,"systemY":0,"systemZ":0,"systemCoordsSource":"spansh","systemAddress":str(x),
                 "distanceFromSystem":"Diaba","observedAt":(now-timedelta(minutes=5)).isoformat(),"source":"Synthetic"}
     def response(request):
         args={k:v[0] for k,v in parse_qs(urlparse(request.url).query).items()}
@@ -968,9 +970,52 @@ def verify_mixed_suppliers(browser,url,size,out):
     expect(op.locator("[data-mixed-summary]")).to_contain_text("60 t not allocated")
     expect(op.locator("[data-mixed-coverage]")).to_contain_text("Limited/partial result")
     expect(op.locator("[data-mixed-retry]")).to_be_visible()
+    # Build against the selected proposal without any further market requests.
+    op.locator("[data-mixed-choice]").select_option("price")
+    itinerary=op.locator("[data-mixed-itinerary]")
+    build=itinerary.locator("[data-itinerary-build]")
+    route_status=itinerary.locator("[data-itinerary-status]")
+    route_groups=itinerary.locator("[data-itinerary-groups]")
+    route_comparison=itinerary.locator("[data-itinerary-comparison]")
+    itinerary.locator("[data-itinerary-name]").fill("Return Hub")
+    for coord in ("x","y","z"):
+        itinerary.locator(f"[data-itinerary-{coord}]").fill("0")
+    build.click()
+    expect(route_status).to_contain_text("22 ly total")
+    expect(route_status).to_contain_text("60 t remains unallocated")
+    expect(route_comparison).to_contain_text("42 ly total geometric distance")
+    expect(route_groups).to_contain_text("Steel 600 t")
+    expect(route_groups).to_contain_text("Titanium 400 t")
+    expect(route_groups.locator(".operation-card")).to_have_count(1)
+    assert len(requests)==4
+    p.evaluate("""() => Object.defineProperty(navigator, 'clipboard', {configurable:true,value:{writeText:async text=>{window.copiedItinerary=text;}}})""")
+    itinerary.locator("[data-itinerary-copy]").click()
+    expect(itinerary.locator("[data-itinerary-copy-status]")).to_contain_text("copied")
+    copied=p.evaluate("window.copiedItinerary")
+    assert "Steel Depot / Steel System: Steel 600 t" in copied and "Titanium Depot / Titanium System: Titanium 400 t" in copied,copied
+    # Without complete coordinates use quantity-only grouping, never fake ly.
+    itinerary.locator("[data-itinerary-x]").fill("")
+    expect(route_groups).to_be_empty()
+    build.click()
+    expect(route_status).to_contain_text("Quantity-only grouping")
+    expect(route_comparison).to_contain_text("Geometric distance unavailable")
+    itinerary.locator("[data-itinerary-name]").fill("Steel System")
+    for coord in ("x","y","z"):
+        itinerary.locator(f"[data-itinerary-{coord}]").fill("")
+    build.click()
+    expect(route_status).to_contain_text("2 ly total")
+    assert p.evaluate("document.documentElement.scrollWidth<=innerWidth+2")
+    itinerary.screenshot(path=str(out/f"mixed-itinerary-{size[0]}.png"),animations="disabled")
+    # Changing purchase proposal or starting another search batch invalidates
+    # the calculated itinerary without silently recomputing it.
+    op.locator("[data-mixed-choice]").select_option("consolidated")
+    expect(route_groups).to_be_empty()
+    build.click()
+    expect(route_groups).to_contain_text("Both Depot")
     search.click()
     expect(search).to_have_text("Refresh supplier search")
     assert len(requests)==5
+    expect(route_groups).to_be_empty()
     fail_gold[0]=False
     op.locator("[data-mixed-retry]").click()
     expect(op.locator("[data-mixed-retry]")).to_be_hidden()

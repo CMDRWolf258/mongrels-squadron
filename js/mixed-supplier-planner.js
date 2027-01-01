@@ -114,7 +114,7 @@
     const consolidated=choices.filter(p=>c.rows.every(r=>p.remaining.get(r.id)===cheapest.remaining.get(r.id)))
       .sort((a,b)=>a.suppliers.length-b.suppliers.length||a.loads-b.loads||cm(a.cost,b.cost))[0];
     const improved=consolidated.suppliers.length<cheapest.suppliers.length||consolidated.loads<cheapest.loads;
-    return {cheapest,consolidated,improved,readings,conflicts};
+    return {cheapest,consolidated,improved,readings,conflicts,stations};
   }
   function connect(root,getInput){
     if(!root||!globalThis.MongrelCommoditySourcing)return null;
@@ -125,6 +125,7 @@
     if(![radius,age,search,stop,retry,status,coverage,comparison,choice,summary,list,pages,prev,nextPage,pageStatus].every(Boolean))return null;
     root.hidden=false;
     let current=null,signature='',snapshots=new Map(),generation=0,running=false,controller=null,notice='',page=0,reportCache=null;
+    const itinerary=globalThis.MongrelMixedPickupItinerary?.connect($('[data-mixed-itinerary]'),()=>{reportCache=null;sync();});
     function cancel(){generation++;controller?.abort();controller=null;running=false;}
     function sync(){
       const input=getInput(),c=context(input.raw,input.plan,input.hold,input.dirty,radius.value,age.value);
@@ -139,7 +140,7 @@
       coverage.replaceChildren();comparison.replaceChildren();list.replaceChildren();summary.textContent='';
       choice.parentElement.hidden=true;pages.hidden=true;stop.hidden=!running;retry.hidden=running||!failed().length;
       search.disabled=running||!current||!!current.error;
-      if(!current||current.error){search.textContent='Find combined suppliers';status.textContent=current?.error||'Confirm the operation first.';return;}
+      if(!current||current.error){search.textContent='Find combined suppliers';status.textContent=current?.error||'Confirm the operation first.';itinerary?.set(null);return;}
       const remaining=pending().length;
       search.textContent=!snapshots.size?'Find combined suppliers':remaining?'Search next '+Math.min(BATCH,remaining):'Refresh supplier search';
       const total=current.rows.reduce((n,r)=>n+r.target,0);
@@ -147,7 +148,7 @@
         snapshots.size+'/'+current.rows.length+' commodity searches attempted · '+fmt(total)+' t eligible for market sourcing.'+
         (current.excluded?' '+fmt(current.excluded)+' t not eligible for market purchases.':'')+
         (remaining>0?' Up to '+BATCH+' explicit searches per batch.':'');
-      if(!snapshots.size)return;
+      if(!snapshots.size){itinerary?.set(null);return;}
       const report=reportCache||(reportCache=compare(current,snapshots)),p=choice.value==='price'?report.cheapest:report.consolidated;
       for(const row of current.rows){
         const read=report.readings.get(row.id),card=el('div','operation-card');
@@ -156,6 +157,7 @@
         coverage.append(card);
       }
       if(report.conflicts)status.textContent+=' '+report.conflicts+' conflicting station identities excluded.';
+      itinerary?.set({proposal:p,hold:current.hold,near:current.near,stations:report.stations,running,scope:signature+'|'+choice.value});
       if(!p.assigned){comparison.append(el('p','wmm-muted','No qualifying quantities allocated from the results received so far.'));return;}
       const card=(name,plan,extra)=>{
         const e=el('article','operation-card');
