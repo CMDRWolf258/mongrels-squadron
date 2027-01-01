@@ -379,7 +379,7 @@ tree=ast.parse(source.read_text(encoding="utf-8"))
 constants={"POLL_SECONDS","SCOUT_PRESENTATION_GRACE"}
 nodes=[node for node in tree.body if isinstance(node,ast.Assign)
        and any(isinstance(t,ast.Name) and t.id in constants for t in node.targets)]
-nodes.extend(node for node in tree.body if isinstance(node,ast.FunctionDef) and node.name=="scout_transport_interrupted")
+nodes.extend(node for node in tree.body if isinstance(node,ast.FunctionDef) and node.name in ("scout_transport_interrupted","scout_idle_wait","scout_desktop_status"))
 nodes.extend(method for node in tree.body if isinstance(node,ast.ClassDef) and node.name=="MongrelHudApp"
              for method in node.body if isinstance(method,ast.FunctionDef) and method.name in ("poll_scout","_scout_display_catchup"))
 scope={"time":time,"urllib":urllib,"http":http,"json":json}
@@ -402,11 +402,16 @@ def unavailable_error(code,session_id):
         json.dumps({"ok":False,"error":code,"sessionId":session_id}).encode()))
 c=poll_once(unavailable_error("standalone_journal_catchup",session),3)
 assert c._presentation_pause_until>time.monotonic()
+assert scope["scout_desktop_status"](False,c._scout_wait_kind,c._presentation_pause_until,time.monotonic())=="Scout: RECONNECTING"
 assert poll_once(unavailable_error("standalone_journal_catchup",session),5.1)._presentation_pause_until is None
 assert poll_once(unavailable_error("standalone_journal_catchup","different"),1)._presentation_pause_until is None
-assert poll_once(unavailable_error("standalone_state_unavailable",session),1)._presentation_pause_until is None
+idle=poll_once(unavailable_error("standalone_state_unavailable",session),1)
+assert idle._presentation_pause_until is None
+assert scope["scout_desktop_status"](False,idle._scout_wait_kind,idle._presentation_pause_until,time.monotonic())=="Scout: WAITING FOR LIVE DATA"
 assert poll_once(TimeoutError("test interruption"),3)._presentation_pause_until is not None
 assert poll_once(TimeoutError("test expired"),5.1)._presentation_pause_until is None
 assert poll_once(ConnectionRefusedError("test refusal"),1)._presentation_pause_until is None
-assert poll_once(ValueError("test invalid frame"),1)._presentation_pause_until is None
+invalid=poll_once(ValueError("test invalid frame"),1)
+assert invalid._presentation_pause_until is None
+assert scope["scout_desktop_status"](False,invalid._scout_wait_kind,invalid._presentation_pause_until,time.monotonic())=="Scout: DATA UNAVAILABLE · Check Scout"
 print("Actual HUD state poll: short scoped pause and socket retry, strict telemetry disconnection, hard error and expiry passed.")

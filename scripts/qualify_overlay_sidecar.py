@@ -153,9 +153,14 @@ def main():
                 str(ROOT/"experiments/overlay-renderer/advanced_setup.py")],
                 check=True,timeout=300,cwd=work)
             setup=work/"setup-dist"/"MongrelHUDAdvancedSetup.exe"
+            # Statically check fresh frozen code before executing the setup.
+            routine=os.environ.get("MONGREL_HUD_PUBLIC_RELEASE")=="true"
+            from advanced_hud_routine_release import setup_provenance, validate_provenance, sequence
+            provenance=setup_provenance(setup,commit)
+            validate_provenance(provenance,commit,sha(setup))
             offer=pack_qualification(advanced,hud=candidate,renderer=archive,
                 layout=starter,proof=report,notices=ROOT/"hud-package-notices",
-                commit=commit,sequence=int(os.environ.get("GITHUB_RUN_NUMBER","1")),updater=setup)
+                commit=commit,sequence=sequence() if routine else int(os.environ.get("GITHUB_RUN_NUMBER","1")),updater=setup)
             offer_file=work/"advanced-offer.json"
             offer_file.write_text(json.dumps(offer),encoding="utf-8")
             advanced_root=work/"advanced-installed"
@@ -204,6 +209,7 @@ def main():
             check_installed(Path(args[0]).parent,commit,qualification=True)
             evidence=ROOT/"advanced-frozen-inventory"
             evidence.mkdir(exist_ok=True)
+            (evidence/"routine-setup-provenance.json").write_text(json.dumps(provenance,indent=2),encoding="utf-8")
             (evidence/"build.json").write_text(json.dumps({
                 "commit":commit,"redistributionApproved":False,
                 "artifacts":[frozen_inventory(candidate,evidence),frozen_inventory(setup,evidence)],

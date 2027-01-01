@@ -235,7 +235,20 @@ def install_archive(archive,root,offer,*,import_layout=None,qualification=False,
     versions.mkdir(parents=True,exist_ok=True)
     current=pointer(root)
     previous=current["active"]
-    if previous is not None:
+    if previous == HELD_COMMIT:
+        # The exact incident pointer is sufficient to prohibit launch/rollback.
+        # Do not require the withdrawn files to be intact to replace them:
+        # Defender may already have removed one. Never execute, copy, repair or
+        # reuse any held package bytes. Only a newer full verified offer may
+        # replace the pointer after successful staging and approval.
+        if offer["sequence"] <= HELD_SEQUENCE:
+            raise ValueError("Replacement must be newer than held Build 330")
+        if "delta" in offer:
+            from advanced_delta import is_delta_archive
+            if is_delta_archive(archive,offer):
+                raise ValueError("Held installation requires a complete replacement package")
+        previous=None
+    elif previous is not None:
         old=check_installed(versions/current["active"],current["active"],qualification=qualification)
         if offer.get("sequence",0)<=old["sequence"]:
             raise ValueError("Update is not newer than installed build")
@@ -332,6 +345,7 @@ def launch_arguments(root,*,qualification=False):
     if revision is None:
         raise ValueError("No advanced HUD installed")
     directory=root/"versions"/revision
+    require_not_held({"commit":revision})
     require_not_held(check_installed(directory,revision,qualification=qualification))
     return [str(directory/HUD),"--run","--sidecar-root",str(directory/"sidecar"),
             "--layout",str(root/"studio-layout.json")]
@@ -342,6 +356,7 @@ def verified_updater(root,*,qualification=False):
     revision=pointer(root)["active"]
     if revision is None:raise ValueError("No advanced HUD installed")
     directory=root/"versions"/revision
+    require_not_held({"commit":revision})
     manifest=require_not_held(check_installed(directory,revision,qualification=qualification))
     if UPDATER not in manifest["files"]:raise ValueError("Versioned updater missing")
     return str(directory/UPDATER),manifest["sequence"]
@@ -360,6 +375,8 @@ def rollback(root,*,qualification=False):
     p=pointer(root)
     if p["previous"] is None:
         raise ValueError("No previous advanced HUD version")
+    require_not_held({"commit":p["active"]})
+    require_not_held({"commit":p["previous"]})
     require_not_held(check_installed(root/"versions"/p["previous"],p["previous"],qualification=qualification))
     write_pointer(root,{"schema":1,"active":p["previous"],"previous":p["active"]})
     return launch_arguments(root,qualification=qualification)
