@@ -1,7 +1,5 @@
 (async()=>{
-  // The static hold and the API independently prevent the client-side
-  // GitHub fallback from re-enabling the Advanced HUD installer.
-  const products=['scout'];
+  const products=['scout','hud'];
   const status=(product,message)=>{const node=document.querySelector('[data-tool-status="'+product+'"]');if(node)node.textContent=message;};
   const timeoutFetch=async(url,ms)=>{
     const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),ms);
@@ -10,16 +8,17 @@
   };
   const show=data=>{
     for(const product of products){
-      const release=data[product];
+      const candidate=data[product];
+      const release=product==='hud'&&(!Number.isSafeInteger(candidate?.sequence)||candidate.sequence<331)?null:candidate;
       if(!release){status(product,'Verified build temporarily unavailable. Try again later.');for(const attribute of ['download','release','supporting']){const node=document.querySelector('[data-tool-'+attribute+'="'+product+'"]');if(node){node.removeAttribute('href');node.setAttribute('aria-disabled','true');}}continue;}
-      const date=new Date(release.publishedAt).toLocaleDateString(undefined,{year:'numeric',month:'short',day:'numeric'});
-      status(product,(data.source==='last-verified'?'Last verified build ':'Build ')+release.sequence+' · Published '+date+
+      const date=new Date(release.publishedAt||release.verifiedAt).toLocaleDateString(undefined,{year:'numeric',month:'short',day:'numeric'});
+      status(product,(data.source==='last-verified'?'Last verified build ':'Build ')+release.sequence+(release.publishedAt?' · Published ':' · Verified ')+date+
         (data.source==='last-verified'?' · Live index unavailable':''));
       // Keep the download, notes and checksum paired to one exact published build.
       for(const [attribute,field] of [['download','download'],['release','release'],['supporting','supporting']]){
         const node=document.querySelector('[data-tool-'+attribute+'="'+product+'"]');
         const url=release[field];
-        if(node&&typeof url==='string'&&/^https:\/\/github\.com\/CMDRWolf258\/mongrels-squadron\/releases\/(?:download|tag)\//.test(url)){node.href=url;node.removeAttribute('aria-disabled');}
+        if(node&&typeof url==='string'&&!url.includes('mongrel-hud-advanced-80fe6d61caac')&&/^https:\/\/github\.com\/CMDRWolf258\/mongrels-squadron\/releases\/(?:download|tag)\//.test(url)){node.href=url;node.removeAttribute('aria-disabled');}
       }
     }
   };
