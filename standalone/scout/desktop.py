@@ -891,9 +891,14 @@ class Desktop:
             if hasattr(self,"eddn_extra_button"):
                 self.eddn_extra_button.configure(text="Disable extra observations" if public["extra"] else "Enable extra observations",
                     state="normal" if public["enabled"] else "disabled")
-                receipt=("Commodity market · "+public["marketStation"]+" · "+public["marketStatus"]+
-                         " · Observed "+public["marketObserved"]) if public["marketStatus"] else ""
-                self.eddn_market.set(receipt)
+                receipts=[]
+                if public["enabled"]:
+                    for key,title in (("market","Commodity market"),("shipyard","Shipyard"),("outfitting","Outfitting")):
+                        status=public[key+"Status"]
+                        station=public[key+"Station"]
+                        receipts.append(title+(" · "+station if station else "")+" · "+
+                            (status+" · Observed "+public[key+"Observed"] if status else "Waiting for game panel"))
+                self.eddn_market.set("\n".join(receipts))
             if hasattr(self,"eddn_codex_button"):
                 self.eddn_codex_button.configure(text="Disable Codex sharing" if public["codex"] else "Enable Codex sharing",
                     state="normal" if public["enabled"] else "disabled")

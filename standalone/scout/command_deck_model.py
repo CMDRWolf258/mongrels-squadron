@@ -109,9 +109,11 @@ def frame(snapshot,bridge,*,age,bridge_open=False,reporting_capable=False,report
         connection_state["eddn"]["codex"]=public["enabled"] and public.get("codex") is True
         if connection_state["eddn"]["codex"]:
             connection_state["eddn"].update({k:label(public.get(k)) for k in ("codexStatus","codexObserved")})
-        if public["enabled"] and public.get("marketStatus"):
-            connection_state["eddn"].update({k:label(public.get(k)) for k in
-                                              ("marketStatus","marketStation","marketObserved")})
+        if public["enabled"]:
+            for panel in ("market","shipyard","outfitting"):
+                if public.get(panel+"Status"):
+                    connection_state["eddn"].update({k:label(public.get(k)) for k in
+                        (panel+"Status",panel+"Station",panel+"Observed")})
         connection_state["eddn"].update(status=label(public.get("status")),lastSuccess=label(public.get("lastSuccess")),
             **{k:public[k] for k in ("sent","pending","dropped") if type(public.get(k)) is int and 0<=public[k]<=10**9})
     from hud_application import STATUS_MESSAGES

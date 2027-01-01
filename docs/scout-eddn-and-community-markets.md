@@ -113,6 +113,18 @@ every legacy EDMC command-line consumer has not been established.
 
 Source for the two sidecar formats: [Frontier Player Journal guide](https://hosting.zaonce.net/community/journal/v31/Journal_Manual_v31.pdf).
 
+## Check station-service delivery
+
+Scout → Connections → Community data (EDDN) keeps separate receipts for
+Commodity market, Shipyard and Outfitting. Open the corresponding in-game
+panel while docked. Each receipt identifies the latest observed station,
+observation time and delivery state (including waiting for the sidecar,
+sending, accepted, retry, rejection or a missed visit). A different report
+type or a late response to an older observation cannot mark a newer panel
+as accepted. Receipts describe direct journal panel reports only, not private
+website inventory or automatic Frontier docking reports. They remain
+session-local and are cleared when public sharing is disabled.
+
 ## Check a commodity report
 
 In Scout → Connections → Community data (EDDN), look at **Commodity market**.
