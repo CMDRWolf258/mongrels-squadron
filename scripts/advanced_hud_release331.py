@@ -117,21 +117,34 @@ def validate_draft(row, wanted, *, allow_empty=False):
 
 
 def prepare():
+    """Reconcile the draft already created by the first approved workflow.
+
+    The first create command returned success but immediate list observation
+    did not return the new draft. Never create a second draft on recovery.
+    """
     require(not REQUEST.exists(),'publication request already recorded; refuse another draft')
     plan,_,_=reviewed_context()
-    release_history()
-    check_tag(must_exist=False)
-    # Empty draft only, created AFTER exact candidate review and explicit owner
-    # approval. No public approval marker and no API upload of any binary here.
-    release.gh('release','create',TAG,'--repo',REPO,'--target',SOURCE,'--draft','--prerelease','--latest=false',
-               '--title',DRAFT_NAME,'--notes',DRAFT_BODY)
     pages=api('--paginate','--slurp',f'repos/{REPO}/releases?per_page=100')
-    rows=[x for page in pages for x in page if isinstance(x,dict) and x.get('tag_name')==TAG]
-    require(len(rows)==1,'created draft could not be uniquely located')
-    validate_draft(rows[0],plan['measurement']['assets'],allow_empty=True)
-    print('Private staging draft created; no assets or public approval marker. Draft ID:',rows[0]['id'])
-    print('Draft URL:',rows[0].get('html_url',''))
-
+    require(isinstance(pages,list) and pages and all(isinstance(p,list) for p in pages),'invalid release history')
+    rows=[x for page in pages for x in page if isinstance(x,dict)
+          and (x.get('tag_name')==TAG or x.get('name')==DRAFT_NAME)]
+    require(len(rows)<=1,'multiple matching release rows; stop')
+    if not rows:
+        # A newly created draft may be omitted from a release index. Query the
+        # exact expected tag; never create another draft after a successful POST.
+        try:
+            rows=[api(f'repos/{REPO}/releases/tags/{TAG}')]
+        except subprocess.CalledProcessError:
+            raise ValueError('Existing draft did not appear in the index or exact-tag lookup. No new draft created. Owner may inspect the official Releases page.') from None
+    row=rows[0]
+    handoff.ensure_sequence_available([[x for x in page if not isinstance(x,dict) or x.get('id')!=row.get('id')] for page in pages])
+    check_tag(must_exist=False)
+    validate_draft(row,plan['measurement']['assets'],allow_empty=True)
+    verified=api(f'repos/{REPO}/releases/{row["id"]}')
+    validate_draft(verified,plan['measurement']['assets'],allow_empty=True)
+    print('Private staging draft verified; no assets or public approval marker. Draft ID:',row['id'])
+    print('Draft URL:',row.get('html_url',''))
+    print('Draft edit URL:',f'https://github.com/{REPO}/releases/edit/{row.get("tag_name","")}')
 
 def download_asset(asset_id,path,wanted):
     # The GitHub CLI handles the authenticated private asset response/redirect;
