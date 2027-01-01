@@ -165,7 +165,8 @@ def recovery_rows(services,*,fresh,current,bridge_open,feed,raven,review,observe
         "This build cannot report; use a trusted reporting candidate only after the explicit handoff." if website=="Read-only build" else
         "Allow the ownership transition to finish." if website in ("Starting","Stopping") else
         "Allow the scheduled retry; check network access if delivery remains deferred. No manual resend." if website=="Retry scheduled" else
-        "Check the Reporting page and the current journal; review any unresolved reports before a manual handoff." if website=="Paused" else
+        "Wait for qualified journal and identity verification; no uploads until restored." if website=="Restoring" else
+        "Check the Reporting page and the current journal; review any unresolved reports before a manual handoff." if website in ("Paused","Review") else
         "Optional: verify the standalone website identity and complete the explicit reporting handoff." if website=="Not started" else
         "Local writer is active; use website receipts to confirm delivery.")
     hints["Squadron feed"]=(
@@ -281,7 +282,18 @@ def project(snapshot,bridge,*,bridge_open=False,reporting_capable=False,age=None
         website=service("Website reporting","Activity paused" if runtime.get("marketReportingEnabled") else "Paused","warn",
             "Direct markets active; activity needs review" if runtime.get("marketReportingEnabled") else human(runtime.get("status"),"Review reporting"))
     elif snap.get("websiteRestorePending") is True:
-        website=service("Website reporting","Restoring","muted","Waiting for the same qualified journal.")
+        restore=snap.get("websiteRestoreStatus")
+        if restore=="retry_scheduled":
+            website=service("Website reporting","Retry scheduled","muted",
+                            "Remembered connection waiting for website; no uploads started")
+        elif restore=="checking":
+            website=service("Website reporting","Restoring","muted","Verifying remembered website identity")
+        elif restore=="review":
+            website=service("Website reporting","Review","warn","Remembered connection could not be verified or safely claimed")
+        else:
+            website=service("Website reporting","Restoring","muted","Waiting for the same qualified journal.")
+    elif snap.get("websiteRestoreStatus")=="review":
+        website=service("Website reporting","Review","warn","Remembered reporting restore could not be completed safely")
     else:
         website=service("Website reporting","Not started","muted","Explicit handoff required")
     raven=mapping(state.get("colonization"))

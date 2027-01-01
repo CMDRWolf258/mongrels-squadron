@@ -118,8 +118,9 @@ class Desktop:
         self.closed = False
         self.restart_requested = False
         self.pending_update_setup = None
-        from update_ui import UpdateController
+        from update_ui import UpdateController,WebsiteRestoreProbe
         self.update_controller=UpdateController(self)
+        self.website_restore_probe=WebsiteRestoreProbe()
         self.update_resume=None
         self.raven_restore_status=None
         self.last_snapshot = None
@@ -875,8 +876,12 @@ class Desktop:
         if restore_status is not None:
             snapshot={**(snapshot or {}),"ravenUpdateRestore":restore_status}
         pending=getattr(self,"update_resume",None)
+        website_restore=getattr(getattr(self,"website_restore_probe",None),"state","waiting")
         if pending and pending.get("website"):
-            snapshot={**(snapshot or {}),"websiteRestorePending":True,"scoutLinkRestorePending":pending.get("telemetry") is True}
+            snapshot={**(snapshot or {}),"websiteRestorePending":True,"scoutLinkRestorePending":pending.get("telemetry") is True,
+                      "websiteRestoreStatus":website_restore}
+        elif website_restore=="review":
+            snapshot={**(snapshot or {}),"websiteRestoreStatus":"review"}
         if getattr(self,"restore_surveyor_pending",None) is not None:
             snapshot={**(snapshot or {}),"surveyorRestorePending":True}
         if getattr(self,"surveyor_startup_issue",None):
@@ -1173,6 +1178,8 @@ class Desktop:
                         self.reporting_owned=True
                         self.reporting_message=self.format_reporting(result)
                         self.website_share_telemetry_requested=(result.get("shipTelemetry") or {}).get("enabled") is True
+                        probe=getattr(self,"website_restore_probe",None)
+                        if kind=="start" and probe is not None and probe.state=="handoff":probe.cancel()
                     else:
                         from live_reporting import ReportingWorker
                         self.reporting=ReportingWorker(self.preferences_root)
@@ -1180,6 +1187,8 @@ class Desktop:
                         self.reporting_message=("Reporting stopped for update. Outstanding reports retained." if kind=="update_stop"
                                                 else "Reporting stopped. Check outstanding reports before returning to EDMC.")
                 except Exception:
+                    probe=getattr(self,"website_restore_probe",None)
+                    if kind=="start" and probe is not None and probe.state=="handoff":probe.state="review"
                     self.reporting_message="Reporting action could not be completed. Check journal, identity and outstanding reports."
             else:
                 self.root.after(POLL_MS,self.tick)
@@ -1256,17 +1265,23 @@ class Desktop:
         return "Reporting active · "+str(runtime.get("status","capturing"))+suffix
 
     @staticmethod
-    def _start_reporting(reporting,reader,pending,token,resume_pending,share_telemetry=False):
-        if pending is not None and pending.result()[0] is not reader:
-            raise ValueError("Reader changed")
-        return reporting.start(reader,token,handoff_confirmed=True,resume_pending=resume_pending,share_telemetry=share_telemetry)
+    def _start_reporting(reporting,reader,pending,token,resume_pending,share_telemetry=False,*,verified_transport=None):
+        try:
+            if pending is not None and pending.result()[0] is not reader:
+                raise ValueError("Reader changed")
+            verified={"verified_transport":verified_transport} if verified_transport is not None else {}
+            return reporting.start(reader,token,handoff_confirmed=True,resume_pending=resume_pending,
+                                   share_telemetry=share_telemetry,**verified)
+        except BaseException:
+            if verified_transport is not None:verified_transport.close()
+            raise
 
-    def request_reporting_start(self,token,*,confirmed=False,resume_pending=False,share_telemetry=False):
+    def request_reporting_start(self,token,*,confirmed=False,resume_pending=False,share_telemetry=False,verified_transport=None):
         from live_reporting import LIVE_RELEASE_ENABLED
         from website_identity import valid_token
         if (not LIVE_RELEASE_ENABLED or confirmed is not True or not valid_token(token)
                 or self.closed or self.reader is None or self.reporting_owned or self.reporting_action is not None
-                or getattr(getattr(self,"update_controller",None),"phase",None)=="draining"
+                or getattr(getattr(self,"update_controller",None),"phase",None) in ("draining","installing")
                 or getattr(self,"surveyor_action",None) is not None):
             return False
         from update_ui import cancel_resume
@@ -1276,16 +1291,24 @@ class Desktop:
         args=(self.reporting,self.reader,self.future,token,resume_pending is True)
         if share_telemetry is True:
             args+=(True,)
-        self.reporting_action=("start",self.executor.submit(self._start_reporting,*args))
-        self.reporting_message="Verifying reporting handoff…"
+        verified={"verified_transport":verified_transport} if verified_transport is not None else {}
+        self.reporting_action=("start",self.executor.submit(self._start_reporting,*args,**verified))
+        if verified_transport is not None:
+            probe=getattr(self,"website_restore_probe",None)
+            if probe is not None:probe.state="handoff"
+        self.reporting_message="Restoring verified reporting…" if verified_transport is not None else "Verifying reporting handoff…"
         return True
 
     def request_reporting_stop(self):
         from update_ui import cancel_resume
+        was_pending=bool(getattr(self,"update_resume",None) and self.update_resume.get("website"))
         cancelled=cancel_resume(self,"website")
         if not cancelled:
             self.reporting_message="Could not clear the saved update restore receipt; check local storage."
         if self.closed or self.reporting_action is not None or not self.reporting_owned:
+            if was_pending and cancelled:
+                self.reporting_message="Remembered reporting restore cancelled."
+                return True
             return False
         self.reporting.request_stop()
         bridge=getattr(self,"hud_bridge",None)
@@ -1990,6 +2013,8 @@ class Desktop:
         if bookmark_sync is not None:bookmark_sync.close()
         workspace=getattr(self,"engineering_workspace",None)
         if workspace is not None:workspace.invalidate()
+        probe=getattr(self,"website_restore_probe",None)
+        if probe is not None:probe.close()
         self.update_controller.close()
         browser=getattr(self,"journal_browser",None)
         if browser is not None:
