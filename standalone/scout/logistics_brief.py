@@ -12,6 +12,7 @@ from expedition_journal import scoped_commander
 from inventory import stamp
 from inventory_comparison import commodity_key, standalone_totals, quantity
 from fuel_estimate import main_ship
+from pickup_progress import PickupProgress
 
 MAX_BYTES = 16384
 MAX_TOTAL = 128000000
@@ -23,7 +24,7 @@ STATUS_AGE = 30
 KIND = "mongrel-logistics-flight-brief"
 STAGES = {"direct": ("acquisition", "direct", "delivery"),
           "carrier": ("acquisition", "loading", "unloading", "delivery")}
-ACTIONS = ("logistics_preview", "logistics_apply", "logistics_cancel", "logistics_clear")
+ACTIONS = ("logistics_preview", "logistics_apply", "logistics_cancel", "logistics_clear", "logistics_resume")
 FIELDS = {"kind", "version", "copiedAt", "source", "mode", "stage", "title", "origin",
           "destination", "carrier", "plannedHold", "stageTotal", "loads", "rows", "firstLoad"}
 
@@ -244,6 +245,7 @@ class LogisticsWorkspace:
         self.scope=None
         self.active=None
         self.pending=None
+        self.progress=None
         self.revision=0
         self.message=""
 
@@ -261,8 +263,11 @@ class LogisticsWorkspace:
         if self.scope is not None and (self.scope[0]!=generation
                 or (isinstance(name,str) and name.strip() and name.strip()!=self.scope[1])
                 or (scope is not None and scope!=self.scope)):
-            self.scope=self.active=self.pending=None
+            self.scope=self.active=self.pending=self.progress=None
             self.result("Previous brief cleared after journal or commander change.",True)
+        if (scope is not None and scope==self.scope and self.progress is not None
+                and self.active is not None and not self.expired(self.active)):
+            self.progress.update(snapshot)
         return scope
 
     def request(self,action,snapshot,generation,age,clipboard):
@@ -270,7 +275,7 @@ class LogisticsWorkspace:
             return False
         scope=self.sync(snapshot,generation,age)
         if action=="logistics_clear":
-            self.scope=self.active=self.pending=None
+            self.scope=self.active=self.pending=self.progress=None
             return self.result("Flight briefs cleared.",True)
         if action=="logistics_cancel":
             self.pending=None
@@ -278,6 +283,14 @@ class LogisticsWorkspace:
             return self.result("Preview cancelled. Active brief unchanged.",True)
         if scope is None:
             return self.result("Waiting for a verified local commander session.",False)
+        if action=="logistics_resume":
+            if (self.scope!=scope or self.pending is not None or self.active is None
+                    or self.expired(self.active) or self.progress is None
+                    or not self.progress.view(snapshot)["canResume"]):
+                return self.result("No paused pickup tracking to resume.",False)
+            if not self.progress.resume(snapshot,self.clock()):
+                return self.result("Waiting for a qualified journal observation.",False)
+            return self.result("Pickup tracking resumed from now. Earlier purchases were not inferred.",True)
         if action=="logistics_preview":
             try:
                 candidate=parse_brief(clipboard(),self.clock())
@@ -294,6 +307,7 @@ class LogisticsWorkspace:
             self.pending=None
             return self.result("Preview expired. Copy a fresh flight brief.",False)
         self.active,self.pending=self.pending,None
+        self.progress=PickupProgress(self.active,snapshot,self.clock()) if self.active["version"]==2 else None
         return self.result("Flight brief active for this session. No cargo or route changed.",True)
 
     def expired(self,brief):
@@ -321,9 +335,30 @@ class LogisticsWorkspace:
               **{k:compact(brief[k]) for k in ("title","origin","destination","carrier")},
               "stageTotal":brief["stageTotal"],"firstLoadTotal":sum(r["tons"] for r in brief["firstLoad"]),
               "rows":[dict(r) for r in brief["firstLoad"]],"observation":None}
+        compare=True
         if brief["version"] == 2:
             data["origin"] = compact("First pickup: " + brief["origin"])
-        if obs["status"]=="observed":
+            progress=self.progress.view(snapshot) if self.progress is not None else None
+            if progress is not None and progress["status"]=="tracking":
+                stop=brief["pickup"]["stops"][progress["next"]]
+                data["origin"]=compact("Outstanding pickup: "+stop["station"]+" / "+stop["system"])
+                if progress["purchased"]:
+                    amounts={}
+                    for stop, counts in zip(brief["pickup"]["stops"],progress["counts"]):
+                        for row,n in zip(stop["rows"],counts):
+                            amounts[row["commodity"]]=amounts.get(row["commodity"],0)+row["tons"]-n
+                    data["rows"]=[{"commodity":r["commodity"],"tons":amounts[r["commodity"]]}
+                                  for r in brief["firstLoad"] if amounts[r["commodity"]]>0]
+                    data["firstLoadTotal"]=progress["remaining"]
+                    data["title"]=compact("Outstanding "+str(progress["remaining"])+" t · "+brief["title"])
+            elif progress is not None and progress["status"]=="complete":
+                data["origin"]=compact("Purchases recorded; verify cargo and return")
+                data["title"]=compact("Pickups recorded · "+brief["title"])
+                compare=False
+            elif progress is not None and progress["status"] in ("review","waiting"):
+                data["origin"]=compact("Pickup tracking paused — see Scout")
+                compare=False
+        if compare and obs["status"]=="observed":
             physical={r["commodity"]:r["physical"] for r in obs["rows"]}
             data["observation"]={k:obs[k] for k in ("used","capacity","free","statusAt")}
             for row in data["rows"]:row["aboard"]=physical[row["commodity"]]
@@ -344,4 +379,6 @@ class LogisticsWorkspace:
                      observation={"status":"preview" if self.pending is not None else "brief_expired" if stale else "waiting"})
         if self.pending is None and not stale:
             value["observation"]=observed_cargo(snapshot,brief,self.clock())
+            if self.progress is not None:
+                value["progress"]=self.progress.view(snapshot)
         return value

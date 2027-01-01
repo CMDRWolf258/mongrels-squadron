@@ -261,6 +261,7 @@ class Desktop:
             published.pop("miningHistory",None)
             published.pop("flightBriefing",None)
             published.pop("navigationMap",None)
+            published.pop("pickupJournal",None)
             ship_equipment=published.pop("shipEngineering",None)
             published.pop("personalEquipment",None)
             foot_equipment=published.pop("activeFootLoadout",None)
