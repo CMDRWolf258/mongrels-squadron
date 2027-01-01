@@ -98,12 +98,24 @@ def check_tag(*, must_exist):
         raise ValueError('Published exact source tag missing')
 
 
-def validate_draft(row, wanted, *, allow_empty=False):
+def validate_draft(row, wanted, *, allow_empty=False, owner_saved=False):
+    # Browser Save draft may normalize CRLF and reset draft-only target/type.
+    # Only the explicitly identified, unchanged private draft can qualify;
+    # restore exact source metadata prior to publication AFTER byte checks.
     require(isinstance(row,dict) and type(row.get('id')) is int and row['id']>0
-            and row.get('draft') is True and row.get('prerelease') is True
-            and row.get('tag_name')==TAG and row.get('target_commitish')==SOURCE
-            and row.get('name')==DRAFT_NAME and row.get('body','').strip()==DRAFT_BODY.strip(),
-            'not the exact unapproved staging draft')
+            and row.get('draft') is True and row.get('tag_name')==TAG,
+            'not the exact private staging draft')
+    body=row.get('body')
+    require(row.get('name')==DRAFT_NAME and isinstance(body,str)
+            and body.replace('\r\n','\n').strip()==DRAFT_BODY.strip(),
+            'staging title or notice changed')
+    if owner_saved and not allow_empty:
+        require(type(row.get('prerelease')) is bool
+                and row.get('target_commitish') in (SOURCE,'main'),
+                'unexpected saved draft target or release type')
+    else:
+        require(row.get('prerelease') is True and row.get('target_commitish')==SOURCE,
+                'staging target or release type not exact')
     assets=row.get('assets')
     require(isinstance(assets,list),'draft assets unavailable')
     seen=release.verified_subset(assets,wanted)
@@ -175,7 +187,8 @@ def publish(draft_id):
                           'evidenceSHA256':evidence_sha},'exact draft publication request missing or mismatched')
     wanted=plan['measurement']['assets']
     row=release_history(existing_draft=draft_id)
-    ids=validate_draft(row,wanted)
+    ids=validate_draft(row,wanted,owner_saved=True)
+    print("Draft metadata: target exact:",row.get("target_commitish")==SOURCE,"prerelease:",row.get("prerelease"),"CRLF:", "\r\n" in row.get("body",""))
     check_tag(must_exist=False)
     uri=f'repos/{REPO}/releases/{draft_id}'
     # No candidate is executed. Read/download all files once, verify complete
@@ -189,10 +202,21 @@ def publish(draft_id):
         require(measured==gate.BUILD331_MEASUREMENT and receipt['sequence']==SEQUENCE,'actual stage differs')
         # Re-read the remote metadata immediately before the atomic final update.
         row=release_history(existing_draft=draft_id)
-        require(validate_draft(row,wanted)==ids and validate_draft(api(uri),wanted)==ids,'draft changed during inspection')
+        require(validate_draft(row,wanted,owner_saved=True)==ids and validate_draft(api(uri),wanted,owner_saved=True)==ids,'draft changed during inspection')
+        check_tag(must_exist=False)
+        # Normalize the draft-form fields only after every exact-byte and
+        # technical/security check passed. Keep the draft private, then
+        # independently confirm the exact original source and asset IDs.
+        staging={'name':DRAFT_NAME,'body':DRAFT_BODY,'draft':True,'prerelease':True,
+                 'target_commitish':SOURCE,'tag_name':TAG,'make_latest':'false'}
+        result=subprocess.run(['gh','api','--method','PATCH',uri,'--input','-'],input=json.dumps(staging),text=True,
+                              capture_output=True,check=True,timeout=60)
+        require(validate_draft(json.loads(result.stdout),wanted)==ids and validate_draft(api(uri),wanted)==ids,
+                'could not restore exact approved private draft metadata')
         check_tag(must_exist=False)
         body=release_notes(technical,evidence_sha)
-        patch={'name':f'Mongrel HUD Advanced · build {SEQUENCE}','body':body,'draft':False,'prerelease':True,'make_latest':'false'}
+        patch={'name':f'Mongrel HUD Advanced · build {SEQUENCE}','body':body,'draft':False,'prerelease':True,'make_latest':'false',
+               'target_commitish':SOURCE,'tag_name':TAG}
         result=subprocess.run(['gh','api','--method','PATCH',uri,'--input','-'],input=json.dumps(patch),text=True,
                               capture_output=True,check=True,timeout=60)
         published=json.loads(result.stdout)
