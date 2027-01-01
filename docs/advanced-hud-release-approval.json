@@ -1,9 +1,9 @@
 {
   "schema": 1,
-  "reviewedRevision": "e9f62f12b56a2d8e700a4dd376da627d22be1f1d",
-  "scopeSHA256": "c3b43bd0603a7756ab97dceb7a3a30d906260f1d0a18e1a05e47e6b0d5fae8fe",
-  "reviewer": "ChatGPT technical package review for CMDRWolf258; established owner-authorized routine coordinated qualified release workflow and reviewed unsigned channel",
-  "reviewRecord": "docs/advanced-hud-release-review-2026-12-30-fighter-races.md",
+  "reviewedRevision": "ef337e9305d4102b9e42762797e5b1277d773f62",
+  "scopeSHA256": "a02fd9c3a3128e2fde90fc7d81e2780069339d35fce08c05219cd58bf79051cc",
+  "reviewer": "ChatGPT technical package review for CMDRWolf258; owner-authorized routine qualified unsigned release workflow, December 31, 2026",
+  "reviewRecord": "docs/advanced-hud-release-review-2026-12-31-routine-recovery.md",
   "sourceCorrespondenceVerified": true,
   "noticesVerified": true,
   "replacementInstructionsVerified": true,
