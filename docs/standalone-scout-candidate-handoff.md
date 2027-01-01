@@ -1,6 +1,19 @@
 # Standalone Scout reporting candidate — controlled handoff
 
-## Before switching
+## Already running standalone Scout?
+
+For an ordinary same-channel update, use **Check for updates → Update and
+restart**. You do not need to repeat EDMC migration, request a new token,
+or have Elite running. The verified updater stops and drains its existing
+writers. Qualified saved website/Raven reporting can restore after a fresh
+game observation, with the same commander, journal folder and credentials;
+temporary website connectivity failure waits and retries. If authorization
+or outbox evidence requires review, follow the displayed instructions instead
+of repeatedly resending. Prior unresolved receipts are preserved. A new
+installation or a deliberate change of reporter still requires explicit
+authorization. EDMC is not required to run the standalone candidate.
+
+## Before switching from EDMC
 
 - Keep EDMC installed as a fallback. Do not run EDMC Scout reporting and standalone reporting concurrently.
 - Download the trusted commit-specific candidate ZIP and compare its SHA-256 with the release checksum. The build is unsigned.
@@ -30,10 +43,16 @@ Candidate release packaging and automated tests are not proof of live server acc
 
 Use one normal gameplay session rather than testing every intermediate commit. Before switching channels, record the version, build sequence and commit shown in Scout's sidebar or Settings / Diagnostics. A development build can update directly to a newer published development build; it cannot become a reporting candidate through the updater. The initial reporting candidate needs a one-time manual candidate Setup upgrade; newer candidates with the updater can update in their own channel. The installed executable, local preferences and records should remain intact after an in-channel update. Do not activate reporting merely to test updating.
 
-- Installation: launch the intended channel, confirm its build identity, then check for updates. Test a restart; verify settings and journal folder persisted. A published package is not the same as a merged PR.
-- Visual review: navigate all eight pages, resize to a comfortable minimum and wider window, inspect long values and scroll behavior. On Activity, choose a different session/category and open Historical statistics; verify the 7/30/90-day selection and clearly labeled coverage. No need to audit every statistic during the first session.
-- Normal gameplay: confirm commander, ship, system, a hyperspace arrival, docking, HUD/iPad and a representative activity. Only test actual reporting after the explicit handoff above; check website/Raven receipt separately from local observations. Stop the relevant writer on ambiguous or duplicate activity.
+- Installation: confirm the intended build, check for updates and verify settings and journal folder persisted after an ordinary restart.
+- Normal gameplay: confirm commander, ship, system, a hyperspace arrival, docking, HUD/iPad and a representative activity. Only activate a new reporting owner after the explicit handoff above; check the website receipt separately from local observations. If public EDDN is opted in, inspect the individual market or docking receipt during normal station use. Check Raven only when relevant. Stop the relevant writer on ambiguous or duplicate activity.
+- If convenient, open frequently used Scout pages and confirm the interface is usable at your normal resolution. Report anything materially incorrect or unusable instead of auditing every page or statistic.
 - Record only the build identity, pass/fail, affected page or service and the symptom. Do not copy tokens or raw credentials. Keep EDMC installed until the actual standalone workflow is satisfactory.
+
+For optional EDDN sharing and automatic station prices, see the
+[Mongrel Tools community-data setup](https://mongrels-squadron.pages.dev/mongrel-tools/#community-data).
+The individual public, private squadron and Frontier docking receipts are
+separate. Neither public sharing nor direct personal Inara/EDSM integration
+is required for squad reporting.
 
 Automated qualification covers synthetic behavior and packaging; it does not demonstrate live gameplay, visual appearance at every Windows DPI or actual server acceptance. No need to perform every specialized gameplay activity in one session.
 

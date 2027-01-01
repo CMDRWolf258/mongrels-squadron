@@ -361,7 +361,7 @@
         <button class="btn btn-ghost" type="button" data-frontier-disconnect hidden>Disconnect</button>
       </div>
       <p class="member-scout-note" data-frontier-result role="status">Checking your Frontier connection status.</p>
-      <p class="member-scout-note">Sync Activity retrieves verified journal activity. Station prices, supply and demand update separately when Scout reports a Commodity Market observation.</p>
+      <p class="member-scout-note">Sync Activity retrieves verified journal activity. Station prices update separately through Scout's direct panel observations or the optional docking lookups below. <a href="/mongrel-tools/#community-data">Configure public EDDN and automatic prices</a>.</p>
       <button class="btn btn-ghost member-feed-retry" type="button" data-feed-retry="frontier" hidden>Retry connection status</button>
       <section class="frontier-scout-box" data-dock-markets hidden>
         <strong>Station prices on docking</strong>
