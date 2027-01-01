@@ -832,38 +832,12 @@ def verify_multi_operation(browser,url,size,out):
     assert s.calls[FEEDS["colonization"]]==before[FEEDS["colonization"]]+1
     assert all(s.calls[path]==before[path] for path in FEEDS.values() if path!=FEEDS["colonization"]),s.calls
     assert s.calls["/api/trade-market/search"]==0
-    with p.expect_popup() as new_tab:
-        link.click()
-    original=p
-    p=new_tab.value
-    expect(original.locator("[data-operation-rows] .operation-card")).to_have_count(3)
-    expect(original.locator("[data-operation-stage-status]")).to_contain_text("1 shared-hold load(s)")
-    expect(p.locator("[data-market-status]")).to_contain_text("Operation buy search prepared")
-    expect(p.locator("[data-market-commodity]")).to_have_value("Steel")
-    expect(p.locator("[data-market-pad]")).to_have_value("3")
-    assert s.calls["/api/trade-market/search"]==0
-    now=datetime.now(timezone.utc)
-    query={"commodity":"Steel","direction":"buy","referenceSystem":"Diaba","radiusLy":100,"radiusLimited":True,"rareCommodity":False,"rareSourceSearch":False,
-           "minPad":3,"minVolume":1,"price":0,"maxAgeMinutes":60,"priority":"standard","sort":"price","limit":100,"carrierMode":"exclude"}
-    row={"commodity":"Steel","marketId":"op-market","stationName":"Operation supplier","systemName":"Supply System","stationType":"Orbis Starport",
-         "carrier":False,"qualifies":True,"maxLandingPadSize":3,"supply":2000,"buyPrice":100,"distanceLy":10,"distanceFromSystem":"Diaba",
-         "observedAt":(now-timedelta(minutes=5)).isoformat(),"source":"Synthetic","freshness":"fresh","ageMinutes":5}
-    s.data["/api/trade-market/search"]={"ok":True,"query":query,"fetchedAt":now.isoformat(),"source":"Synthetic","results":[row],"qualifyingMatchCount":1,"sourceResultCount":1}
-    p.locator('[data-trade-market-form] button[type="submit"]').click()
-    sourcing=p.locator("[data-sourcing-planner]")
-    expect(sourcing.locator("[data-sourcing-target]")).to_have_value("1000")
-    expect(sourcing.locator("[data-sourcing-hold]")).to_have_value("1000")
-    expect(sourcing.locator("[data-sourcing-scope]")).to_contain_text("Operation acquisition target")
-    assert s.calls["/api/trade-market/search"]==1,s.calls
-    expect(original.locator("[data-operation-rows] .operation-card")).to_have_count(3)
-    assert original.evaluate("location.pathname")=="/member/"
     # Portable file save and open are explicitly local. Preview/cancel cannot
     # alter the live draft, and restoration never inherits current confirmations.
-    original.bring_to_front()
     before_file=s.calls.copy()
     check("finalAccess")
     ctx.locator('[name="departure"]').check()
-    with original.expect_download() as local_download:
+    with p.expect_download() as local_download:
         op.locator("[data-operation-file-save]").click()
     downloaded=local_download.value
     assert downloaded.suggested_filename=="Mongrel-operation-draft.json"
@@ -905,7 +879,36 @@ def verify_multi_operation(browser,url,size,out):
         expect(op.locator(f"[data-operation-{k}]")).to_be_hidden()
     expect(op.locator("[data-operation-search]")).to_have_count(0)
     expect(op.locator("[data-operation-file-status]")).to_contain_text("Draft restored")
-    assert s.calls==before_file,s.calls
+    assert s.calls==before_file,(before_file,s.calls)
+    # Re-enter live conditions and confirm before using the existing buy-search path.
+    select("phase","origin");fill_context("free",1000)
+    check("confirmed");check("transferAccess");select("stage","loading")
+    expect(op.locator("[data-operation-stage-status]")).to_contain_text("1 shared-hold load(s) vs. 2 separate-commodity load(s)")
+    with p.expect_popup() as new_tab:
+        link.click()
+    original=p
+    p=new_tab.value
+    expect(original.locator("[data-operation-rows] .operation-card")).to_have_count(3)
+    expect(original.locator("[data-operation-stage-status]")).to_contain_text("1 shared-hold load(s)")
+    expect(p.locator("[data-market-status]")).to_contain_text("Operation buy search prepared")
+    expect(p.locator("[data-market-commodity]")).to_have_value("Steel")
+    expect(p.locator("[data-market-pad]")).to_have_value("3")
+    assert s.calls["/api/trade-market/search"]==0
+    now=datetime.now(timezone.utc)
+    query={"commodity":"Steel","direction":"buy","referenceSystem":"Diaba","radiusLy":100,"radiusLimited":True,"rareCommodity":False,"rareSourceSearch":False,
+           "minPad":3,"minVolume":1,"price":0,"maxAgeMinutes":60,"priority":"standard","sort":"price","limit":100,"carrierMode":"exclude"}
+    row={"commodity":"Steel","marketId":"op-market","stationName":"Operation supplier","systemName":"Supply System","stationType":"Orbis Starport",
+         "carrier":False,"qualifies":True,"maxLandingPadSize":3,"supply":2000,"buyPrice":100,"distanceLy":10,"distanceFromSystem":"Diaba",
+         "observedAt":(now-timedelta(minutes=5)).isoformat(),"source":"Synthetic","freshness":"fresh","ageMinutes":5}
+    s.data["/api/trade-market/search"]={"ok":True,"query":query,"fetchedAt":now.isoformat(),"source":"Synthetic","results":[row],"qualifyingMatchCount":1,"sourceResultCount":1}
+    p.locator('[data-trade-market-form] button[type="submit"]').click()
+    sourcing=p.locator("[data-sourcing-planner]")
+    expect(sourcing.locator("[data-sourcing-target]")).to_have_value("1000")
+    expect(sourcing.locator("[data-sourcing-hold]")).to_have_value("1000")
+    expect(sourcing.locator("[data-sourcing-scope]")).to_contain_text("Operation acquisition target")
+    assert s.calls["/api/trade-market/search"]==1,s.calls
+    expect(original.locator("[data-operation-rows] .operation-card")).to_have_count(3)
+    assert original.evaluate("location.pathname")=="/member/"
     s.valid();s.close()
     print(f"Multi-commodity operation passed at {size[0]}px: explicit imports, custody, shared lift/hold, stages, crew invalidation, prepared buy search and portable draft review.")
 
