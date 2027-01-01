@@ -51,6 +51,84 @@ assert.deepEqual(incomplete.requests.map(x=>x.page),[0,1]);
 assert.deepEqual(incomplete.requests[1],{...incomplete.requests[0],page:1},'freeze filters and freshness window');
 assert.deepEqual(incomplete.spanshCoverage,{pages:2,reported:3,checked:3,usable:2,recovered:1,partial:false,reason:''});
 assert.match(incomplete.warning,/added 1 market/);
+// Missing, invalid or contradictory totals cannot silently complete a page.
+// A later page can restore a useful route even if the total remains unknown.
+for(const count of [undefined,null,'',false,-1,1.5,'not a count',0]){
+  const unknown=await search([{count,results:[a]},{results:[b]},{results:[]}]);
+  assert.deepEqual(unknown.requests.map(x=>x.page),[0,1,2]);
+  assert.deepEqual(unknown.results,one.results);
+  assert.equal(unknown.spanshCoverage.checked,2);
+  assert.equal(unknown.spanshCoverage.reported,2);
+  assert.equal(unknown.spanshCoverage.countUncertain,true);
+  assert.equal(unknown.spanshCoverage.reason,'unverified_count');
+  assert.equal(unknown.partial,true);
+  assert.match(unknown.warning,/total station count is uncertain/);
+  assert.doesNotMatch(unknown.warning,/reported stations/);
+}
+const drifting=await search([page(3,a),page(1,b),page(1,c)]);
+assert.equal(drifting.requests.length,3);
+assert.equal(drifting.spanshCoverage.countUncertain,true);
+assert.equal(drifting.spanshCoverage.checked,3);
+assert.equal(drifting.partial,true);
+const repeatedUnknown=await search([{results:[a,b]},{results:[a,b]},{results:[c]}]);
+assert.equal(repeatedUnknown.requests.length,2);
+assert.equal(repeatedUnknown.spanshCoverage.reason,'no_progress');
+assert.equal(repeatedUnknown.spanshCoverage.countUncertain,true);
+assert.deepEqual(repeatedUnknown.results,one.results);
+const emptyUnknown=await search([{results:[]}]);
+assert.equal(emptyUnknown.requests.length,1);
+assert.equal(emptyUnknown.partial,true);
+assert.equal(emptyUnknown.spanshCoverage.countUncertain,true);
+const malformedZero=await search([page(0,{name:'Missing market ID'})]);
+assert.equal(malformedZero.spanshCoverage.countUncertain,true);
+assert.equal(malformedZero.partial,true);
+const zeroKnown=await search([page(0)]);
+assert.equal(zeroKnown.requests.length,1);
+assert.equal(zeroKnown.partial,false);
+const failedUnknown=await search([{results:[a,b]},new Response('',{status:503})]);
+assert.deepEqual(failedUnknown.results,one.results);
+assert.equal(failedUnknown.spanshCoverage.reason,'unavailable');
+assert.match(failedUnknown.warning,/total station count is uncertain/);
+assert.match(failedUnknown.warning,/next page was unavailable/);
+// A scheduled lookup keeps its existing single request even without a total.
+const unknownWatch=provider([{results:[b]}]);
+const unknownWatchResult=await searchTradeMarkets(env,commodity,{...unknownWatch,expandPages:false});
+assert.equal(unknownWatch.requests.length,1);
+assert.equal(unknownWatchResult.partial,true);
+assert.equal(unknownWatchResult.providers.spansh,'partial');
+console.log('Missing, invalid and changing totals: bounded recovery, uncertain coverage, empty and repeated pages passed.');
+// Incomplete Spansh listings still merge genuinely missing stations from
+// independent sources; market IDs and source-specific timestamps survive.
+const recoveryKV=new Map();
+const recoveryEnv={TRADES:{get:async k=>recoveryKV.has(k)?JSON.parse(recoveryKV.get(k)):null,
+  put:async(k,v)=>recoveryKV.set(k,v)}};
+const ardentPort={marketId:6010,systemName:'Home',stationName:'Ardent Port',stationType:'Coriolis',
+  maxLandingPadSize:3,updatedAt:time(4),distance:0};
+const ardentOrders=[
+  {...ardentPort,commodityName:'Gold',buyPrice:0,sellPrice:450,stock:0,demand:6000},
+  {...ardentPort,commodityName:'Silver',buyPrice:10,sellPrice:0,stock:2000,demand:0},
+];
+assert.equal((await recordScoutMarketSnapshot(recoveryEnv,{marketId:'6011',systemName:'Home',stationName:'Scout Port',
+  stationType:'Coriolis Starport',maxLandingPadSize:3,observedAt:time(2),commodities:[
+    {name:'Gold',buyPrice:0,sellPrice:500,supply:0,demand:6000},
+    {name:'Silver',buyPrice:10,sellPrice:0,supply:2000,demand:0},
+  ]})).stored,true);
+const absentStops=provider([{results:[a]},{results:[]}],ardentOrders);
+const supplemented=await searchTradeLoops(recoveryEnv,settings,absentStops);
+assert.equal(absentStops.requests.length,2);
+assert.equal(supplemented.partial,true);
+assert.equal(supplemented.stationCount,3);
+assert.ok(supplemented.results.some(route=>route.legs[0].destinationMarketId==='6010'&&route.legs[0].destinationMarketSource==='Ardent Insight'));
+assert.equal(supplemented.results[0].legs[0].destinationMarketId,'6011');
+assert.equal(supplemented.results[0].legs[0].destinationMarketSource,'Mongrel Scout');
+assert.equal(supplemented.results[0].legs[0].destinationObservedAt,time(2));
+const missingMarket=await searchTradeMarkets(recoveryEnv,commodity,provider([{results:[]}],ardentOrders));
+assert.equal(missingMarket.partial,true);
+assert.equal(missingMarket.results[0].marketId,'6011');
+assert.ok(missingMarket.results.some(row=>row.marketId==='6010'&&row.source==='Ardent Insight'));
+console.log('Unknown-total coverage preserves missing Scout and Ardent stations in both search types.');
+
+
 const tea={commodity:'Tea',buy_price:10,sell_price:0,supply:2000,demand:0};
 const triangle=await search([page(3,a),page(3,{...b,market:[b.market[0],tea]}),
   page(3,{...c,market:[c.market[1],{...tea,sell_price:200,demand:6000,supply:0}]})],{legCount:3});
@@ -241,6 +319,19 @@ function opportunityProvider(last){
     return Response.json(page(1200,...many.slice((requests.length-1)*100,requests.length*100)));
   }};
 }
+const unknownCommodity=provider([{results:many.slice(0,100)},{results:many.slice(100,200)},{results:[better]}]);
+const unknownCommodityResult=await searchTradeMarkets(env,{...commodity,radiusLy:50},unknownCommodity);
+assert.deepEqual(unknownCommodity.requests.map(x=>x.page),[0,1,2]);
+assert.equal(unknownCommodityResult.results[0].marketId,'9999');
+assert.equal(unknownCommodityResult.spanshCoverage.checked,201);
+assert.equal(unknownCommodityResult.spanshCoverage.countUncertain,true);
+assert.equal(unknownCommodityResult.spanshCoverage.focused,undefined);
+assert.equal(unknownCommodityResult.partial,true);
+const exactCommodity=provider([page('100',...many.slice(0,100))]);
+const exactCommodityResult=await searchTradeMarkets(env,{...commodity,radiusLy:50},exactCommodity);
+assert.equal(exactCommodity.requests.length,1);
+assert.equal(exactCommodityResult.spanshCoverage.partial,false);
+assert.equal(exactCommodityResult.spanshCoverage.countUncertain,undefined);
 const focusSource=opportunityProvider(page(25,better));
 const focused=await searchTradeMarkets(env,{...commodity,radiusLy:50},focusSource);
 assert.equal(focusSource.requests.length,3);
