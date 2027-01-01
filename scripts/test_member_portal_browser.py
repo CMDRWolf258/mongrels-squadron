@@ -832,6 +832,58 @@ def verify_multi_operation(browser,url,size,out):
     assert s.calls[FEEDS["colonization"]]==before[FEEDS["colonization"]]+1
     assert all(s.calls[path]==before[path] for path in FEEDS.values() if path!=FEEDS["colonization"]),s.calls
     assert s.calls["/api/trade-market/search"]==0
+    # Portable file save and open are explicitly local. Preview/cancel cannot
+    # alter the live draft, and restoration never inherits current confirmations.
+    before_file=s.calls.copy()
+    check("finalAccess")
+    ctx.locator('[name="departure"]').check()
+    with p.expect_download() as local_download:
+        op.locator("[data-operation-file-save]").click()
+    downloaded=local_download.value
+    assert downloaded.suggested_filename=="Mongrel-operation-draft.json"
+    saved_bytes=downloaded.path().read_bytes()
+    saved=json.loads(saved_bytes)
+    assert saved["kind"]=="mongrel-logistics-operation-draft"
+    assert len(saved["rows"])==3
+    assert "confirmed" not in saved["context"] and "free" not in saved["context"]
+    file_input=op.locator("[data-operation-file-input]")
+    def open_file(content):
+        file_input.set_input_files({"name":"draft.json","mimeType":"application/json","buffer":content})
+    open_file(b'{"broken":true}')
+    expect(op.locator("[data-operation-file-status]")).to_contain_text("Current plan unchanged")
+    expect(op.locator("[name=confirmed]")).to_be_checked()
+    fill_context("title","Different current plan")
+    open_file(saved_bytes)
+    expect(op.locator("[data-operation-file-preview]")).to_be_visible()
+    expect(op.locator("[data-operation-file-summary]")).to_contain_text("Synthetic operation")
+    expect(ctx.locator('[name="title"]')).to_have_value("Different current plan")
+    op.locator("[data-operation-file-cancel]").click()
+    expect(op.locator("[data-operation-file-preview]")).to_be_hidden()
+    expect(ctx.locator('[name="title"]')).to_have_value("Different current plan")
+    open_file(saved_bytes)
+    expect(op.locator("[data-operation-file-preview]")).to_be_visible()
+    form.locator('[name="commodity"]').fill("Unsaved")
+    op.locator("[data-operation-file-apply]").click()
+    expect(op.locator("[data-operation-file-status]")).to_contain_text("Finish or cancel")
+    form.locator("[data-operation-cancel]").click()
+    op.locator("[data-operation-file-apply]").click()
+    expect(ctx.locator('[name="title"]')).to_have_value("Synthetic operation")
+    expect(ctx.locator('[name="phase"]')).to_have_value("unknown")
+    expect(ctx.locator('[name="free"]')).to_have_value("")
+    for k in ("confirmed","transferAccess","finalAccess","departure"):
+        expect(op.locator(f'[name="{k}"]')).not_to_be_checked()
+    expect(op.locator("[data-operation-rows] .operation-card")).to_have_count(3)
+    expect(op.locator("[data-operation-rows]")).to_contain_text("Construction board")
+    metric("Target","4,000 t");metric("Current lift","Unknown")
+    for k in ("copy","copy-brief","crew"):
+        expect(op.locator(f"[data-operation-{k}]")).to_be_hidden()
+    expect(op.locator("[data-operation-search]")).to_have_count(0)
+    expect(op.locator("[data-operation-file-status]")).to_contain_text("Draft restored")
+    assert s.calls==before_file,(before_file,s.calls)
+    # Re-enter live conditions and confirm before using the existing buy-search path.
+    select("phase","origin");fill_context("free",1000)
+    check("confirmed");check("transferAccess");select("stage","loading")
+    expect(op.locator("[data-operation-stage-status]")).to_contain_text("1 shared-hold load(s) vs. 2 separate-commodity load(s)")
     with p.expect_popup() as new_tab:
         link.click()
     original=p
@@ -858,7 +910,7 @@ def verify_multi_operation(browser,url,size,out):
     expect(original.locator("[data-operation-rows] .operation-card")).to_have_count(3)
     assert original.evaluate("location.pathname")=="/member/"
     s.valid();s.close()
-    print(f"Multi-commodity operation passed at {size[0]}px: explicit imports, custody, shared lift/hold, stages, crew invalidation and prepared buy search.")
+    print(f"Multi-commodity operation passed at {size[0]}px: explicit imports, custody, shared lift/hold, stages, crew invalidation, prepared buy search and portable draft review.")
 
 def verify_timeout(browser,url):
     s=Scenario(browser,url,SIZES[0],modes={FEEDS["carriers"]:"hold",FEEDS["frontier"]:"denied"},clock=True)
