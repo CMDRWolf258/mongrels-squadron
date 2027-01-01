@@ -12,6 +12,7 @@ import json
 import math
 from pathlib import Path
 import re
+import ssl
 import threading
 import time
 import uuid
@@ -415,6 +416,10 @@ def carrier_materials(data, flags):
             "CarrierName": data["CarrierName"], "CarrierID": data["CarrierID"], "Items": rows, **flags}
 
 
+class EddnConnectionNotSent(OSError):
+    """The gateway connection failed before any upload was attempted."""
+
+
 def send_message(payload):
     """Fixed TLS/HTTP1.1 endpoint. Never forward credentials or follow redirects."""
     conn = http.client.HTTPSConnection("eddn.edcd.io", 4430, timeout=8, context=website_tls_context())
@@ -422,6 +427,13 @@ def send_message(payload):
         body = json.dumps(payload, ensure_ascii=False, allow_nan=False, separators=(",", ":")).encode("utf-8")
         if len(body) > MAX_SIDE:
             return 413
+        try:
+            conn.connect()
+        except ssl.SSLError:
+            # Certificate and TLS errors are not ordinary connectivity loss.
+            raise
+        except OSError as exc:
+            raise EddnConnectionNotSent("EDDN connection unavailable before upload") from exc
         conn.request("POST", "/upload/", body, {"Content-Type": "application/json", "User-Agent": "MongrelScout/"+VERSION})
         response = conn.getresponse()
         return response.status, response.getheader("Retry-After") if response.status == 429 else None
@@ -461,6 +473,8 @@ class EddnReporter:
         # One gateway-wide rate limit, independent of an observation or
         # consent category. A consent toggle does not reset the gateway limit.
         self.rate_limited_until = 0
+        self.connection_retry_at = 0
+        self.inflight_fingerprint = None
         self.lock = threading.Condition()
         self.pending = deque()
         self.seen = deque(maxlen=512)
@@ -616,7 +630,7 @@ class EddnReporter:
             if self.station_receipts.get(kind, (None, ""))[0] == key:
                 self.station_receipts[kind] = (key, status)
 
-    def _schedule(self, scope, payload, attempt, due):
+    def _schedule(self, scope, payload, attempt, due, fingerprint, *, retry=False):
         if payload["$schemaRef"].split("/schemas/")[-1] in STATION_SCHEMA_KINDS:
             # Replace older queued snapshots of the same station service.
             # A market, shipyard and outfitting list are independent even
@@ -629,7 +643,7 @@ class EddnReporter:
                     continue
                 previous_time = stamp(previous["message"]["timestamp"])
                 observed = stamp(msg["timestamp"])
-                if previous_time > observed or (attempt and previous_time == observed):
+                if previous_time > observed or (retry and previous_time == observed):
                     self._receipt(payload, "Skipped — newer station observation queued")
                     self.dropped += 1
                     return False
@@ -639,12 +653,12 @@ class EddnReporter:
             victim = min(range(len(self.pending)), key=lambda i: priority(self.pending[i][1]))
             self.dropped += 1
             if priority(self.pending[victim][1]) > priority(payload) or (
-                    attempt and priority(self.pending[victim][1]) == priority(payload)):
+                    retry and priority(self.pending[victim][1]) == priority(payload)):
                 self._receipt(payload, "Queue full — dropped")
                 return False
             self._receipt(self.pending[victim][1], "Queue full — dropped")
             del self.pending[victim]
-        self.pending.append((scope, payload, attempt, due))
+        self.pending.append((scope, payload, attempt, due, fingerprint))
         return True
 
     def enqueue(self, schema, message, version, build, scope):
@@ -663,13 +677,16 @@ class EddnReporter:
                 fingerprint = hashlib.sha256(json.dumps(payload, sort_keys=True, allow_nan=False).encode()).hexdigest()
             except (TypeError, ValueError, OverflowError):
                 return
-            if fingerprint in self.seen:
+            # The rolling dedup window can churn under heavy scanning, but
+            # a queued/in-flight observation must never acquire a second job.
+            if (fingerprint in self.seen or fingerprint == self.inflight_fingerprint
+                    or any(job[4] == fingerprint for job in self.pending)):
                 return
             if schema == CODEX_SCHEMA:
                 # Retries keep the original message. Retain only its identity
                 # and time for the UI, never a copy of the discovery or position.
                 self.codex_key = (message["timestamp"], id(message))
-            if not self._schedule(scope, payload, 0, self.clock()):
+            if not self._schedule(scope, payload, 0, self.clock(), fingerprint):
                 return
             self.seen.append(fingerprint)
             self._receipt(payload, "Queued")
@@ -684,45 +701,64 @@ class EddnReporter:
                 if self.closed:
                     return
                 now = self.clock()
-                if now < self.rate_limited_until:
-                    # Expired observations should not occupy the queue during
-                    # an extended rate limit. No send or retry is attempted.
-                    wall = utc()
-                    for i in range(len(self.pending)-1, -1, -1):
-                        scope, payload, _, _ = self.pending[i]
-                        if not self._active(scope) or not fresh(payload["message"]["timestamp"], wall):
-                            del self.pending[i]
-                            self.dropped += 1
+                # Remove expired observations even while a gateway cooldown
+                # or an individual retry is waiting; never refresh timestamps.
+                wall = utc()
+                for i in range(len(self.pending)-1, -1, -1):
+                    scope, payload, _, _, _ = self.pending[i]
+                    if not self._active(scope) or not fresh(payload["message"]["timestamp"], wall):
+                        del self.pending[i]
+                        self.dropped += 1
+                        if self._active(scope):
                             self._receipt(payload, "Expired before delivery")
-                            if self._active(scope):
-                                self.status = "EDDN observation expired before delivery"
-                    self.lock.wait(timeout=min(1, self.rate_limited_until-now) if self.pending else None)
+                            self.status_scope = scope
+                            self.status = "EDDN observation expired before delivery"
+                cooldown = max(self.rate_limited_until, self.connection_retry_at)
+                if now < cooldown:
+                    self.lock.wait(timeout=min(1, cooldown-now) if self.pending else None)
                     continue
                 index = max((i for i, x in enumerate(self.pending) if x[3] <= now),
                             key=lambda i: priority(self.pending[i][1]), default=None)
                 if index is None:
                     self.lock.wait(timeout=1 if self.pending else None)
                     continue
-                scope, payload, attempt, _ = self.pending[index]
+                scope, payload, attempt, _, fingerprint = self.pending[index]
                 del self.pending[index]
                 if not self._active(scope) or not fresh(payload["message"]["timestamp"], utc()):
                     self.dropped += 1
                     self._receipt(payload, "Expired before delivery")
                     continue
+                self.inflight_fingerprint = fingerprint
                 self.status_scope = scope
                 self.status = "Sending community observation"
                 self._receipt(payload, "Sending")
+            known_unsent = security_failure = False
             try:
                 reply = self.transport(payload)
                 status, retry_after = reply if isinstance(reply, tuple) else (reply, None)
+            except EddnConnectionNotSent:
+                known_unsent = True
+                status, retry_after = 0, None
+            except ssl.SSLError:
+                security_failure = True
+                status, retry_after = 0, None
             except Exception:
                 status, retry_after = 0, None
             with self.lock:
+                self.inflight_fingerprint = None
+                # Preserve dedup after a long in-flight request evicted the
+                # fingerprint from the rolling history.
+                if fingerprint not in self.seen:
+                    self.seen.append(fingerprint)
                 # Even if the particular observation was revoked while the
                 # request was in flight, the gateway limit applies to the
                 # remaining (still consented) reports, not just this message.
                 if status == 429:
                     self.rate_limited_until = self.clock()+rate_limit_delay(retry_after, utc())
+                if known_unsent:
+                    # Do not try all queued observations against the same
+                    # unreachable gateway. Keep the pause across consent toggles.
+                    self.connection_retry_at = self.clock()+RETRY_DELAY
                 if not self._active(scope):
                     continue
                 if status == 200:
@@ -730,9 +766,17 @@ class EddnReporter:
                     self._receipt(payload, "Accepted by EDDN")
                     self.last_success = utc().isoformat().replace("+00:00", "Z")
                     self.sent += 1
-                elif status in (0, 408, 429, 500, 502, 503, 504) and attempt < 1:
-                    due = max(self.clock()+RETRY_DELAY, self.rate_limited_until)
-                    if self._schedule(scope, payload, attempt+1, due):
+                elif security_failure:
+                    self.dropped += 1
+                    self.status = "EDDN TLS verification failed — observation not retried"
+                    self._receipt(payload, self.status)
+                elif known_unsent or (status in (0, 408, 429, 500, 502, 503, 504) and attempt < 1):
+                    # Proven pre-request failures do not consume the one
+                    # existing ambiguous retry. The original 300s freshness
+                    # bound still limits every observation's lifetime.
+                    due = max(self.clock()+RETRY_DELAY, self.rate_limited_until, self.connection_retry_at)
+                    if self._schedule(scope, payload, attempt if known_unsent else attempt+1, due,
+                                      fingerprint, retry=True):
                         self.status = ("EDDN unavailable — rate limit received" if status == 429 else
                                        "EDDN unavailable — retry in at least 60 seconds")
                         self._receipt(payload, "Retry after rate limit" if status == 429 else "Retry in at least 60 seconds")
@@ -754,7 +798,9 @@ class EddnReporter:
                                  prefix+"Observed": key[0] if key else ""})
             # The limit applies even if a revoked in-flight report triggered it.
             status = ("EDDN rate limited — uploads paused" if self.enabled and self.pending
-                      and self.clock() < self.rate_limited_until else self.status)
+                      and self.clock() < self.rate_limited_until else
+                      "EDDN connection unavailable — uploads paused" if self.enabled and self.pending
+                      and self.clock() < self.connection_retry_at else self.status)
             return {"available": self.capable, "enabled": self.enabled, "status": status,
                     "codex": self.codex, "codexStatus": self.codex_status,
                     "codexObserved": self.codex_key[0] if self.codex_key else "",

@@ -555,9 +555,9 @@ def queue_pressure(root):
     newer = ts()
     reporter.begin_market(scope, newer, ("New Port",56))
     with reporter.lock:
-        token, payload, attempt, due = reporter.pending.popleft()
+        token, payload, attempt, due, fingerprint = reporter.pending.popleft()
         assert attempt == 1 and due > time.monotonic()+50
-        reporter.pending.append((token,payload,attempt,0))
+        reporter.pending.append((token,payload,attempt,0,fingerprint))
         reporter.lock.notify_all()
     wait_for(lambda: len(calls) == MAX_QUEUE+1 and "503" in reporter.view()["status"])
     assert reporter.view()["marketStation"] == "New Port" and reporter.view()["marketStatus"].startswith("Waiting")
@@ -894,3 +894,174 @@ connection.getresponse.return_value.getheader.assert_called_once_with("Retry-Aft
 connection.close.assert_called_once()
 assert connection.request.call_args.args[:2] == ("POST", "/upload/")
 print("EDDN revoked-report gateway pause and transport Retry-After extraction passed")
+
+# A failed TLS connection before POST is not an uncertain publication.
+# Keep the whole gateway paced, without burning the single ambiguous retry.
+# All clocks and HTTPS calls are fixtures.
+import ssl
+
+with TemporaryDirectory() as temp:
+    clock = [100.]
+    wall = [datetime.now(timezone.utc).replace(microsecond=0)]
+    connects, posts = [], []
+    failures = [OSError("offline"), OSError("still offline"), OSError("offline again"),
+                None, None]
+    def connection_factory(*args, **kwargs):
+        c = Mock()
+        def connect():
+            connects.append(clock[0])
+            failure = failures.pop(0)
+            if failure is not None:
+                raise failure
+        c.connect.side_effect = connect
+        c.request.side_effect = lambda *a, **k: posts.append(json.loads(a[2]))
+        c.getresponse.return_value.status = 200
+        return c
+    with patch.object(eddn, "utc", lambda:wall[0]), patch.object(eddn.http.client, "HTTPSConnection", side_effect=connection_factory), patch.object(eddn, "website_tls_context"):
+        reporter = EddnReporter(Path(temp), capable=True, clock=lambda:clock[0])
+        def advance(seconds):
+            with reporter.lock:
+                clock[0] += seconds
+                wall[0] += timedelta(seconds=seconds)
+                reporter.lock.notify_all()
+        def put(schema, **fields):
+            reporter.enqueue(schema, {"timestamp":wall[0].isoformat(), **fields}, "4.0", "fixture", reporter.scope())
+        try:
+            reporter.set_enabled(True)
+            put("commodity/3", marketId=1)
+            wait_for(lambda:len(connects)==1 and reporter.view()["pending"]==1)
+            put("journal/1", event="Scan", BodyID=1)
+            assert not posts and reporter.view()["status"] == "EDDN connection unavailable — uploads paused"
+            advance(59)
+            assert len(connects)==1
+            advance(1)
+            wait_for(lambda:len(connects)==2 and reporter.view()["pending"]==2)
+            advance(60)
+            wait_for(lambda:len(connects)==3 and reporter.view()["pending"]==2)
+            advance(60)
+            wait_for(lambda:reporter.view()["sent"]==2)
+            assert connects == [100.,160.,220.,280.,280.]
+            assert len(posts)==2 and posts[0]["message"]["marketId"]==1
+            assert posts[0]["message"]["timestamp"]==(wall[0]-timedelta(seconds=180)).isoformat()
+            assert posts[1]["message"]["BodyID"]==1 and reporter.view()["dropped"]==0
+        finally:
+            reporter.close()
+            if reporter.thread is not None: reporter.thread.join(2)
+
+print("EDDN confirmed-unsent connection recovery, gateway pacing and exact observation retention passed")
+
+# Connection failures after an ambiguous response must not replenish its
+# retry allowance. A certificate error is terminal and is never a POST.
+with TemporaryDirectory() as temp:
+    clock = [10.]
+    wall = [datetime.now(timezone.utc).replace(microsecond=0)]
+    results = iter(["lost", "offline", "lost", "tls"])
+    connects, posts = [], []
+    def connection_factory(*args, **kwargs):
+        result = next(results)
+        c = Mock()
+        connects.append(result)
+        if result == "offline":
+            c.connect.side_effect = OSError("offline")
+        elif result == "tls":
+            c.connect.side_effect = ssl.SSLCertVerificationError("fixture certificate")
+        else:
+            c.request.side_effect = lambda *a, **k: posts.append(json.loads(a[2]))
+            c.getresponse.side_effect = TimeoutError("reply lost")
+        return c
+    with patch.object(eddn, "utc", lambda:wall[0]), patch.object(eddn.http.client, "HTTPSConnection", side_effect=connection_factory), patch.object(eddn, "website_tls_context"):
+        reporter = EddnReporter(Path(temp), capable=True, clock=lambda:clock[0])
+        def advance(seconds):
+            with reporter.lock:
+                clock[0] += seconds
+                wall[0] += timedelta(seconds=seconds)
+                reporter.lock.notify_all()
+        try:
+            reporter.set_enabled(True)
+            reporter.enqueue("commodity/3", {"timestamp":wall[0].isoformat(), "marketId":1}, "4.0", "fixture", reporter.scope())
+            wait_for(lambda:len(posts)==1 and reporter.view()["pending"]==1)
+            advance(60)
+            wait_for(lambda:len(connects)==2 and reporter.view()["pending"]==1)
+            advance(60)
+            wait_for(lambda:reporter.view()["dropped"]==1)
+            assert posts[0]==posts[1] and reporter.view()["pending"]==0
+            reporter.enqueue("journal/1", {"timestamp":wall[0].isoformat(), "event":"Scan"}, "4.0", "fixture", reporter.scope())
+            wait_for(lambda:reporter.view()["dropped"]==2)
+            assert reporter.view()["pending"]==0 and "TLS verification failed" in reporter.view()["status"]
+            assert connects==["lost","offline","lost","tls"] and len(posts)==2
+            advance(60)
+            assert not reporter.pending
+        finally:
+            reporter.close()
+            if reporter.thread is not None: reporter.thread.join(2)
+
+with TemporaryDirectory() as temp:
+    clock = [10.]
+    wall = [datetime.now(timezone.utc).replace(microsecond=0)]
+    calls = []
+    def offline(payload):
+        calls.append(payload)
+        raise eddn.EddnConnectionNotSent("fixture")
+    with patch.object(eddn, "utc", lambda:wall[0]):
+        reporter = EddnReporter(Path(temp), capable=True, transport=offline, clock=lambda:clock[0])
+        def advance(seconds):
+            with reporter.lock:
+                clock[0] += seconds
+                wall[0] += timedelta(seconds=seconds)
+                reporter.lock.notify_all()
+        try:
+            reporter.set_enabled(True)
+            reporter.enqueue("commodity/3", {"timestamp":(wall[0]-timedelta(seconds=280)).isoformat(), "marketId":1}, "4.0", "fixture", reporter.scope())
+            wait_for(lambda:len(calls)==1 and reporter.view()["pending"]==1)
+            advance(21)
+            wait_for(lambda:reporter.view()["dropped"]==1 and not reporter.pending)
+            assert len(calls)==1
+            reporter.set_enabled(False)
+            reporter.set_enabled(True)
+            reporter.enqueue("journal/1", {"timestamp":wall[0].isoformat(), "event":"Scan"}, "4.0", "fixture", reporter.scope())
+            assert reporter.view()["status"]=="EDDN connection unavailable — uploads paused"
+            advance(38)
+            assert len(calls)==1
+            advance(1)
+            wait_for(lambda:len(calls)==2 and reporter.view()["pending"]==1)
+            reporter.set_enabled(False)
+            advance(60)
+            assert len(calls)==2 and not reporter.pending
+        finally:
+            reporter.close()
+            if reporter.thread is not None: reporter.thread.join(2)
+
+# Model a rolling history eviction during a blocked send. Never multiply
+# queued or in-flight jobs even when their fingerprint aged out of the cache.
+from collections import deque
+with TemporaryDirectory() as temp:
+    started, release = threading.Event(), threading.Event()
+    calls = []
+    def blocked(payload):
+        calls.append(payload)
+        if len(calls)==1:
+            started.set()
+            assert release.wait(2)
+        return 200
+    reporter=EddnReporter(Path(temp), capable=True, transport=blocked)
+    try:
+        reporter.set_enabled(True)
+        reporter.seen=deque(maxlen=2)
+        messages=[event("Scan", BodyID=i) for i in range(4)]
+        def put(i):
+            reporter.enqueue("journal/1",messages[i],"4.0","fixture",reporter.scope())
+        put(0)
+        assert started.wait(2)
+        put(1); put(2); put(3)
+        assert len(reporter.pending)==3
+        put(0); put(1)
+        assert len(reporter.pending)==3
+        release.set()
+        wait_for(lambda:reporter.view()["sent"]==4)
+        assert [p["message"]["BodyID"] for p in calls]==[0,1,2,3]
+    finally:
+        release.set()
+        reporter.close()
+        if reporter.thread is not None: reporter.thread.join(2)
+
+print("EDDN bounded ambiguous retry, TLS stop, expiry, consent and active-job deduplication passed")
