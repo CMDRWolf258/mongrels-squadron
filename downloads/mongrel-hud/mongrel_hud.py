@@ -727,6 +727,25 @@ def scout_transport_interrupted(exc):
         http.client.RemoteDisconnected,http.client.IncompleteRead))
 
 
+def scout_idle_wait(exc):
+    """No live telemetry is an expected state, not proof of a game process."""
+    if isinstance(exc,urllib.error.HTTPError):
+        return exc.code == 503
+    reason=exc.reason if isinstance(exc,urllib.error.URLError) else exc
+    return scout_transport_interrupted(exc) or isinstance(reason,ConnectionRefusedError)
+
+
+def scout_desktop_status(connected, wait_kind, pause_until, now):
+    """Presentation only; counters remain in the local diagnostics API."""
+    if connected:
+        return "Scout: CONNECTED"
+    if type(pause_until) in (int,float) and now < pause_until:
+        return "Scout: RECONNECTING"
+    if wait_kind == "error":
+        return "Scout: DATA UNAVAILABLE · Check Scout"
+    return "Scout: WAITING FOR LIVE DATA"
+
+
 TARGET_SCAN_DURATION = 3.0
 TARGET_SCAN_FRAMES = 10
 TARGET_SCAN_RECENT_LIMIT = 4
@@ -5788,6 +5807,7 @@ class MongrelHudApp:
                         self.coordinate_navigation.observe_owner(data)
                     self.snapshot = ScoutSnapshot(data, True, "")
                     self._presentation_pause_until = None
+                    self._scout_wait_kind = "connected"
                     self.last_scout_success = time.time()
                     self.last_scout_success_monotonic = time.monotonic()
                 failures = 0
@@ -5797,10 +5817,16 @@ class MongrelHudApp:
                     with self.lock:
                         self.scout_event_status = "Event queue unavailable; retrying"
             except Exception as exc:
-                self._scout_poll_count("stateFailures")
+                idle_wait=scout_idle_wait(exc)
                 failures = min(4,failures+1)
                 catchup=self._scout_display_catchup(exc)
                 with self.lock:
+                    # Count one transition away from live data, not each
+                    # routine offline poll. Unexpected response errors still
+                    # appear in local diagnostic counters.
+                    if self.snapshot.connected or not idle_wait:
+                        self._scout_poll_count("stateFailures")
+                    self._scout_wait_kind = "waiting" if idle_wait else "error"
                     stamp=getattr(self,"last_scout_success_monotonic",None)
                     now=time.monotonic()
                     scoped_catchup=isinstance(catchup,str) and catchup==self.snapshot.data.get("sessionId")
@@ -13672,19 +13698,11 @@ class MongrelHudApp:
             self._apply_update_status_ui()
             self._refresh_pairing_label()
             with self.lock:
-                connected = self.snapshot.connected
-                error = self.snapshot.error
-                poll_counts = dict(getattr(self,"_scout_poll_counts",{}))
+                status = scout_desktop_status(self.snapshot.connected,
+                    getattr(self,"_scout_wait_kind","waiting"),
+                    getattr(self,"_presentation_pause_until",None), time.monotonic())
             if self.status_label:
-                status = "Scout: CONNECTED" if connected else f"Scout: WAITING ({error[:45]})"
                 problem = getattr(self.store, "storage_problem", "")
-                # A compact, local-only diagnostic appears only when a read
-                # or renderer failure was observed during this HUD process.
-                failures=poll_counts.get("stateFailures",0)
-                recovered=poll_counts.get("transportRecovered",0)
-                frame_errors=poll_counts.get("frameCaptureFailures",0)+poll_counts.get("frameEncodeFailures",0)+poll_counts.get("frameProjectionFailures",0)
-                if failures or recovered or frame_errors:
-                    status+=f"\nRead failures: {failures} · Recovered: {recovered} · Frame errors: {frame_errors}"
                 self.status_label.config(text=status+("\n"+problem if problem else ""))
             with self.store.lock:
                 profile = str(self.store.data.get("profile", "combat"))

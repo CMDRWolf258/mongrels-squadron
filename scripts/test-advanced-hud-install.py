@@ -205,9 +205,20 @@ with TemporaryDirectory() as d:
     with patch("advanced_install.is_held_release",return_value=False):
         legacy=install_archive(held_package,affected,held_offer,qualification=True)
     assert check_installed(legacy,HELD_COMMIT,qualification=True)["sequence"]==330
+    # Model the observed damaged/quarantined installation without using any
+    # real held bytes. Keep its pointer and layout, but remove one fixture file.
+    (legacy/HUD).unlink()
+    assert setup.current_sequence(affected)==HELD_SEQUENCE
+    rejected(lambda:check_installed(legacy,HELD_COMMIT,qualification=True))
     rejected(lambda:launch_arguments(affected,qualification=True))
     rejected(lambda:verified_updater(affected,qualification=True))
     old_layout_bytes=(affected/"studio-layout.json").read_bytes()
+    rejected(lambda:install_archive(one,affected,first,qualification=True))
+    # Force the GUI transfer path to use the complete replacement, never a
+    # delta even if an old client offer includes such metadata.
+    with patch.object(setup,"download",return_value=successor_package) as full,patch.object(setup,"download_incremental") as partial:
+        assert setup.fetch_update(affected,{**successor_offer,"delta":{}},root,HELD_SEQUENCE)==successor_package
+        full.assert_called_once();partial.assert_not_called()
     # A withdrawn offer after complete staging cannot publish an active
     # pointer or replace the existing layout. The known held install remains
     # unlaunchable, but is readable for migration.
@@ -223,7 +234,7 @@ with TemporaryDirectory() as d:
         qualification=True,authorize_activation=lambda:None)
     assert pointer(affected)["previous"] is None
     assert (affected/"studio-layout.json").read_bytes()==old_layout_bytes
-    assert legacy.exists() and launch_arguments(affected,qualification=True)[0]==str(active/HUD)
+    assert legacy.exists() and not (legacy/HUD).exists() and launch_arguments(affected,qualification=True)[0]==str(active/HUD)
     # Explicitly forged legacy rollback pointer must not transition back.
     current=pointer(affected)
     write_pointer(affected,{"schema":1,"active":current["active"],"previous":HELD_COMMIT})
@@ -434,7 +445,11 @@ with TemporaryDirectory() as d:
          patch.object(setup,"ensure_closed"),patch.object(setup,"current_sequence",return_value=11),\
          patch.object(setup,"check",return_value=None),patch.object(setup,"fetch_update") as fetch,\
          patch.object(setup,"install_archive") as install:
-        rejected(lambda:setup.apply(root,offer,None))
+        try:
+            setup.apply(root,offer,None)
+        except setup.InstallStepError as error:
+            assert "official release revalidation" in str(error)
+        else:raise AssertionError("Withdrawn release accepted")
         fetch.assert_not_called();install.assert_not_called()
     with patch.object(setup,"operation",side_effect=lambda _:nullcontext()),patch.object(setup,"require_accepted"),\
          patch.object(setup,"verified_updater",return_value=("fixture.exe",11)),\

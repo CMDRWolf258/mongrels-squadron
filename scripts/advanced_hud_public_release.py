@@ -209,11 +209,14 @@ def verify_approval_push(revision,review):
         raise ValueError("Missing original review record")
 
 def authorized_review(scope_sha):
-    # Security review is deliberately independent of the old functional and
-    # publisher approval. Both preparation and publication use this guard.
+    # Preserve the historical incident lane; it cannot be reused for publication.
     from advanced_hud_release_hold import require_publication_permitted
     require_publication_permitted()
+
+def routine_authorized_review(scope_sha):
+    from advanced_hud_routine_release import authorize_environment
     revision=auth_environment()
+    authorize_environment(revision)
     if not APPROVAL.is_file():raise RuntimeError("Public distribution review has not been completed: "+str(APPROVAL))
     review=check_review(json.loads(APPROVAL.read_text(encoding="utf-8")),scope_sha)
     if os.environ.get("GITHUB_EVENT_NAME")=="push":
@@ -290,7 +293,7 @@ def fetch_qt_notices(folder):
 
 def prepare(destination,*,bundle,hud,renderer,layout,proof,notices,evidence,updater):
     scope_sha=digest(scope(bundle,notices,evidence,hud))
-    revision,review=authorized_review(scope_sha)
+    revision,review=routine_authorized_review(scope_sha)
     trust=verify_windows_trust(review,hud,updater,Path(bundle)/"MongrelOverlayCandidate.exe")
     replacement=json.loads((Path(evidence)/"user-managed-library-proof.json").read_text(encoding="utf-8"))
     if (replacement.get("officialUnchanged") is not True or replacement.get("separateCopy") is not True
@@ -305,7 +308,10 @@ def prepare(destination,*,bundle,hud,renderer,layout,proof,notices,evidence,upda
         raise ValueError("Required user-managed runtime replacement instructions missing")
     destination=Path(destination)
     destination.mkdir(parents=True,exist_ok=False)
-    sequence=int(os.environ["GITHUB_RUN_NUMBER"])
+    from advanced_hud_routine_release import sequence as routine_sequence, validate_provenance, reject_held_assets
+    sequence=routine_sequence()
+    provenance=json.loads((Path(evidence)/"routine-setup-provenance.json").read_text(encoding="utf-8"))
+    validate_provenance(provenance,revision,sha(updater))
     # Copy the unchanged qualification notices plus the independent review and
     # source offer. Do not relabel the underlying evidence as approval.
     staged=destination.parent/"reviewed-notices"
@@ -331,14 +337,17 @@ def prepare(destination,*,bundle,hud,renderer,layout,proof,notices,evidence,upda
                 for path in sorted(folder.rglob("*")):
                     if path.is_file():z.write(path,prefix+path.relative_to(folder).as_posix())
         receipt={"schema":1,"commit":revision,"sequence":sequence,"scopeSHA256":scope_sha,
-                 "reviewSHA256":digest(review),"offer":offer,
+                 "reviewSHA256":digest(review),"offer":offer,"routineSetupProvenance":provenance,
                  "assets":{name:{"size":(destination/name).stat().st_size,
                     "digest":"sha256:"+sha(destination/name)} for name in (SETUP,PACKAGE,NOTICES)}}
+        reject_held_assets(receipt["assets"])
         (destination/RECEIPT).write_bytes(json_bytes(receipt))
         # Test public-format acceptance using actual public bytes before upload.
         import tempfile
         with tempfile.TemporaryDirectory() as temp:
-            extract_verified(destination/PACKAGE,Path(temp),offer)
+            manifest=extract_verified(destination/PACKAGE,Path(temp),offer)
+            if manifest["files"][UPDATER]["sha256"]!=sha(updater):
+                raise ValueError("Public package updater differs from qualified setup")
     finally:shutil.rmtree(staged,ignore_errors=True)
 
 def gh(*args,check=True):
@@ -391,9 +400,11 @@ def prepare_incremental_asset(folder,offer):
 def publish(folder):
     folder=Path(folder)
     receipt=json.loads((folder/RECEIPT).read_text(encoding="utf-8"))
-    revision,review=authorized_review(receipt["scopeSHA256"])
+    from advanced_hud_routine_release import (sequence as routine_sequence, check_remote_history,
+        validate_provenance, reject_held_assets, verify_uploaded_bytes, check_tag)
+    revision,review=routine_authorized_review(receipt["scopeSHA256"])
     if (receipt["schema"]!=1 or receipt["commit"]!=revision or receipt["reviewSHA256"]!=digest(review)
-            or receipt["sequence"]!=int(os.environ["GITHUB_RUN_NUMBER"])):
+            or receipt["sequence"]!=routine_sequence()):
         raise ValueError("Publication receipt not from the current verified main build")
     offer=validate_offer(receipt["offer"])
     if offer["commit"]!=revision or offer["sequence"]!=receipt["sequence"]:raise ValueError("Wrong build offer")
@@ -405,13 +416,17 @@ def publish(folder):
             raise ValueError("Release asset checksum mismatch")
     if wanted[PACKAGE]!={"size":offer["size"],"digest":"sha256:"+offer["sha256"]}:
         raise ValueError("Release package changed after qualification")
-    # A patch generated at publication time has not been through the exact-byte
-    # security qualification. The first reviewed return-to-service release is
-    # full-package-only; a future incremental stage needs its own qualification.
+    # Keep full-package-only until deltas are qualified before publication.
     wanted[RECEIPT]={"size":(folder/RECEIPT).stat().st_size,"digest":"sha256:"+sha(folder/RECEIPT)}
-    from advanced_hud_security_gate import require_final_asset_security
-    security_evidence_sha=require_final_asset_security(folder,wanted,revision,receipt["sequence"],
-                                                     windows_trust=review["windowsTrust"])
+    reject_held_assets(wanted)
+    validate_provenance(receipt.get("routineSetupProvenance"),revision,wanted[SETUP]["digest"][7:])
+    import tempfile
+    with tempfile.TemporaryDirectory() as temp:
+        manifest=extract_verified(folder/PACKAGE,Path(temp),offer)
+        if manifest["files"][UPDATER]["sha256"]!=wanted[SETUP]["digest"][7:]:
+            raise ValueError("Public package updater differs from qualified setup")
+    check_remote_history(revision,receipt["sequence"],gh)
+    check_tag(revision,gh)
     tag=TAG_PREFIX+revision[:12]
     # Refuse to modify any existing published release. Draft upload can be
     # resumed only when its exact identity/metadata and assets match.
@@ -422,7 +437,9 @@ def publish(folder):
           "Advanced HUD distribution: approved\n\n"
           "Download the Windows setup executable. Third-party notices are available as a separate asset. The first installation requires acceptance of the Microsoft runtime terms included in setup; open-source software retains its own licenses.\n"
           "Windows publisher review: "+review["windowsTrust"]+"\n"+trust_notice+
-          "Exact-byte security evidence SHA-256: "+security_evidence_sha+"\n\nSource offers:\n"+"\n".join(review["sourceOffers"]))
+          "Routine CI: functional, distribution-scope, frozen setup source/bootloader and package integrity checks. "
+          "No protected Defender scan or malware-clearance claim for this build.\n"
+          "Routine per-build receipt SHA-256: "+wanted[RECEIPT]["digest"][7:]+"\n\nSource offers:\n"+"\n".join(review["sourceOffers"]))
     def current():
         r=gh("release","view",tag,"--repo",REPO,"--json","databaseId,isDraft,isPrerelease,tagName,body",check=False)
         if r.returncode:return None
@@ -447,10 +464,20 @@ def publish(folder):
             if attempt==4:raise
         if attempt==4:raise RuntimeError("Public release asset verification failed")
         time.sleep(5)
-    if meta["isDraft"]:gh("release","edit",tag,"--repo",REPO,"--draft=false","--prerelease","--latest=false")
+    if meta["isDraft"]:
+        before=assets()
+        if verified_subset(before,wanted)!=set(wanted):raise RuntimeError("Draft asset verification failed")
+        verify_uploaded_bytes(before,wanted,sha=sha)
+        after=assets()
+        if verified_subset(after,wanted)!=set(wanted) or {a["name"]:a["id"] for a in before}!={a["name"]:a["id"] for a in after}:
+            raise RuntimeError("Draft changed during independent verification")
+        check_remote_history(revision,receipt["sequence"],gh)
+        check_tag(revision,gh)
+        gh("release","edit",tag,"--repo",REPO,"--draft=false","--prerelease","--latest=false")
     confirmed=current()
     if not confirmed or confirmed["isDraft"] or verified_subset(assets(),wanted)!=set(wanted):
         raise RuntimeError("Publication not confirmed")
+    check_tag(revision,gh,must_exist=True)
     print("Verified setup: https://github.com/"+REPO+"/releases/download/"+tag+"/"+SETUP)
 
 if __name__=="__main__":

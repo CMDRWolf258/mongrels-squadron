@@ -923,6 +923,43 @@ class HudDiagnosticsTests(unittest.TestCase):
             self.assertEqual(self.app.last_scout_success_monotonic,stamp)
             self.assertEqual(read.call_count,attempts)
 
+    def test_offline_wait_is_not_a_repeated_read_failure(self):
+        self.app.snapshot=hud.ScoutSnapshot({})
+        self.app._scout_poll_counts={}
+        self.app.last_scout_success_monotonic=None
+        def tick(error):
+            with patch.object(self.app,"_read_scout_state",side_effect=error), \
+                 patch.object(hud.time,"sleep",side_effect=InterruptedError):
+                with self.assertRaises(InterruptedError):
+                    self.app.poll_scout()
+        def desktop():
+            return hud.scout_desktop_status(self.app.snapshot.connected,
+                getattr(self.app,"_scout_wait_kind","waiting"),
+                getattr(self.app,"_presentation_pause_until",None),hud.time.monotonic())
+        for _ in range(25):
+            tick(urllib.error.URLError(TimeoutError("idle")))
+            tick(urllib.error.URLError(ConnectionRefusedError("closed")))
+            tick(urllib.error.HTTPError(hud.SCOUT_STATE_URL,503,"unavailable",Message(),io.BytesIO(b"{}")))
+        self.assertEqual(self.app._scout_poll_counts,{})
+        self.assertEqual(desktop(),"Scout: WAITING FOR LIVE DATA")
+        live={**STATE,"sessionId":"new"}
+        tick_return=lambda:live
+        with patch.object(self.app,"_read_scout_state",side_effect=tick_return), \
+             patch.object(self.app,"poll_scout_events"),patch.object(hud.time,"sleep",side_effect=InterruptedError):
+            with self.assertRaises(InterruptedError):self.app.poll_scout()
+        self.assertEqual(desktop(),"Scout: CONNECTED")
+        tick(TimeoutError("lost"))
+        self.assertEqual(desktop(),"Scout: RECONNECTING")
+        self.assertEqual(self.app._scout_poll_counts["stateFailures"],1)
+        self.app.last_scout_success_monotonic=hud.time.monotonic()-10
+        for _ in range(10):tick(TimeoutError("still offline"))
+        self.assertEqual(desktop(),"Scout: WAITING FOR LIVE DATA")
+        self.assertEqual(self.app._scout_poll_counts["stateFailures"],1)
+        tick(ValueError("invalid data"))
+        self.assertEqual(desktop(),"Scout: DATA UNAVAILABLE · Check Scout")
+        self.assertEqual(self.app._scout_poll_counts["stateFailures"],2)
+        self.assertEqual(hud.scout_desktop_status(False,"waiting",1,2),"Scout: WAITING FOR LIVE DATA")
+
     def test_slow_travel_event_burst_yields_to_live_state_without_event_loss(self):
         # One normally sized queue would take over 10 seconds of simulated
         # checkpoint latency. Exercise the real poll and durable cursor,

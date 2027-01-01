@@ -21,7 +21,7 @@ import zipfile
 from tkinter import filedialog, messagebox
 
 from advanced_install import (check_installed, install_archive, launch_arguments, rollback, updater_arguments,
-                              validate_offer, verified_updater, HELD_SETUP_SHA256, valid_release, MANIFEST, MAX_MANIFEST, UPDATER, is_held_release)
+                              validate_offer, verified_updater, HELD_SETUP_SHA256, HELD_COMMIT, HELD_SEQUENCE, valid_release, MANIFEST, MAX_MANIFEST, UPDATER, is_held_release)
 from advanced_update import check, download, download_incremental
 from advanced_delta import delta_offer,stage_delta
 from sidecar_install import pointer,sha,REV,read_json
@@ -40,6 +40,10 @@ def installed(root):
     return check_installed(root/"versions"/commit,commit) if commit else None
 
 def current_sequence(root):
+    # Read the exact held pointer as an update-selection floor only. Launch,
+    # rollback and updater delegation still require an intact, non-held build.
+    if pointer(root)["active"] == HELD_COMMIT:
+        return HELD_SEQUENCE
     m=installed(root)
     return m["sequence"] if m else 0
 
@@ -208,6 +212,8 @@ class InstallStepError(RuntimeError):
 @contextmanager
 def install_step(phase):
     try:yield
+    except ValueError as error:
+        raise InstallStepError("Installation failed during "+phase+" (validation failed). Existing files and settings were retained; check for updates and retry.") from error
     except OSError as error:
         # Do not show/log the user's profile path or remote response URLs.
         parts=[type(error).__name__]
@@ -222,7 +228,7 @@ def fetch_update(root,offer,folder,sequence,*,progress=None):
     """Attempt the small, verified transfer and stage it before HUD shutdown.
     A skipped build, unusable patch or failed reuse goes through the full path.
     """
-    if sequence and "delta" in offer:
+    if sequence and sequence != HELD_SEQUENCE and "delta" in offer:
         archive=None
         try:
             d=delta_offer(offer)
@@ -243,7 +249,8 @@ def apply(root,offer,import_layout,*,progress=None):
         if progress: progress("Verifying current installation…")
         with install_step("existing installation verification"):
             sequence=current_sequence(root)
-        revalidate_offer(offer,sequence,progress=progress)
+        with install_step("official release revalidation"):
+            revalidate_offer(offer,sequence,progress=progress)
         with tempfile.TemporaryDirectory(prefix="mongrel-download-",dir=root) as d:
             with install_step("download and archive verification"):
                 archive=fetch_update(root,offer,d,sequence,progress=progress)
@@ -429,13 +436,14 @@ def setup_ui(root):
     import_layout=None
     busy=False
     sequence=0
+    installation_unknown=False
     progress_lock=Lock()
     latest_progress=None
     def report(message,percent=None):
         nonlocal latest_progress
         with progress_lock: latest_progress=(message,percent)
     def refresh():
-        version.set("Installed build "+str(sequence) if sequence else "Not installed")
+        version.set("Build 330 · SECURITY HOLD" if sequence==HELD_SEQUENCE else "Installed build "+str(sequence) if sequence else "Installation could not be verified" if installation_unknown else "Not installed")
         try:
             state=pointer(root) if sequence else {"active":None,"previous":None}
         except (ValueError,OSError):
@@ -444,21 +452,21 @@ def setup_ui(root):
         launch_button.config(state="normal" if sequence and not busy and not active_held else "disabled")
         check_button.config(state="disabled" if busy else "normal")
         previous=state["previous"]
-        rollback_button.config(state="normal" if previous and not busy and not is_held_release({"commit":previous}) else "disabled")
+        rollback_button.config(state="normal" if previous and not busy and not active_held and not is_held_release({"commit":previous}) else "disabled")
         repair_button.config(state="normal" if sequence and not busy and not active_held else "disabled")
         import_button.config(state="normal" if not sequence and not busy else "disabled")
         if offer is not None and not busy:
             install_button.config(text="Update" if sequence else "Install",state="normal")
             install_button.pack(side="left",padx=(8,0))
         else: install_button.pack_forget()
-    def task(work,done,what):
+    def task(work,done,what,*,verify_startup=False):
         nonlocal busy,latest_progress
         if busy:return
         with progress_lock: latest_progress=None
         busy=True;status.set(what);refresh()
         future=executor.submit(work)
         def poll():
-            nonlocal busy
+            nonlocal busy,installation_unknown
             if not future.done():
                 with progress_lock: progress=latest_progress
                 if progress is not None:
@@ -473,7 +481,10 @@ def setup_ui(root):
             progress_bar.pack_forget()
             try: done(future.result())
             except Exception as error:
-                if isinstance(error,RuntimeError):
+                if verify_startup:
+                    installation_unknown=True
+                    status.set("Existing installation cannot be verified. Check for an approved update; no existing files were changed.")
+                elif isinstance(error,RuntimeError):
                     status.set(str(error))
                 else:
                     status.set("Operation failed ("+type(error).__name__+"). Check again or restore the previous build.")
@@ -507,8 +518,8 @@ def setup_ui(root):
         if offer is None or not confirm_runtime_terms():return
         selected=offer
         def done(result):
-            nonlocal sequence,offer
-            sequence,warning=result;offer=None
+            nonlocal sequence,offer,installation_unknown
+            sequence,warning=result;offer=None;installation_unknown=False
             status.set(warning or "Installation complete. Launch HUD when ready.")
         task(lambda:apply(root,selected,import_layout,progress=report),done,
              "Downloading, verifying and installing. Close HUD and Studio; leave Scout running.")
@@ -551,10 +562,10 @@ def setup_ui(root):
     def ready(number):
         nonlocal sequence
         sequence=number
-        status.set("Build on security hold. Check for a qualified replacement." if
+        status.set("Build 330 is on security hold. Check for updates to install a verified full replacement; your layout will be retained." if
             is_held_release({"sequence":sequence}) else "Check for updates to install a verified build.")
     refresh()
-    task(lambda:current_sequence(root),ready,"Verifying installation…")
+    task(lambda:current_sequence(root),ready,"Verifying installation…",verify_startup=True)
     try:window.mainloop()
     finally:executor.shutdown(wait=True)
 

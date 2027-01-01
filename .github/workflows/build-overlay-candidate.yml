@@ -16,9 +16,13 @@ on:
       - 'scripts/qualify_overlay_sidecar.py'
       - 'scripts/advanced_hud_public_release.py'
       - 'scripts/test-advanced-hud-public-release.py'
+      - 'scripts/advanced_hud_routine_release.py'
+      - 'scripts/test-advanced-hud-routine-release.py'
+      - 'scripts/advanced_hud_release_hold.py'
       - 'scripts/prune_overlay_qt_modules.py'
       - 'scripts/test-overlay-qt-pruning.py'
       - 'scripts/test-advanced-hud-install.py'
+      - 'scripts/test-hud-http-diagnostics.py'
       - 'scripts/test-hud-saved-data.py'
       - 'scripts/qualify_installed_hud_bridge.py'
       - 'scripts/install-local-advanced-hud.ps1'
@@ -38,8 +42,11 @@ on:
         default: false
 permissions:
   contents: read
+concurrency:
+  group: advanced-hud-candidate-${{ github.event_name == 'pull_request' && github.event.pull_request.number || 'official-main' }}
+  cancel-in-progress: false
 jobs:
-  incident-hold:
+  release-guards:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -48,16 +55,13 @@ jobs:
           persist-credentials: false
       - name: Verify security hold and installed-updater rejection offline
         run: python3 scripts/test-advanced-hud-release-hold.py
-      - name: Reject requested public release during the security hold
-        if: ${{ github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.publish_approved) }}
+      - name: Verify routine publishing guards offline
         run: |
-          echo 'Advanced HUD public distribution on security hold; no fresh package or publication.'
-          exit 1
+          python3 scripts/test-advanced-hud-routine-release.py
+          python3 scripts/test-hud-http-diagnostics.py HudDiagnosticsTests.test_offline_wait_is_not_a_repeated_read_failure HudDiagnosticsTests.test_state_transport_retry_never_renews_or_overrides_authority
   package:
-    # During incident review, keep source tests available but do not build or
-    # execute another Windows candidate. Reopen only after reviewed clearance.
-    if: ${{ false }}
-    runs-on: windows-latest
+    needs: release-guards
+    runs-on: windows-2025
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
@@ -65,10 +69,11 @@ jobs:
           fetch-depth: 0
       - uses: actions/setup-python@v5
         with:
-          python-version: '3.12'
+          python-version: '3.12.10'
       - name: Test public release guards and verify explicit request
         shell: pwsh
         env:
+          GH_TOKEN: ${{ github.token }}
           PUBLISH_REQUESTED: ${{ github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.publish_approved) }}
         run: |
           python scripts/test-advanced-hud-public-release.py
@@ -76,7 +81,7 @@ jobs:
           if ($env:PUBLISH_REQUESTED -eq "true") {
             if ($env:GITHUB_REF -ne "refs/heads/main" -or $env:GITHUB_REPOSITORY -ne "CMDRWolf258/mongrels-squadron") { throw "Public release requires official main" }
             if (-not (Test-Path docs/advanced-hud-release-approval.json)) { throw "Required exact-scope distribution review missing; no public release" }
-            python -c "import sys,json; sys.path.insert(0,'scripts'); from advanced_hud_public_release import authorized_review,APPROVAL; authorized_review(json.loads(APPROVAL.read_text(encoding='utf-8'))['scopeSHA256'])"
+            python -c "import sys,json; sys.path.insert(0,'scripts'); from advanced_hud_public_release import routine_authorized_review,APPROVAL,gh; from advanced_hud_routine_release import check_remote_history,sequence; revision,_=routine_authorized_review(json.loads(APPROVAL.read_text(encoding='utf-8'))['scopeSHA256']); check_remote_history(revision,sequence(),gh)"
             if ($LASTEXITCODE -ne 0) { throw "Official release approval preflight failed; no public release" }
           }
       - name: Verify published upstream Qt source notices
@@ -94,6 +99,10 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "Owner layout validation failed" }
       - name: Validate saved-state and layout recovery on Windows
         run: python scripts/test-hud-saved-data.py
+      - name: Record read-only security observation start
+        shell: pwsh
+        run: |
+          "MONGREL_BUILD_START=$((Get-Date).ToUniversalTime().ToString('o'))" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
       - name: Install pinned candidate build tools
         run: |
           python -m pip install -r experiments/overlay-renderer/requirements-qt.txt pyinstaller==6.22.3 pyinstaller-hooks-contrib==2026.11 psutil==6.1.1
@@ -140,6 +149,27 @@ jobs:
         env:
           MONGREL_HUD_PUBLIC_RELEASE: ${{ (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.publish_approved)) && github.ref == 'refs/heads/main' && github.repository == 'CMDRWolf258/mongrels-squadron' }}
         run: python scripts/qualify_overlay_sidecar.py dist/MongrelOverlayCandidate dist/MongrelHUDCandidate/MongrelHUDCandidate.exe
+      - name: Inspect available Windows security detections (read only)
+        shell: pwsh
+        run: |
+          # Do not change security settings, exclusions or submission policy.
+          # This is a detection-log check, not a malware scan or clear verdict.
+          if (-not (Get-Command Get-MpThreatDetection -ErrorAction SilentlyContinue)) {
+            Write-Host 'Defender detection log unavailable on this runner; no scan or clearance claimed.'
+          } else {
+            try {
+              $started = [DateTimeOffset]::Parse($env:MONGREL_BUILD_START).UtcDateTime
+              $detections = @(Get-MpThreatDetection -ErrorAction Stop | Where-Object {
+                $_.InitialDetectionTime.ToUniversalTime() -ge $started -and
+                @($_.Resources | Where-Object { $_ -like "*$env:GITHUB_WORKSPACE*" -or $_ -like "*$env:RUNNER_TEMP*" }).Count -gt 0
+              })
+            } catch {
+              Write-Host 'Defender detection log could not be read; no scan or clearance claimed.'
+              $detections = $null
+            }
+            if ($null -ne $detections -and $detections.Count -gt 0) { throw 'A Windows security detection occurred in build paths. Stop and investigate.' }
+            if ($null -ne $detections) { Write-Host 'No related detection was reported by the available log check; no protected scan or clearance claimed.' }
+          }
       - name: Report candidate bundle size and digest inventory
         shell: pwsh
         run: |
@@ -180,7 +210,7 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
-    timeout-minutes: 15
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
         with:

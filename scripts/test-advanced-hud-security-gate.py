@@ -200,41 +200,33 @@ with TemporaryDirectory() as p:
     (folder/gate.NOTICES).write_bytes(b"changed after scan")
     changed=gate.measure_stage(folder)
     rejects(lambda:gate.verify_qualification(changed,commit,sequence,reviewed,gate.canonical(record),windows_trust=UNSIGNED,now=now))
-    # Test actual publisher call path: even if the old authorization function
-    # were satisfied, missing exact-byte lab approval still blocks both modes
-    # before a GitHub release call or late delta creation.
+    # Post-331 routine publishing is distinct from the historical exact lab
+    # lane. A legacy receipt or evidence from another build cannot satisfy the
+    # routine publisher, even with a reviewed signed or unsigned scope.
     import os,json
-    from hashlib import sha256
     setup,package,notices=(folder/release.SETUP,folder/release.PACKAGE,folder/release.NOTICES)
     unsigned={"windowsTrust":"unsigned-and-reviewed"}
     signed={"windowsTrust":"signed-and-reviewed"}
+    number=332
     def old_receipt(rev):
         fields={name:gate.file_measure(folder/name) for name in (release.SETUP,release.PACKAGE,release.NOTICES)}
-        r={"schema":1,"commit":commit,"sequence":sequence,"scopeSHA256":"a"*64,
+        r={"schema":1,"commit":commit,"sequence":number,"scopeSHA256":"a"*64,
            "reviewSHA256":release.digest(rev),
-           "offer":{"commit":commit,"sequence":sequence,"size":package.stat().st_size,"sha256":gate.file_measure(package)["digest"][7:]},
+           "offer":{"commit":commit,"sequence":number,"size":package.stat().st_size,"sha256":gate.file_measure(package)["digest"][7:]},
            "assets":fields}
         (folder/release.RECEIPT).write_text(json.dumps(r))
     for old_review in (unsigned,signed):
         old_receipt(old_review)
-        with patch.dict(os.environ,{"GITHUB_RUN_NUMBER":str(sequence)}), \
-             patch.object(release,"authorized_review",return_value=(commit,old_review)), \
-             patch.object(gate,"APPROVAL",folder/"absent-review.json"), \
+        with patch.dict(os.environ,{"GITHUB_RUN_NUMBER":str(number-1),"GITHUB_RUN_ID":"123"}), \
+             patch.object(release,"routine_authorized_review",return_value=(commit,old_review)), \
              patch.object(release,"gh",side_effect=AssertionError("must not access release API")), \
              patch.object(release,"prepare_incremental_asset",side_effect=AssertionError("must not create late delta")):
             try:
                 release.publish(folder)
             except ValueError as exc:
-                assert "missing or unsafe reviewed evidence record" in str(exc), str(exc)
+                assert "Missing fresh routine setup provenance" in str(exc), str(exc)
             else:
-                raise AssertionError("publication proceeded without independent qualification")
-        with patch.dict(os.environ,{"GITHUB_RUN_NUMBER":str(sequence)}), \
-             patch.object(release,"authorized_review",return_value=(commit,old_review)), \
-             patch.object(gate,"require_final_asset_security",side_effect=ValueError("fixture stops at exact-byte gate")) as guarded, \
-             patch.object(release,"gh",side_effect=AssertionError("must not access release API")):
-            rejects(lambda:release.publish(folder))
-            guarded.assert_called_once_with(folder,gate.measure_stage(folder)["assets"],commit,sequence,
-                                            windows_trust=old_review["windowsTrust"])
+                raise AssertionError("publication proceeded without fresh routine proof")
     # The preflight accepts genuine observed NotSigned only; inspection errors
     # and inconsistent certificate data are never treated as unsigned.
     files=[Path("fixture-setup.exe"),Path("fixture-hud.exe")]
