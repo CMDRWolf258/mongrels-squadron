@@ -351,7 +351,9 @@ def prepare(destination,*,bundle,hud,renderer,layout,proof,notices,evidence,upda
     finally:shutil.rmtree(staged,ignore_errors=True)
 
 def gh(*args,check=True):
-    return subprocess.run(["gh",*args],check=check,capture_output=True,text=True)
+    # GitHub CLI emits UTF-8 on Windows too; locale decoding can corrupt
+    # the exact Unicode security-hold title and notice before validation.
+    return subprocess.run(["gh",*args],check=check,capture_output=True,encoding="utf-8")
 
 def verified_subset(assets,wanted):
     seen=set()

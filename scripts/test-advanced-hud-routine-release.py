@@ -42,6 +42,18 @@ for rows in ([replacement], [fixture["fixture"],replacement], [held], [held,repl
              [held,replacement,release(revision,333)], [held,replacement,{**draft,"body":"invalid"}]):
     reject(lambda:routine.check_history([rows],revision,332))
 
+# gh API JSON is UTF-8 even under a non-UTF-8 Windows locale. Never normalize
+# or relax the exact hold text; decode it correctly at the subprocess boundary.
+from advanced_hud_public_release import gh
+encoded = json.dumps([[replacement, held]], ensure_ascii=False).encode("utf-8")
+misdecoded = json.loads(encoded.decode("cp1252"))
+reject(lambda: routine.check_history(misdecoded,revision,332))
+def fixture_gh(command, *, encoding, capture_output, check):
+    assert command[:2]==["gh","api"] and encoding=="utf-8" and capture_output and check
+    return subprocess.CompletedProcess(command,0,encoded.decode(encoding),"")
+with patch.object(subprocess,"run",side_effect=fixture_gh):
+    routine.check_remote_history(revision,332,gh)
+
 from types import SimpleNamespace
 def fake_refs(value):
     return lambda *a:SimpleNamespace(stdout=json.dumps(value))
