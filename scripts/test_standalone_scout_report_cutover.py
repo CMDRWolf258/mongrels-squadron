@@ -484,10 +484,39 @@ with TemporaryDirectory() as tmp:
                        [(row[0],row[1]) for row in seeded])
         db.execute("COMMIT")
         assert cap.summary()["outboxStates"]=={"acknowledged":MAX_ROWS}
+        # An existing installation has the same table schema but no new indexes.
+        delivery_indexes=("delivery_reports_run","delivery_market_run","delivery_deferred_due")
+        for index in delivery_indexes:
+            db.execute("DROP INDEX IF EXISTS "+index)
         cap.close()
         reader=JournalReader(root,shadow_surveyor=Shadow())
         cap=LiveDeliveryCapture(root/"prefs",lambda:clock[0],transport=new_transport(),resume_pending=True)
         cap.arm(reader,reader.poll())
+        db=cap.connection
+        assert db.execute("PRAGMA user_version").fetchone()[0]==1
+        assert db.execute("SELECT COUNT(*) FROM reports").fetchone()[0]==MAX_ROWS
+        assert db.execute("SELECT COUNT(*) FROM receipts WHERE state='acknowledged'").fetchone()[0]==MAX_ROWS
+        # Count VM instructions rather than wall time: no timing-sensitive CI gate.
+        # Both idle lanes should avoid walking the entire settled history.
+        try:
+            for resume,market_only in ((False,False),(True,True)):
+                cap.resume_pending=resume
+                cap.market_only=market_only
+                ticks=[0]
+                def count_vm():
+                    ticks[0]+=1
+                    return 0
+                db.set_progress_handler(count_vm,100)
+                try:
+                    assert cap._claim(0) is None
+                finally:
+                    db.set_progress_handler(None,0)
+                assert ticks[0]*100<10_000,(resume,market_only,ticks[0]*100)
+        finally:
+            cap.resume_pending=True
+            cap.market_only=False
+        assert set(delivery_indexes)<={
+            row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type='index'")}
         assert cap.tick_delivery()=="idle" and conn.request.call_count==1
         clock[0]=datetime(2026,12,13,10,1,0,tzinfo=timezone.utc)
         append(path,event("RedeemVoucher",50,Type="bounty",Amount=200,Faction="Mongrels"))
