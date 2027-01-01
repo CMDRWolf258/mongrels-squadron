@@ -35,12 +35,13 @@
         <p>Reporting starts disabled. This is a reporting-capable release candidate; existing users may keep their current reporter until they are ready to migrate.</p>
       </article>
       <article class="tool-card" id="hud">
-        <div class="tool-head"><div class="tool-title"><h2>Mongrel Advanced HUD</h2></div><span class="tag">Security review</span></div>
+        <div class="tool-head"><div class="tool-title"><h2>Mongrel Advanced HUD</h2></div><span class="tag">Unsigned release</span></div>
         <p>Independent cockpit overlays with Overlay Studio, individual profile layouts and a local HUD Controller for your iPad or other trusted device.</p>
         <ul class="tool-features"><li>Flight instruments</li><li>Exploration</li><li>Mining</li><li>Logistics &amp; combat</li></ul>
-        <p class="tool-status" data-tool-status="hud" role="status">Installer download temporarily paused following a Windows antivirus detection.</p>
-        <div class="tool-actions"><button type="button" class="btn btn-secondary" data-tool-download="hud" disabled>HUD setup paused</button></div>
-        <p>Do not bypass antivirus warnings, install the flagged file, or initiate a new Advanced HUD update until leadership completes the review. Report the exact detection name and build to leadership.</p>
+        <p class="tool-status" data-tool-status="hud" role="status">Checking verified published release…</p>
+        <div class="tool-actions"><a class="btn btn-primary" data-tool-download="hud" href="/api/downloads/mongrel-tools?product=hud">Download Advanced HUD for Windows</a></div>
+        <div class="tool-links"><a data-tool-release="hud" href="/api/downloads/mongrel-tools?product=hud-notes">Release notes</a><a data-tool-supporting="hud" href="/api/downloads/mongrel-tools?product=hud-notices">Third-party notices</a></div>
+        <p>Build 330 remains withdrawn following an antivirus detection. Install Build 331 or newer only. Do not bypass security warnings; report any unexpected detection to leadership.</p>
         <p>Install Scout first for live data. The HUD remains optional for members who only need squad reporting.</p>
       </article>
     </div>
@@ -50,7 +51,7 @@
         <li><strong>Connect your Elite account.</strong> Sign in to the <a href="/member/#mongrel-scout-setup">Member Portal</a> and connect Frontier for reward verification.</li>
         <li><strong>Install Scout.</strong> Download the Windows ZIP, confirm its checksum against the release, extract it completely and read LAPTOP-TEST.md. Run MongrelScoutSetup.exe, then launch Scout. It can observe your journal without reporting.</li>
         <li><strong>Authorize reporting if needed.</strong> Enter Elite and perform a fresh journal action. Ask leadership for an owner-bound Scout token; verify the observed commander in Scout's Website identity controls before starting reporting. Never share the token in chat. If switching from the old plugin, follow the migration steps below first.</li>
-        <li><strong>Advanced HUD (optional).</strong> New installations and updates are paused during an antivirus detection investigation. Scout can be used independently. Do not override Windows security protections.</li>
+        <li><strong>Advanced HUD (optional).</strong> Download and install the current verified Windows setup. Scout can be used independently. Do not install or roll back to Build 330 or override Windows security protections.</li>
         <li><strong>Check the connection.</strong> Verify the displayed ship and system after an arrival, then check the actual website receipt when you do an ordinary reportable activity. A local preview is not a confirmed upload.</li>
       </ol>
       <p class="tools-warning">Both Windows builds are unsigned. Only use the official linked release, check its published integrity information and follow the setup prompts. Do not bypass unexpected security warnings or install from an unofficial source.</p>
@@ -68,7 +69,7 @@
         </ol>
       </details>
       <details class="tools-details" id="updates"><summary>Updates and troubleshooting</summary>
-        <p>Use Scout's Check for updates control to stay in its installed release channel. Do not initiate a new HUD update during the security review. Follow the updater's status and wait for completion. Scout reporting must be stopped and drained when its updater requires it. If reporting is uncertain, stop the writer rather than repeatedly resending activity.</p>
+        <p>Use Scout's Check for updates control to stay in its installed release channel. Use Advanced HUD’s Check for updates control to install the current approved build. Never roll back to Build 330. Follow the updater's status and wait for completion. Scout reporting must be stopped and drained when its updater requires it. If reporting is uncertain, stop the writer rather than repeatedly resending activity.</p>
         <p>If HUD is not receiving data, check that Scout is running, the journal is current and HUD is connected. For a new installation or a failed connection, report the build number and symptom to leadership rather than posting credentials or raw journals.</p>
       </details>
     </section>
@@ -82,5 +83,5 @@
   </div>
 </footer>
 <script src="../js/site.js?v=73"></script>
-<script src="../js/mongrel-tools.js?v=3" defer></script>
+<script src="../js/mongrel-tools.js?v=4" defer></script>
 </body></html>
