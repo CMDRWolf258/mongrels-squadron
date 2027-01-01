@@ -20,6 +20,7 @@ suppliers and station-only loads, choosing the best of those alternatives
 and the baseline. The comparison includes exact integer credits, any extra cost,
 stock, unallocated tonnes, returned observation time/source and the
 minimum shared-hold loads versus loads if each supplier is visited separately.
+Supplier results are paginated in groups of 20 so large searches do not mount thousands of cards.
 The solver is heuristic, not a global optimum, route, ETA or jump estimate.
 It does not combine rare allocations, Fleet Carrier access, transactions,
 reservations, custody or actual delivery confirmation.

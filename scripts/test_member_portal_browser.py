@@ -926,7 +926,7 @@ def verify_mixed_suppliers(browser,url,size,out):
     ctx.locator('[name="pad"]').select_option("3")
     for commodity,target,allowed,priority in [
         ("Steel",600,True,"high"),("Titanium",400,True,"high"),("Copper",10,True,"normal"),
-        ("Gold",20,True,"normal"),("Silver",20,True,"normal"),("Aluminium",30,False,"low")]:
+        ("Gold",20,True,"normal"),("Silver",30,True,"normal"),("Aluminium",30,False,"low")]:
         for k,v in {"commodity":commodity,"target":target,"origin":0,"aboard":0,"staged":0,"delivered":0}.items():
             form.locator(f'[name="{k}"]').fill(str(v))
         form.locator('[name="priority"]').select_option(priority)
@@ -949,7 +949,8 @@ def verify_mixed_suppliers(browser,url,size,out):
         assert commodity!="Aluminium"
         if commodity=="Gold" and fail_gold[0]:return {"ok":False,"error":"fixture unavailable"}
         results={"Steel":[observation("Steel","a","Steel Depot",1000,90),observation("Steel","c","Both Depot",1000,100)],
-                 "Titanium":[observation("Titanium","b","Titanium Depot",1000,80),observation("Titanium","c","Both Depot",1000,100)]}.get(commodity,[])
+                 "Titanium":[observation("Titanium","b","Titanium Depot",1000,80),observation("Titanium","c","Both Depot",1000,100)],
+                 "Silver":[observation("Silver",f"silver-{i:02}",f"Silver Depot {i:02}",1,1) for i in range(30)]}.get(commodity,[])
         q={**args,**{k:int(args[k]) for k in ("radiusLy","maxAgeMinutes","minPad","minVolume","price","limit")},
            "radiusLimited":True,"rareCommodity":False,"rareSourceSearch":False}
         return {"ok":True,"query":q,"fetchedAt":now.isoformat(),"results":results,"partial":commodity=="Copper"}
@@ -964,7 +965,7 @@ def verify_mixed_suppliers(browser,url,size,out):
     expect(comparison).to_contain_text("14,000 Cr")
     expect(suppliers).to_contain_text("Both Depot")
     expect(suppliers).to_contain_text("1 station-only load(s)")
-    expect(op.locator("[data-mixed-summary]")).to_contain_text("50 t not allocated")
+    expect(op.locator("[data-mixed-summary]")).to_contain_text("60 t not allocated")
     expect(op.locator("[data-mixed-coverage]")).to_contain_text("Limited/partial result")
     expect(op.locator("[data-mixed-retry]")).to_be_visible()
     search.click()
@@ -979,6 +980,13 @@ def verify_mixed_suppliers(browser,url,size,out):
     expect(suppliers).to_contain_text("Steel Depot")
     expect(suppliers).to_contain_text("Titanium Depot")
     expect(suppliers).not_to_contain_text("Both Depot")
+    expect(op.locator("[data-mixed-page-status]")).to_have_text("1–20 of 32 suppliers")
+    expect(suppliers.locator(".operation-card")).to_have_count(20)
+    op.locator("[data-mixed-next]").click()
+    expect(op.locator("[data-mixed-page-status]")).to_have_text("21–32 of 32 suppliers")
+    expect(suppliers.locator(".operation-card")).to_have_count(12)
+    op.locator("[data-mixed-prev]").click()
+    expect(suppliers).to_contain_text("Steel Depot")
     assert len(requests)==6
     assert p.evaluate("document.documentElement.scrollWidth<=innerWidth+2")
     op.locator("[data-mixed-sourcing]").screenshot(path=str(out/f"mixed-suppliers-{size[0]}.png"),animations="disabled")

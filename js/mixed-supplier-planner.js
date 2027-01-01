@@ -1,7 +1,7 @@
 /* Explicit, bounded combined procurement comparison. Returned markets only;
  * no route/ETA inference, purchases, reservations or custody changes. */
 (() => {
-  const MAX_TOTAL=128000000,MAX_HOLD=100000,MAX_ROWS=20,BATCH=4,LIMIT=100;
+  const MAX_TOTAL=128000000,MAX_HOLD=100000,MAX_ROWS=20,BATCH=4,LIMIT=100,PAGE_SIZE=20;
   const clean=(v,max=240)=>typeof v==='string'?v.trim().slice(0,max):'';
   const key=v=>clean(v,320).toLowerCase().replace(/\s+/g,' ');
   const alias=v=>{const k=clean(v,100).toLowerCase().replace(/_name;?$/,'').replace(/[^a-z0-9]/g,'');return ['limpet','limpets','drones'].includes(k)?'drones':k;};
@@ -120,15 +120,16 @@
     if(!root||!globalThis.MongrelCommoditySourcing)return null;
     const $=s=>root.querySelector(s),el=(tag,cls,t)=>{const e=document.createElement(tag);if(cls)e.className=cls;if(t!==undefined)e.textContent=t;return e;};
     const radius=$('[data-mixed-radius]'),age=$('[data-mixed-age]'),search=$('[data-mixed-search]'),stop=$('[data-mixed-stop]'),retry=$('[data-mixed-retry]'),
-      status=$('[data-mixed-status]'),coverage=$('[data-mixed-coverage]'),comparison=$('[data-mixed-comparison]'),choice=$('[data-mixed-choice]'),summary=$('[data-mixed-summary]'),list=$('[data-mixed-suppliers]');
-    if(![radius,age,search,stop,retry,status,coverage,comparison,choice,summary,list].every(Boolean))return null;
+      status=$('[data-mixed-status]'),coverage=$('[data-mixed-coverage]'),comparison=$('[data-mixed-comparison]'),choice=$('[data-mixed-choice]'),summary=$('[data-mixed-summary]'),list=$('[data-mixed-suppliers]'),
+      pages=$('[data-mixed-pages]'),prev=$('[data-mixed-prev]'),nextPage=$('[data-mixed-next]'),pageStatus=$('[data-mixed-page-status]');
+    if(![radius,age,search,stop,retry,status,coverage,comparison,choice,summary,list,pages,prev,nextPage,pageStatus].every(Boolean))return null;
     root.hidden=false;
-    let current=null,signature='',snapshots=new Map(),generation=0,running=false,controller=null,notice='';
+    let current=null,signature='',snapshots=new Map(),generation=0,running=false,controller=null,notice='',page=0,reportCache=null;
     function cancel(){generation++;controller?.abort();controller=null;running=false;}
     function sync(){
       const input=getInput(),c=context(input.raw,input.plan,input.hold,input.dirty,radius.value,age.value);
       const next=c.error?'':JSON.stringify(c);
-      if(next!==signature){cancel();snapshots=new Map();notice=signature?'Operation or filters changed. Search again.':'';signature=next;choice.value='consolidated';}
+      if(next!==signature){cancel();snapshots=new Map();reportCache=null;page=0;notice=signature?'Operation or filters changed. Search again.':'';signature=next;choice.value='consolidated';}
       current=c;
       render();
     }
@@ -136,7 +137,7 @@
     function failed(){return current?.rows?.filter(r=>snapshots.get(r.id)?.error)||[];}
     function render(){
       coverage.replaceChildren();comparison.replaceChildren();list.replaceChildren();summary.textContent='';
-      choice.parentElement.hidden=true;stop.hidden=!running;retry.hidden=running||!failed().length;
+      choice.parentElement.hidden=true;pages.hidden=true;stop.hidden=!running;retry.hidden=running||!failed().length;
       search.disabled=running||!current||!!current.error;
       if(!current||current.error){search.textContent='Find combined suppliers';status.textContent=current?.error||'Confirm the operation first.';return;}
       const remaining=pending().length;
@@ -147,7 +148,7 @@
         (current.excluded?' '+fmt(current.excluded)+' t not eligible for market purchases.':'')+
         (remaining>0?' Up to '+BATCH+' explicit searches per batch.':'');
       if(!snapshots.size)return;
-      const report=compare(current,snapshots),p=choice.value==='price'?report.cheapest:report.consolidated;
+      const report=reportCache||(reportCache=compare(current,snapshots)),p=choice.value==='price'?report.cheapest:report.consolidated;
       for(const row of current.rows){
         const read=report.readings.get(row.id),card=el('div','operation-card');
         card.append(el('strong','',row.commodity+' · '+fmt(row.target-p.remaining.get(row.id))+' / '+fmt(row.target)+' t proposed'),
@@ -164,7 +165,11 @@
         card('Consolidated suppliers',report.consolidated,report.improved?'Extra purchase cost: '+fmt(report.consolidated.cost-report.cheapest.cost)+' Cr.':'No improvement found over the cheapest allocation.'));
       choice.parentElement.hidden=false;
       summary.textContent=fmt(p.assigned)+' / '+fmt(total)+' t proposed · '+fmt(p.unallocated)+' t not allocated in returned results · '+fmt(p.minLoads)+' minimum shared-hold loads. Station-only loads assume one supplier per load; no route or jump count is inferred.';
-      for(const supplier of p.suppliers){
+      const last=Math.max(0,Math.ceil(p.suppliers.length/PAGE_SIZE)-1);page=Math.min(page,last);
+      const start=page*PAGE_SIZE;
+      pages.hidden=last===0;prev.disabled=page===0;nextPage.disabled=page===last;
+      pageStatus.textContent=(start+1)+'–'+Math.min(start+PAGE_SIZE,p.suppliers.length)+' of '+p.suppliers.length+' suppliers';
+      for(const supplier of p.suppliers.slice(start,start+PAGE_SIZE)){
         const e=el('article','operation-card');
         e.append(el('strong','',supplier.station+' · '+supplier.system),el('span','',fmt(supplier.tons)+' t · '+fmt(supplier.loads)+' station-only load(s) · '+fmt(supplier.cost)+' Cr · '+ly(supplier.distance)+' ly from '+current.near));
         for(const item of supplier.items)e.append(el('small','wmm-muted',item.commodity+': '+fmt(item.tons)+' t × '+fmt(item.price)+' Cr/t · '+fmt(item.supply)+' t reported stock · '+item.source+' · observed '+new Date(item.stamp).toLocaleString()));
@@ -174,7 +179,7 @@
     async function run(retrying=false){
       sync();if(running||!current||current.error)return;
       let rows=retrying?failed():pending();
-      if(!rows.length&&!retrying){snapshots=new Map();rows=pending();}
+      if(!rows.length&&!retrying){snapshots=new Map();reportCache=null;page=0;rows=pending();}
       if(!rows.length)return;
       rows=rows.slice(0,BATCH);
       const token=++generation,c=current;running=true;notice='';render();
@@ -195,15 +200,16 @@
         }catch{result={error:request.signal.aborted?'Search timed out':'Market source unavailable'};}
         finally{clearTimeout(timeout);}
         if(token!==generation)break;
-        snapshots.set(row.id,result);controller=null;render();
+        snapshots.set(row.id,result);reportCache=null;page=0;controller=null;render();
         if(halt){notice='Search paused. Remaining commodities have not been searched.';break;}
       }
       if(token===generation){running=false;controller=null;render();}
     }
-    radius.addEventListener('change',sync);age.addEventListener('change',sync);choice.addEventListener('change',render);
+    radius.addEventListener('change',sync);age.addEventListener('change',sync);choice.addEventListener('change',()=>{page=0;render();});
+    prev.addEventListener('click',()=>{page=Math.max(0,page-1);render();});nextPage.addEventListener('click',()=>{page++;render();});
     search.addEventListener('click',()=>run());retry.addEventListener('click',()=>run(true));
     stop.addEventListener('click',()=>{cancel();notice='Search stopped. Completed results retained.';render();});
-    const timer=setInterval(()=>{if(!root.isConnected){cancel();clearInterval(timer);}else if(snapshots.size)sync();},60000);
+    const timer=setInterval(()=>{if(!root.isConnected){cancel();clearInterval(timer);}else if(snapshots.size){reportCache=null;sync();}},60000);
     sync();return {sync};
   }
   globalThis.MongrelMixedSuppliers=Object.freeze({context,queryFor,readSearch,compare,connect});
