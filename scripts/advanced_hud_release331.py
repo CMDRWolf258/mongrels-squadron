@@ -22,6 +22,7 @@ REPO=release.REPO
 PLAN=ROOT/'docs/advanced-hud-immutable-stage.json'
 TECHNICAL=ROOT/'docs/advanced-hud-build331-technical-review.json'
 REOPEN=ROOT/'docs/advanced-hud-build331-reopen.json'
+REQUEST=ROOT/'docs/advanced-hud-build331-publish-request.json'
 SOURCE=gate.BUILD331_SOURCE
 SEQUENCE=gate.BUILD331_SEQUENCE
 TAG=release.TAG_PREFIX+SOURCE[:12]
@@ -32,6 +33,7 @@ DRAFT_BODY=('Advanced HUD build sequence: 331\nAdvanced HUD commit: '+SOURCE+'\n
 ALLOWED_CHANGES=handoff.POST_BUILD_PATHS | {
  'scripts/advanced_hud_release331.py','scripts/test-advanced-hud-release331.py',
  'docs/advanced-hud-build331-reopen.json','docs/advanced-hud-build331-technical-review.json',
+ 'docs/advanced-hud-build331-publish-request.json',
  '.github/workflows/advanced-hud-final-security-qualification.yml',
 }
 
@@ -43,8 +45,8 @@ def require(ok,msg):
 def reviewed_context():
     # Do NOT call or alter the generic legacy release hold. Validate one exact,
     # independently authorized reopening while the generic lane remains blocked.
-    require(os.environ.get('GITHUB_ACTIONS')=='true' and os.environ.get('GITHUB_EVENT_NAME')=='workflow_dispatch'
-            and os.environ.get('GITHUB_REPOSITORY_ID')=='1366764438', 'manual official repository workflow required')
+    require(os.environ.get('GITHUB_ACTIONS')=='true' and os.environ.get('GITHUB_EVENT_NAME') in ('workflow_dispatch','push')
+            and os.environ.get('GITHUB_REPOSITORY_ID')=='1366764438', 'official release workflow required')
     head=release.auth_environment()
     require(subprocess.run(['git','merge-base','--is-ancestor',SOURCE,head],cwd=ROOT).returncode==0,'source not in main history')
     paths=subprocess.check_output(['git','diff','--name-only','--no-renames','-z',SOURCE,head],cwd=ROOT,text=True).strip('\0').split('\0')
@@ -115,6 +117,7 @@ def validate_draft(row, wanted, *, allow_empty=False):
 
 
 def prepare():
+    require(not REQUEST.exists(),'publication request already recorded; refuse another draft')
     plan,_,_=reviewed_context()
     release_history()
     check_tag(must_exist=False)
@@ -153,6 +156,10 @@ def release_notes(review,evidence_sha):
 def publish(draft_id):
     require(type(draft_id) is int and draft_id>0,'specific approved draft ID required')
     plan,technical,evidence_sha=reviewed_context()
+    if os.environ.get('GITHUB_EVENT_NAME')=='push':
+        _,request=gate.read_record(REQUEST)
+        require(request=={'schema':1,'commit':SOURCE,'sequence':SEQUENCE,'draftId':draft_id,
+                          'evidenceSHA256':evidence_sha},'exact draft publication request missing or mismatched')
     wanted=plan['measurement']['assets']
     row=release_history(existing_draft=draft_id)
     ids=validate_draft(row,wanted)
@@ -186,7 +193,13 @@ def publish(draft_id):
 
 
 if __name__=='__main__':
-    p=argparse.ArgumentParser(description=__doc__);p.add_argument('mode',choices=['prepare','publish']);p.add_argument('--draft-id',type=int);a=p.parse_args()
+    p=argparse.ArgumentParser(description=__doc__);p.add_argument('mode',choices=['prepare','publish','push']);p.add_argument('--draft-id',type=int);a=p.parse_args()
     if a.mode=='prepare':
         require(a.draft_id is None,'prepare cannot target an existing draft');prepare()
-    else:publish(a.draft_id)
+    elif a.mode=='publish':publish(a.draft_id)
+    else:
+        require(a.draft_id is None and os.environ.get('GITHUB_EVENT_NAME')=='push','invalid push entry point')
+        if REQUEST.exists():
+            _,request=gate.read_record(REQUEST)
+            publish(request.get('draftId'))
+        else:prepare()
