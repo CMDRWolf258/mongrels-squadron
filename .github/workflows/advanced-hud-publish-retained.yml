@@ -1,5 +1,10 @@
 name: Publish exact reviewed HUD Build 331
 on:
+  push:
+    branches: [main]
+    paths:
+      - 'docs/advanced-hud-build331-reopen.json'
+      - 'docs/advanced-hud-build331-publish-request.json'
   workflow_dispatch:
     inputs:
       mode:
@@ -19,7 +24,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   exact-release:
-    if: github.repository == 'CMDRWolf258/mongrels-squadron' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch'
+    if: github.repository == 'CMDRWolf258/mongrels-squadron' && github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || github.event_name == 'push')
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -36,7 +41,9 @@ jobs:
           DRAFT_ID: ${{ inputs.draft_id }}
         run: |
           set -euo pipefail
-          if [[ "$MODE" == prepare && -z "$DRAFT_ID" ]]; then
+          if [[ "$GITHUB_EVENT_NAME" == push ]]; then
+            python3 scripts/advanced_hud_release331.py push
+          elif [[ "$MODE" == prepare && -z "$DRAFT_ID" ]]; then
             python3 scripts/advanced_hud_release331.py prepare
           elif [[ "$MODE" == publish && "$DRAFT_ID" =~ ^[0-9]+$ ]]; then
             python3 scripts/advanced_hud_release331.py publish --draft-id "$DRAFT_ID"
