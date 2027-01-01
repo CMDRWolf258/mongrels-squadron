@@ -6,7 +6,7 @@ from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from threading import Thread
-from urllib.parse import urlparse
+from urllib.parse import urlparse, parse_qs
 import argparse
 import json
 import subprocess
@@ -121,7 +121,8 @@ class Scenario:
                 if mode=="invalid":route.fulfill(body="not json",content_type="application/json");return
                 if mode=="unconfigured":
                     route.fulfill(json={"ok":True,"configured":False,"viewer":None,"routes":[]});return
-                route.fulfill(json=self.data[path]);return
+                data=self.data[path]
+                route.fulfill(json=data(route.request) if callable(data) else data);return
             if path=="/api/assistant":route.fulfill(json={"ok":True});return
             route.fulfill(status=404,json={"ok":False,"error":"not_in_fixture"})
         # Context routing also catches the very first request in new-tab handoffs.
@@ -911,6 +912,97 @@ def verify_multi_operation(browser,url,size,out):
     assert original.evaluate("location.pathname")=="/member/"
     s.valid();s.close()
     print(f"Multi-commodity operation passed at {size[0]}px: explicit imports, custody, shared lift/hold, stages, crew invalidation, prepared buy search and portable draft review.")
+
+def verify_mixed_suppliers(browser,url,size,out):
+    s=Scenario(browser,url,size);p=s.page;settled(s);show_logistics(p,"mixed")
+    op=p.locator("#multi-commodity-operation")
+    ctx=op.locator("[data-operation-context]");form=op.locator("[data-operation-row-form]")
+    search=op.locator("[data-mixed-search]");status=op.locator("[data-mixed-status]")
+    comparison=op.locator("[data-mixed-comparison]");suppliers=op.locator("[data-mixed-suppliers]")
+    expect(search).to_be_disabled()
+    p.locator("#logistics-command-center [data-hauling-capacity]").fill("1000")
+    for k,v in {"title":"Combined synthetic operation","origin":"Depot","destination":"Receiver","near":"Diaba"}.items():
+        ctx.locator(f'[name="{k}"]').fill(v)
+    ctx.locator('[name="pad"]').select_option("3")
+    for commodity,target,allowed,priority in [
+        ("Steel",600,True,"high"),("Titanium",400,True,"high"),("Copper",10,True,"normal"),
+        ("Gold",20,True,"normal"),("Silver",20,True,"normal"),("Aluminium",30,False,"low")]:
+        for k,v in {"commodity":commodity,"target":target,"origin":0,"aboard":0,"staged":0,"delivered":0}.items():
+            form.locator(f'[name="{k}"]').fill(str(v))
+        form.locator('[name="priority"]').select_option(priority)
+        if allowed:form.locator('[name="marketAllowed"]').check()
+        form.locator("[data-operation-save]").click()
+    expect(search).to_be_disabled()
+    assert s.calls["/api/trade-market/search"]==0
+    requests=[];fail_gold=[True]
+    now=datetime.now(timezone.utc)
+    def observation(commodity,id,station,stock,price):
+        return {"commodity":commodity,"marketId":id,"stationName":station,"systemName":"Supplier System","stationType":"Orbis Starport",
+                "carrier":False,"qualifies":True,"maxLandingPadSize":3,"supply":stock,"buyPrice":price,"distanceLy":10,
+                "distanceFromSystem":"Diaba","observedAt":(now-timedelta(minutes=5)).isoformat(),"source":"Synthetic"}
+    def response(request):
+        args={k:v[0] for k,v in parse_qs(urlparse(request.url).query).items()}
+        requests.append(args)
+        commodity=args["commodity"]
+        assert args["direction"]=="buy" and args["carrierMode"]=="exclude" and args["minPad"]=="3"
+        assert args["radiusLy"]=="100" and args["maxAgeMinutes"]=="1440" and args["limit"]=="100"
+        assert commodity!="Aluminium"
+        if commodity=="Gold" and fail_gold[0]:return {"ok":False,"error":"fixture unavailable"}
+        results={"Steel":[observation("Steel","a","Steel Depot",1000,90),observation("Steel","c","Both Depot",1000,100)],
+                 "Titanium":[observation("Titanium","b","Titanium Depot",1000,80),observation("Titanium","c","Both Depot",1000,100)]}.get(commodity,[])
+        q={**args,**{k:int(args[k]) for k in ("radiusLy","maxAgeMinutes","minPad","minVolume","price","limit")},
+           "radiusLimited":True,"rareCommodity":False,"rareSourceSearch":False}
+        return {"ok":True,"query":q,"fetchedAt":now.isoformat(),"results":results,"partial":commodity=="Copper"}
+    s.data["/api/trade-market/search"]=response
+    op.locator('[name="confirmed"]').check()
+    search.click()
+    expect(search).to_have_text("Search next 1")
+    expect(status).to_contain_text("4/5 commodity searches attempted")
+    assert len(requests)==4
+    expect(comparison).to_contain_text("86,000 Cr")
+    expect(comparison).to_contain_text("100,000 Cr")
+    expect(comparison).to_contain_text("14,000 Cr")
+    expect(suppliers).to_contain_text("Both Depot")
+    expect(suppliers).to_contain_text("1 station-only load(s)")
+    expect(op.locator("[data-mixed-summary]")).to_contain_text("50 t not allocated")
+    expect(op.locator("[data-mixed-coverage]")).to_contain_text("Limited/partial result")
+    expect(op.locator("[data-mixed-retry]")).to_be_visible()
+    search.click()
+    expect(search).to_have_text("Refresh supplier search")
+    assert len(requests)==5
+    fail_gold[0]=False
+    op.locator("[data-mixed-retry]").click()
+    expect(op.locator("[data-mixed-retry]")).to_be_hidden()
+    expect(search).to_be_enabled()
+    assert len(requests)==6
+    op.locator("[data-mixed-choice]").select_option("price")
+    expect(suppliers).to_contain_text("Steel Depot")
+    expect(suppliers).to_contain_text("Titanium Depot")
+    expect(suppliers).not_to_contain_text("Both Depot")
+    assert len(requests)==6
+    assert p.evaluate("document.documentElement.scrollWidth<=innerWidth+2")
+    op.locator("[data-mixed-sourcing]").screenshot(path=str(out/f"mixed-suppliers-{size[0]}.png"),animations="disabled")
+    # Deliberately ignore abort in the fake response to verify generation checks.
+    p.evaluate("""() => {
+      const fetcher=window.fetch;
+      window.fetch=(url,options)=>String(url).startsWith('/api/trade-market/search?')
+        ?new Promise(resolve=>{window.finishMixed=()=>resolve({ok:true,json:async()=>({ok:false})})})
+        :fetcher(url,options);
+    }""")
+    search.click()
+    expect(op.locator("[data-mixed-stop]")).to_be_visible()
+    p.wait_for_function("typeof window.finishMixed==='function'")
+    ctx.locator('[name="near"]').fill("New reference")
+    expect(search).to_have_text("Find combined suppliers")
+    p.evaluate("window.finishMixed()")
+    expect(comparison).to_be_empty()
+    expect(op.locator("[data-mixed-coverage]")).to_be_empty()
+    expect(status).to_contain_text("0/5 commodity searches attempted")
+    op.locator('[name="confirmed"]').uncheck()
+    expect(search).to_be_disabled()
+    assert len(requests)==6
+    s.valid();s.close()
+    print(f"Combined suppliers passed at {size[0]}px: bounded batches, partial/failure/retry, cost/current stock, choice, no passive search and late-response reset.")
 
 def verify_timeout(browser,url):
     s=Scenario(browser,url,SIZES[0],modes={FEEDS["carriers"]:"hold",FEEDS["frontier"]:"denied"},clock=True)
@@ -2103,6 +2195,7 @@ def main():
             verify_crew(browser,url,size,args.output)
             verify_carrier_staging(browser,url,size,args.output)
             verify_multi_operation(browser,url,size,args.output)
+            verify_mixed_suppliers(browser,url,size,args.output)
         for size in SIZES:
             item={"size":size}
             if baseline:
