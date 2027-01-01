@@ -339,11 +339,94 @@ with TemporaryDirectory() as temp:
         time.sleep(.65)
         pub()
         assert b.state is not None and b.feed_worker.feed is feed
+        # Reproduce the read/classification race deterministically on the
+        # real HTTP handler. The journal completes after the state is read
+        # but before a 503 reply. Do not misclassify that sampled catch-up
+        # as a hard disconnect just because the next publication is ready.
+        line=record("Music",MusicTrack="SystemMap")
+        add_bytes(line[:-1])
+        assert pub()["liveAppendCatchup"] and b.state is None
+        session=b.session
+        read=b.read_state
+        def recover_after_sample(*args,**kwargs):
+            result=read(*args,**kwargs)
+            add_bytes(line[-1:])
+            pub()
+            assert b.state is not None and b.session==session
+            return result
+        with patch.object(b,"read_state",side_effect=recover_after_sample):
+            assert unavailable()==(503,{"ok":False,"error":"standalone_journal_catchup","sessionId":session})
+        with urlopen(url+"/v1/state",timeout=2) as reply:
+            assert json.load(reply)["sessionId"]==session
+        # Conversely, a genuine unavailable sample must not borrow a new
+        # catch-up lease from a later valid publication, even in one session.
+        b.publish(None,surface_directory=root)
+        assert b.state is None and b.catchup_scope_locked() is None
+        assert b.feed_worker.scope is None and b.feed_worker.feed is None and len(requests)==1
+        line=record("Music",MusicTrack="Supercruise")
+        def later_pause(*args,**kwargs):
+            result=read(*args,**kwargs)
+            pub()
+            assert b.state is not None
+            add_bytes(line[:-1])
+            assert pub()["liveAppendCatchup"] and b.catchup_scope_locked() is not None
+            return result
+        with patch.object(b,"read_state",side_effect=later_pause):
+            assert unavailable()==(503,{"ok":False,"error":"standalone_state_unavailable"})
+        add_bytes(line[-1:]);pub()
+        assert b.state is not None
+
+        # Hold an HTTP error response at its real socket boundary. The
+        # authority lock must already be free, and a separate state request
+        # must complete even while this client has not received its response.
+        from threading import Event, Thread
+        from urllib.request import Request
+        def blocked_error(request,path,code,expected_state,expected_error):
+            entered,release=Event(),Event()
+            handler=b.server.RequestHandlerClass
+            send_response=handler.send_response
+            replies=[]
+            def delayed(self,status,*args,**kwargs):
+                if self.path==path and status==code:
+                    entered.set()
+                    assert release.wait(5)
+                return send_response(self,status,*args,**kwargs)
+            def ask():
+                try:
+                    with urlopen(request,timeout=6) as reply:replies.append((reply.status,json.load(reply)))
+                except HTTPError as exc:
+                    with exc:replies.append((exc.code,json.load(exc)))
+                except Exception as exc:
+                    replies.append(exc)
+            with patch.object(handler,"send_response",delayed):
+                worker=Thread(target=ask,daemon=True)
+                worker.start()
+                try:
+                    assert entered.wait(2)
+                    assert b.lock.acquire(blocking=False), "HTTP error response held telemetry lock"
+                    b.lock.release()
+                    if expected_state:
+                        with urlopen(url+"/v1/state",timeout=2) as reply:
+                            assert json.load(reply)["sessionId"]==b.session
+                    else:
+                        assert unavailable()==(503,{"ok":False,"error":"standalone_state_unavailable"})
+                finally:
+                    release.set();worker.join(7)
+                assert not worker.is_alive() and replies==[(code,{"ok":False,"error":expected_error})]
+        path_events="/v1/events?after=invalid"
+        blocked_error(url+path_events,path_events,400,True,"invalid_event_cursor")
+
         # Hard invalidation must clear read-only identity and do no new fetch.
         b.publish(None,surface_directory=root)
         assert b.state is None and b.feed_worker.scope is None and b.feed_worker.feed is None
         assert unavailable()[1]["error"]=="standalone_state_unavailable"
-        assert len(requests)==1
+        # Check Raven's stale-state error without real credentials or commands.
+        # It must not hold the authority lock during a response either.
+        b.raven=SimpleNamespace(control=lambda _:fail(),close=lambda:None)
+        path_raven="/v1/colonization/control"
+        request=Request(url+path_raven,data=b"{}",headers={"Content-Type":"application/json","X-Mongrel-HUD-Raven-Action":"1"})
+        blocked_error(request,path_raven,503,False,"standalone_state_unavailable")
+        assert not b.receipt_confirmed_locked() and b.route_authority is None and b.mining_authority is None
     finally:b.close()
 
     # The Command Deck's local credential check also previously forgot the
@@ -362,7 +445,7 @@ with TemporaryDirectory() as temp:
         svc.poll(None)
         assert svc.verified is None and svc.feed is None
     finally:svc.close()
-print("Connection lifecycle: real map/target journal append, HTTP pause, no feed refetch, receipt/command fences, scoped website verification and hard invalidation passed.")
+print("Connection lifecycle: real map/target journal append, sampled HTTP pause across publication races, nonblocking HTTP errors, no feed refetch, receipt/command fences, scoped website verification and hard invalidation passed.")
 
 # Exercise the actual Advanced HUD polling loop's typed HTTP catch-up handling.
 # A healthy 3-second-old observation must still provide passive presentation;
