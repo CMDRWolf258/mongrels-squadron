@@ -78,6 +78,15 @@ assert classify("activity",{},200,b'{"ok":true,"ok":true}').outcome=="review"
 assert classify("activity",{},503,raw(ok=False)).outcome=="review"
 assert classify("activity",{},429,limited).retry_after==30
 assert classify("activity",{},429,limited,5).outcome=="review"
+# Only the durable live sender opts into repeated documented pre-mutation
+# deferrals. An invalid delay, unknown response or unsupported route never
+# gets the extended budget; offline rehearsal stays bounded.
+assert classify("activity",{},429,limited,8,retry_known_unsent=True)==Decision("deferred","rate_limited",30)
+assert classify("activity",{},429,raw(ok=False,error="scout_rate_limit_reached",retryAfterSeconds=3601),8,retry_known_unsent=True).outcome=="review"
+assert classify("activity",{},429,raw(ok=False,error="other_error",retryAfterSeconds=30),8,retry_known_unsent=True).outcome=="review"
+assert classify("mission_sync",{},429,limited,8,retry_known_unsent=True).outcome=="review"
+assert classify("market",{},503,raw(ok=False),8,retry_known_unsent=True).outcome=="review"
+assert classify("activity",{},401,raw(ok=False),8,retry_known_unsent=True).reason=="authorization_rejected"
 market={"kind":"market","system":"Diaba","stationName":"Port","marketId":42,"timestamp":"2026-12-13T10:00:00Z","commodities":[{}]}
 ack=dict(ok=True,accepted=True,kind="market",stored=True,system="Diaba",station="Port",marketId=42,
          updatedAt="2026-12-13T10:00:00.000Z",commodityCount=1)

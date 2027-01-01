@@ -96,14 +96,18 @@ def same_stamp(a,b):
     return left is not None and right is not None and left.astimezone(timezone.utc)==right.astimezone(timezone.utc)
 
 
-def classify(kind,payload,status,raw,attempt=1):
+def classify(kind,payload,status,raw,attempt=1,*,retry_known_unsent=False):
     """Do not equate an HTTP success with verified rewards or safe retry."""
     data=parse_reply(raw)
     if type(status) is not int or not 100<=status<=599:
         return Decision("review","transport_outcome_unknown")
     if status==429 and data and data.get("ok") is False and data.get("error")=="scout_rate_limit_reached":
         delay=data.get("retryAfterSeconds")
-        if type(delay) is int and 1<=delay<=3600 and attempt<MAX_ATTEMPTS:
+        # The activity and snapshot endpoints issue this exact receipt
+        # before applying a report. The durable delivery lane can keep
+        # waiting; offline rehearsal retains its original finite budget.
+        if (type(delay) is int and 1<=delay<=3600 and
+                (attempt<MAX_ATTEMPTS or (retry_known_unsent is True and kind in KINDS))):
             return Decision("deferred","rate_limited",max(5,delay))
         return Decision("review","rate_limit_needs_review")
     if status==403 and kind in ("bgs","facility","facility_visit") and data and data.get("ok") is False and data.get("error")=="system_not_authorized":

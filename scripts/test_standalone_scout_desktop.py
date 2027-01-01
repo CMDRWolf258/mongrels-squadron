@@ -1010,6 +1010,30 @@ assert v["health"][0]=="ATTENTION REQUIRED"
 services={r["label"]:r for r in v["services"]}
 assert services["HUD bridge"]["state"]=="Serving" and "unverified" in services["HUD bridge"]["detail"]
 assert services["Website reporting"]["state"]=="Not started" and services["Raven Colonial"]["state"]=="Read-only"
+# Distinguish an ordinary retry or owned network attempt from a genuinely
+# uncertain persisted sending receipt after a stopped/interrupted process.
+runtime={"reportingEnabled":True,"status":"capturing","deliveryInFlight":True,"receipts":{"deferred":1,"sending":1,"acknowledged":4},
+         "outboxStates":{"pending":2,"deferred":1,"sending":1,"acknowledged":4}}
+retry_snap={**snap,"reportingRuntime":runtime}
+retry_view=project(retry_snap,bridge,bridge_open=True,reporting_capable=True,age=1)
+assert (retry_view["pending"],retry_view["review"],retry_view["acknowledged"])==("4","0","4")
+website_row=next(r for r in retry_view["services"] if r["label"]=="Website reporting")
+assert website_row["state"]=="Retry scheduled" and website_row["tone"]=="muted"
+assert "No manual resend" in website_row["recovery"]
+assert "retry automatically" in Desktop.format_reporting(runtime)
+from command_deck_model import frame as retry_deck_frame
+assert next(r for r in retry_deck_frame(retry_snap,bridge,age=1,reporting_capable=True)["services"] if r["label"]=="Website reporting")["state"]=="Retry scheduled"
+stopped={**snap,"dashboardOutbox":{"status":"review_required","states":runtime["outboxStates"]}}
+stopped_view=project(stopped,bridge,bridge_open=True,reporting_capable=True,age=1)
+assert (stopped_view["pending"],stopped_view["review"])==("3","1")
+uncertain_view=project({**retry_snap,"reportingRuntime":{**runtime,"deliveryInFlight":False}},
+                      bridge,bridge_open=True,reporting_capable=True,age=1)
+assert (uncertain_view["pending"],uncertain_view["review"])==("3","1")
+recovered={**runtime,"deliveryInFlight":False,"receipts":{"acknowledged":8},"outboxStates":{"acknowledged":8}}
+recovered_view=project({**snap,"reportingRuntime":recovered},bridge,bridge_open=True,reporting_capable=True,age=1)
+assert (recovered_view["pending"],recovered_view["review"])==("0","0")
+assert next(r for r in recovered_view["services"] if r["label"]=="Website reporting")["state"]=="Active"
+assert "retry automatically" not in Desktop.format_reporting(recovered)
 for raven,state,tone in (
     ({"connected":True,"reportingEnabled":True,"deliveryPending":True,"reportQueue":1},"Armed","good"),
     ({"connected":True,"reportingEnabled":True,"reportError":"Progress not yet verified"},"Armed","warn"),
