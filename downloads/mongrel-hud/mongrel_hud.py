@@ -719,6 +719,7 @@ SCOUT_STATE_RETRY_MAX_AGE = 2.0
 SCOUT_PRESENTATION_GRACE = 5.0  # Same as Scout bridge and child; never renew telemetry authority.
 SCOUT_EVENT_WORK_SECONDS = 0.50
 SCOUT_EVENT_WORK_LIMIT = 16
+SCOUT_EVENT_PROBE_SECONDS = 2.0  # Recheck unchanged queues without delaying new events.
 
 def scout_transport_interrupted(exc):
     reason=exc.reason if isinstance(exc,urllib.error.URLError) else exc
@@ -5841,6 +5842,7 @@ class MongrelHudApp:
                     if paused:
                         failures=0
                     self.snapshot.connected = False
+                    self._scout_event_probe = None
                     self.navigation_arrival = {}
                     self.snapshot.error = str(exc)
                     self.scout_event_status = ("Scout journal catch-up; telemetry paused" if scoped_catchup else "Local transport retry; telemetry paused") if paused else "Scout disconnected; event recovery pending"
@@ -5881,6 +5883,23 @@ class MongrelHudApp:
             cursor = cursor if isinstance(cursor,dict) else {}
             seq = cursor.get("seq")
             after = seq if cursor.get("sessionId")==session_id and type(seq) is int and seq>=0 else 0
+        # Standalone publishes state.seq and events.latestSeq under the
+        # same bridge lock. If the verified queue is fully committed, target
+        # and surface changes need only a fresh state read, not another empty
+        # HTTP request on this same polling thread. Periodically verify the
+        # endpoint itself, immediately fetch any changed/missing sequence,
+        # and never shortcut a restart, disconnect, failure or legacy source.
+        observed = state.get("seq")
+        standalone = (state.get("source") == "standalone-scout-hud-compatibility"
+                      and type(observed) is int and observed >= 0)
+        probe = getattr(self,"_scout_event_probe",None)
+        if (standalone and probe is not None and observed==after
+                and probe[:2]==(session_id,after)
+                and 0<=time.monotonic()-probe[2]<SCOUT_EVENT_PROBE_SECONDS):
+            return
+        # An interrupted, invalid or incomplete request must not leave
+        # evidence enabling a subsequent shortcut.
+        self._scout_event_probe = None
         url = f"{SCOUT_EVENTS_URL}?after={after}&wait=0"
         with urllib.request.urlopen(url, timeout=1.0) as response:
             payload = json.load(response)
@@ -5935,6 +5954,10 @@ class MongrelHudApp:
         catching_up = processed < len(events)
         if catching_up:
             self._scout_poll_count("eventBatchYields")
+        elif standalone and observed==latest:
+            # All validated events were committed before the marker. It is
+            # not a cursor, observation lease or permission to use old state.
+            self._scout_event_probe=(session_id,latest,time.monotonic())
         with self.lock:
             self.scout_event_status = ("Event history incomplete; missing events not reconstructed" if self.store.data.get("eventRecoveryGap")
                 else "Event queue catching up" if catching_up else "Event queue synchronized")
