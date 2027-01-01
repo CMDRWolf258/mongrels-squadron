@@ -74,6 +74,15 @@ for(const path of ['member/index.html','js/member-dashboard.js','wolf-bgs/index.
   const content=read(path);assert.match(content,/\/mongrel-tools\//);
   assert.doesNotMatch(content,/\/api\/downloads\/mongrel-(scout|hud)|\/downloads\/mongrel-scout\/README|Install EDMC/);
 }
+const migration=tools.match(/<details class="tools-details" id="migration">([\s\S]*?)<\/details>/)?.[1];
+assert.match(migration,/Switching from the EDMC plugin<\/summary>/);
+assert.match(migration,/ordinary same-channel update does not require a new reporting token/);
+const community=tools.match(/<details class="tools-details" id="community-data">([\s\S]*?)<\/details>/)?.[1];
+for(const value of ['Community data (EDDN)','Enable sharing','Enable public EDDN on docking','Enable automatic prices','Enable inventory reports','Accepted by EDDN','separate','Frontier','own opt-ins'])assert.ok(community?.includes(value),value);
+assert.match(community,/\/member\/#mongrel-scout-setup/);
+assert.match(tools,/Updating a current standalone Scout does not require Elite to be running, a new token/);
+assert.match(read('js/member-dashboard.js'),/href="\/mongrel-tools\/#community-data"/);
+assert.match(read('js/mongrel-tools.js'),/openLinkedSection/);
 assert.match(read('js/member-dashboard.js'),/data-frontier-card-connect/);
 assert.match(read('js/member-dashboard.js'),/data-frontier-sync/);
 assert.match(read('wolf-bgs/index.html'),/data-scout-token-form/);

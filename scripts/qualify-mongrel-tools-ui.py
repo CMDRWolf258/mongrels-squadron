@@ -35,7 +35,10 @@ window.addEventListener('load',()=>{
     const cards=[...document.querySelectorAll('.tool-card')];
     const inside=cards.length===2&&cards.every(card=>{const r=card.getBoundingClientRect();return r.left>=0&&r.right<=innerWidth+1&&r.width>100;});
     const nav=!!document.querySelector('[data-nav] a[href$="mongrel-tools/"]');
-    root.dataset.toolsQa=[fit,links,inside,nav].every(Boolean)?'passed':'failed';
+    const guide=document.getElementById('community-data');
+    const setup=legacy||guide?.open===true&&!!guide.querySelector('a[href="/member/#mongrel-scout-setup"]')&&
+      guide.getBoundingClientRect().right<=innerWidth+1&&guide.textContent.includes('Enable public EDDN on docking');
+    root.dataset.toolsQa=[fit,links,inside,nav,setup].every(Boolean)?'passed':'failed';
     root.dataset.toolsQaWidth=String(innerWidth);
   };
   setTimeout(check,1200);
@@ -63,7 +66,7 @@ server=ThreadingHTTPServer(("127.0.0.1",0),partial(Handler,directory=str(ROOT)))
 Thread(target=server.serve_forever,daemon=True).start()
 try:
     for width,height in ((1440,900),(1024,768),(640,900)):
-        for name,route in (("tools","/mongrel-tools/"),("legacy","/mongrel-tools/legacy/")):
+        for name,route in (("tools","/mongrel-tools/#community-data"),("legacy","/mongrel-tools/legacy/")):
             url=f"http://127.0.0.1:{server.server_port}{route}"
             with TemporaryDirectory() as profile:
                 args=[chrome,"--headless","--no-sandbox","--disable-dev-shm-usage","--disable-background-networking","--disable-gpu","--hide-scrollbars",
@@ -73,6 +76,6 @@ try:
                     (ARTIFACTS/f"{name}-{width}-error.html").write_text(result.stdout,encoding="utf-8")
                     raise AssertionError(f"{name} at {width}px did not pass the browser checks")
                 run(args+[f"--screenshot={ARTIFACTS/name}-{width}.png",url],capture_output=True,timeout=30,check=True)
-                print(f"{name}: {width}x{height} release links, responsive bounds and navigation passed",flush=True)
+                print(f"{name}: {width}x{height} release links, responsive bounds, setup links and navigation passed",flush=True)
 finally:
     server.shutdown()

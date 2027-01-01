@@ -1,4 +1,12 @@
 (async()=>{
+  // A linked setup section must expose its instructions immediately, even
+  // when the release lookup is slow or unavailable.
+  const openLinkedSection=()=>{
+    const section=document.getElementById(location.hash.slice(1));
+    if(section instanceof HTMLDetailsElement&&section.classList.contains('tools-details'))section.open=true;
+  };
+  openLinkedSection();
+  window.addEventListener('hashchange',openLinkedSection);
   const products=['scout','hud'];
   const status=(product,message)=>{const node=document.querySelector('[data-tool-status="'+product+'"]');if(node)node.textContent=message;};
   const timeoutFetch=async(url,ms)=>{

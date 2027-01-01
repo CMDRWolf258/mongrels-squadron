@@ -32,7 +32,7 @@
         <p class="tool-status" data-tool-status="scout" role="status">Verified published release</p>
         <div class="tool-actions"><a class="btn btn-primary" data-tool-download="scout" href="/api/downloads/mongrel-tools?product=scout">Download Scout for Windows</a></div>
         <div class="tool-links"><a data-tool-release="scout" href="/api/downloads/mongrel-tools?product=scout-notes">Release notes</a><a data-tool-supporting="scout" href="/api/downloads/mongrel-tools?product=scout-checksum">SHA-256 checksum</a></div>
-        <p>Reporting starts disabled. This is a reporting-capable release candidate; existing users may keep their current reporter until they are ready to migrate.</p>
+        <p>Reporting starts disabled on a new installation. This is a reporting-capable release candidate; existing users may keep their current reporter until they are ready to migrate.</p>
       </article>
       <article class="tool-card" id="hud">
         <div class="tool-head"><div class="tool-title"><h2>Mongrel Advanced HUD</h2></div><span class="tag">Unsigned release</span></div>
@@ -48,16 +48,27 @@
     <section class="tools-section" id="quick-start">
       <h2>Quick-start guide</h2>
       <ol class="tools-steps">
-        <li><strong>Connect your Elite account.</strong> Sign in to the <a href="/member/#mongrel-scout-setup">Member Portal</a> and connect Frontier for reward verification.</li>
+        <li><strong>Connect your Elite account for squad reporting.</strong> Sign in to the <a href="/member/#mongrel-scout-setup">Member Portal</a> and connect Frontier for reward verification. Local journal tools do not require a Frontier connection.</li>
         <li><strong>Install Scout.</strong> Download the Windows ZIP, confirm its checksum against the release, extract it completely and read LAPTOP-TEST.md. Run MongrelScoutSetup.exe, then launch Scout. It can observe your journal without reporting.</li>
         <li><strong>Authorize reporting if needed.</strong> Enter Elite and perform a fresh journal action. Ask leadership for an owner-bound Scout token; verify the observed commander in Scout's Website identity controls before starting reporting. Never share the token in chat. If switching from the old plugin, follow the migration steps below first.</li>
         <li><strong>Advanced HUD (optional).</strong> Download and install the current verified Windows setup. Scout can be used independently. Do not install or roll back to Build 330 or override Windows security protections.</li>
         <li><strong>Check the connection.</strong> Verify the displayed ship and system after an arrival, then check the actual website receipt when you do an ordinary reportable activity. A local preview is not a confirmed upload.</li>
       </ol>
       <p class="tools-warning">Both Windows builds are unsigned. Only use the official linked release, check its published integrity information and follow the setup prompts. Do not bypass unexpected security warnings or install from an unofficial source.</p>
-      <details class="tools-details" id="migration"><summary>Switching from the EDMC plugin or an older Scout</summary>
-        <p>Keep the older software installed as a fallback. Stop and drain the old reporting queues (including Raven deliveries), reconcile uncertain reports, close the old writer and have leadership revoke its reporting token before activating a separately issued token for standalone Scout. Do not use both reporters at once.</p>
+      <details class="tools-details" id="migration"><summary>Switching from the EDMC plugin</summary>
+        <p>Keep EDMC installed as a fallback. Stop and drain the old reporting queues (including Raven deliveries), reconcile uncertain reports, close the old writer and have leadership revoke its reporting token before activating a separately issued token for standalone Scout. Do not use both reporters at once.</p>
         <p>Read the candidate's bundled LAPTOP-TEST.md and <a href="/docs/standalone-scout-candidate-handoff.md">controlled migration and fallback guide</a>. A development installation needs a one-time candidate setup; its updater does not switch channels. Existing members can defer migration.</p>
+        <p>Already using standalone Scout? Follow Updates and troubleshooting below instead. An ordinary same-channel update does not require a new reporting token or a new EDMC handoff.</p>
+      </details>
+      <details class="tools-details" id="community-data"><summary>Public EDDN sharing and automatic station prices</summary>
+        <p>Scout's squad reporting and optional public EDDN sharing are separate. You do not need EDMC to publish either feed.</p>
+        <ol class="tools-steps">
+          <li>In Scout, open <strong>Connections → Community data (EDDN)</strong> and choose <strong>Enable sharing</strong> if you want to share public observations. Open the Commodity Market, Shipyard or Outfitting in a station to report its observed data.</li>
+          <li>To share prices automatically on an eligible ordinary dock without opening the market, also enable verified Scout website reporting and connect Frontier in the <a href="/member/#mongrel-scout-setup">Member Portal → Connections</a>. Under <strong>Public EDDN prices on docking</strong>, select <strong>Enable public EDDN on docking</strong>.</li>
+          <li>For squad-only automatic prices or station inventories, use <strong>Enable automatic prices</strong> or <strong>Enable inventory reports</strong> in the Member Portal. These settings are independent of public EDDN sharing.</li>
+          <li>Check Scout's individual panel receipts or the Member Portal's docking receipt. <strong>Accepted by EDDN</strong> means the gateway received the observation, not that every downstream service has imported it. If automatic docking has no confirmed result, opening the relevant game panel still provides a direct observation.</li>
+        </ol>
+        <p>Public observations can reveal visited locations and times. Extra observations and Codex sharing have their own opt-ins; they are not required for prices. An already-started request can finish after disabling sharing.</p>
       </details>
       <details class="tools-details" id="controller"><summary>HUD Controller and Overlay Studio</summary>
         <p>Start Advanced HUD and connect it to Scout. Open Studio from the HUD desktop controls to arrange overlays. Connect your iPad and PC to the same trusted local network, then select <strong>Connect / Reconnect Controller</strong> in the Advanced HUD desktop window. With older builds, use the controller addresses shown there. Do not expose the controller or pairing code publicly.</p>
@@ -69,7 +80,8 @@
         </ol>
       </details>
       <details class="tools-details" id="updates"><summary>Updates and troubleshooting</summary>
-        <p>Use Scout's Check for updates control to stay in its installed release channel. Use Advanced HUD’s Check for updates control to install the current approved build. Never roll back to Build 330. Follow the updater's status and wait for completion. Scout reporting must be stopped and drained when its updater requires it. If reporting is uncertain, stop the writer rather than repeatedly resending activity.</p>
+        <p>Use Scout's <strong>Check for updates</strong> and <strong>Update and restart</strong> controls to stay in its installed release channel. Scout stops and drains existing website and Raven writers during a verified update. If the saved authorization, journal scope and outbox qualify, reporting can restore automatically after a fresh game observation. Otherwise follow Scout's review or reconnection instructions. Do not repeatedly resend uncertain activity.</p>
+        <p>Updating a current standalone Scout does not require Elite to be running, a new token or another EDMC handoff. Use Advanced HUD’s Check for updates control to install the current approved HUD build. Never roll back to Build 330.</p>
         <p>If HUD is not receiving data, check that Scout is running, the journal is current and HUD is connected. For a new installation or a failed connection, report the build number and symptom to leadership rather than posting credentials or raw journals.</p>
       </details>
     </section>
@@ -83,5 +95,5 @@
   </div>
 </footer>
 <script src="../js/site.js?v=73"></script>
-<script src="../js/mongrel-tools.js?v=4" defer></script>
+<script src="../js/mongrel-tools.js?v=5" defer></script>
 </body></html>
