@@ -29,6 +29,14 @@ def example():
             "rows":[{"commodity":"Platinum","tons":250},{"commodity":"Gold","tons":100}],
             "firstLoad":[{"commodity":"Platinum","tons":150}]}
 
+def pickup_example():
+    rows=[{"commodity":"Platinum","tons":90},{"commodity":"Gold","tons":60}]
+    return {**example(),"version":2,"source":"selected-pickup-plan","title":"Pickup loads 2–4 of 5 (one per trip)",
+            "origin":"Alpha / A","destination":"Hub","stageTotal":150,"loads":1,"rows":rows,"firstLoad":rows,
+            "pickup":{"first":2,"last":4,"operationLoads":5,"ordered":True,"stops":[
+                {"station":"Alpha","system":"A","rows":[{"commodity":"Platinum","tons":40},{"commodity":"Gold","tons":60}]},
+                {"station":"Beta","system":"B","rows":[{"commodity":"Platinum","tons":50}]}]}}
+
 def snapshot(now=NOW):
     return {"status":"observed","unread":False,"hudCompatibilityReady":True,
             "observation":{"commander":"Synthetic Commander","system":"Synthetic System","timestamp":iso(now),
@@ -71,6 +79,36 @@ class FlightBriefTests(unittest.TestCase):
         for raw in ['{"version":1,"version":1}',json.dumps(good).replace('"commodity": "Platinum"','"commodity":"Platinum","commodity":"Platinum"',1),
                     " "*MAX_BYTES+"{}", "["*1200+"]"*1200, "NaN", "\ud800", "not JSON"]:
             with self.assertRaises(ValueError):parse_brief(raw,NOW)
+
+    def test_pickup_load(self):
+        good=pickup_example()
+        self.assertEqual(parse_brief(json.dumps(good),NOW),good)
+        for mutate in [
+            lambda d:d.update(version=1), lambda d:d.update(source="confirmed-local-plan"),
+            lambda d:d.update(origin="Another supplier"),lambda d:d.update(destination=""),
+            lambda d:d["pickup"].update(last=6),lambda d:d["pickup"].update(ordered=1),
+            lambda d:d["pickup"]["stops"][1].update(station="Alpha",system="A"),
+            lambda d:d["pickup"]["stops"][1]["rows"][0].update(tons=49),
+            lambda d:d["pickup"]["stops"][1]["rows"][0].update(commodity="platinum"),
+            lambda d:d["pickup"]["stops"][1]["rows"][0].update(tons=True),
+            lambda d:d["pickup"]["stops"][1].update(station="https://example.com"),
+            lambda d:d["pickup"]["stops"][0]["rows"][0].update(price=5),
+            lambda d:d["pickup"].update(stops=[]),
+        ]:
+            trial=deepcopy(good);mutate(trial)
+            with self.assertRaises(ValueError):parse_brief(json.dumps(trial),NOW)
+        ws=LogisticsWorkspace(lambda:NOW);s=snapshot()
+        self.assertTrue(ws.request("logistics_preview",s,1,1,lambda:json.dumps(good)))
+        self.assertIsNone(ws.hud_view(s,1,1))
+        self.assertTrue(ws.request("logistics_apply",s,1,1,lambda:None))
+        projected=ws.hud_view(s,1,1)
+        self.assertEqual(projected["version"],1)
+        self.assertEqual(projected["origin"],"First pickup: Alpha / A")
+        self.assertEqual(projected["firstLoadTotal"],150)
+        self.assertEqual(projected["stageTotal"],150)
+        self.assertNotIn("pickup",projected)
+        self.assertEqual(ws.view(s,1,1)["brief"]["pickup"],good["pickup"])
+        self.assertIsNone(ws.hud_view(None,1,None))
 
     def test_cargo_observation(self):
         s=snapshot(); brief=example()
@@ -194,6 +232,16 @@ def browser_test():
         web.locator('[name=confirmed]').uncheck()
         expect(web.locator("[data-operation-copy-brief]")).to_be_hidden()
         assert not errors,errors
+        web.add_script_tag(path=str(ROOT/"js/mixed-pickup-itinerary.js"))
+        pickup=web.evaluate("""() => {
+          const items=(commodity,tons)=>[{rowId:commodity,commodity,tons,supply:tons,price:1,priority:'normal'}];
+          const p={assigned:150,cost:150n,suppliers:[
+            {id:'a',station:'Alpha',system:'A',tons:100,items:items('Platinum',100)},
+            {id:'b',station:'Beta',system:'B',tons:50,items:items('Gold',50)}]};
+          const r=MongrelMixedPickupItinerary.plan(p,150,{name:'Hub'},'loads');
+          return JSON.stringify(MongrelMixedPickupItinerary.pickupBrief(r,r.chosen.batches[0]));
+        }""")
+        assert parse_brief(pickup)["stageTotal"]==150
         web.close()
         # Actual Command Deck HTML, owner-generated frames and fixed request
         # actions; no cloud or external process. Only preview reads clipboard.
@@ -230,7 +278,17 @@ def browser_test():
             expect(deck.locator("#logistics-rows tr").first.locator("td").nth(3)).to_have_text("—")
             send(None,None);expect(deck.locator("#logistics-plan")).to_be_hidden()
             send();expect(deck.locator("#logistics-plan")).to_be_visible()
+            # Previewing a second plan does not replace the active HUD projection.
+            assert workspace.request("logistics_preview",s,1,1,lambda:pickup)
+            send();expect(deck.locator("#logistics-pickup-stops")).to_contain_text("Alpha")
+            expect(deck.locator("#logistics-pickup-stops")).to_contain_text("Gold · 50 t")
+            expect(deck.locator("#logistics-pickup-heading")).to_have_text("Pickup grouping — order not optimized")
+            action("apply","logistics_apply")
+            expect(deck.locator("#logistics-plan-metrics")).to_contain_text("Quantity per trip")
+            expect(deck.locator("#logistics-path")).to_contain_text("Return / unload system")
+            assert deck.evaluate("document.documentElement.scrollWidth<=document.documentElement.clientWidth+2")
             action("clear","logistics_clear");expect(deck.locator("#logistics-plan")).to_be_hidden()
+            expect(deck.locator("#logistics-pickups")).to_be_hidden()
             assert deck.evaluate("document.documentElement.scrollWidth<=document.documentElement.clientWidth+2")
             deck.close()
         browser.close()

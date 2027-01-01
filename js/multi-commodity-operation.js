@@ -383,5 +383,5 @@
     suppliers=globalThis.MongrelMixedSuppliers?.connect($("[data-mixed-sourcing]"),()=>({raw:read(fields),plan:calculate(read(fields),manifest),hold:hold?.value,dirty:dirty()}));
     render();controller={prepareDemand};return controller;
   }
-  globalThis.MongrelMultiCommodityOperation=Object.freeze({normalizeRow,calculate,pack,normalizeDemand,sourceUrl,flightBrief,readDraft,writeDraft,connect,prepareDemand:v=>controller?.prepareDemand(v)??false});
+  globalThis.MongrelMultiCommodityOperation=Object.freeze({normalizeRow,calculate,pack,normalizeDemand,sourceUrl,flightBrief,briefLabel,briefKey,readDraft,writeDraft,connect,prepareDemand:v=>controller?.prepareDemand(v)??false});
 })();

@@ -638,7 +638,7 @@ body[data-rail=compact] .nav-toggle{justify-content:center}
 
 <section id="logistics-workspace" class="hidden" aria-label="Logistics flight brief">
  <article class="card">
-  <div class="logistics-head"><div><h2>Logistics flight brief</h2><p class="muted">Copy a confirmed stage in the website's Logistics Command Center. Preview it here and choose whether to use it.</p></div><span id="logistics-state" class="status" role="status"></span></div>
+  <div class="logistics-head"><div><h2>Logistics flight brief</h2><p class="muted">Copy a confirmed stage or selected pickup load in the website's Logistics Command Center. Preview it here and choose whether to use it.</p></div><span id="logistics-state" class="status" role="status"></span></div>
   <div class="logistics-actions">
    <button class="action" type="button" id="logistics-preview">Preview clipboard brief</button>
    <button class="action" type="button" id="station-market">Station market &amp; CSV</button>
@@ -654,6 +654,10 @@ body[data-rail=compact] .nav-toggle{justify-content:center}
   <div class="logistics-path" id="logistics-path"></div>
   <div class="logistics-metrics" id="logistics-plan-metrics"></div>
   <p class="muted logistics-note" id="logistics-plan-note"></p>
+  <section id="logistics-pickups" class="logistics-observation hidden" aria-label="Supplier pickups">
+   <h3 id="logistics-pickup-heading">Supplier pickups</h3>
+   <div class="logistics-path" id="logistics-pickup-stops"></div>
+  </section>
   <section id="logistics-observation" class="logistics-observation">
    <div class="logistics-head"><h3>Observed ship hold</h3><span class="status" id="logistics-hold-status" role="status"></span></div>
    <div class="logistics-metrics" id="logistics-hold-metrics"></div>
@@ -3455,6 +3459,19 @@ async function requestLogistics(action){
  catch{if(logisticsRequest===request){logisticsRequest=null;logisticsNotice="Local clipboard controls unavailable.";drawLogistics()}}
 }
 function logisticsPath(rows){const host=$("logistics-path"),sig=JSON.stringify(rows);if(host.dataset.signature===sig)return;host.dataset.signature=sig;host.replaceChildren();for(const [k,v] of rows){const d=node("div");d.append(node("span","muted",k),node("strong","",v||"Not specified"));host.append(d)}}
+function logisticsPickups(p){
+ const section=$("logistics-pickups"),host=$("logistics-pickup-stops"),sig=JSON.stringify(p||null);
+ section.classList.toggle("hidden",!p);
+ if(host.dataset.signature===sig)return;
+ host.dataset.signature=sig;host.replaceChildren();
+ if(!p)return;
+ text($("logistics-pickup-heading"),p.ordered?"Planned geometric pickup order":"Pickup grouping — order not optimized");
+ for(const [i,stop] of p.stops.entries()){
+  const card=node("div");card.append(node("span","muted","Pickup "+(i+1)+" · "+fmt(stop.rows.reduce((n,r)=>n+r.tons,0)," t")),node("strong","",stop.station),node("span","muted",stop.system));
+  for(const r of stop.rows)card.append(node("div","",r.commodity+" · "+fmt(r.tons," t")));
+  host.append(card);
+ }
+}
 function drawLogistics(){
  const host=$("logistics-workspace"),visible=current==="Logistics",d=model?.logistics||{},brief=d.brief||null;
  host.classList.toggle("hidden",!visible);
@@ -3465,7 +3482,7 @@ function drawLogistics(){
  if(!brief){
   $("logistics-plan").classList.add("hidden");
   $("logistics-rows").replaceChildren();delete $("logistics-rows").dataset.signature;
-  logisticsPath([]);cards($("logistics-plan-metrics"),[]);cards($("logistics-hold-metrics"),[]);
+  logisticsPickups(null);logisticsPath([]);cards($("logistics-plan-metrics"),[]);cards($("logistics-hold-metrics"),[]);
   for(const id of ["logistics-title","logistics-stage","logistics-plan-note","logistics-hold-note","logistics-hold-status","logistics-plan-status"])text($(id),"");
  }
  if(!visible)return;
@@ -3480,13 +3497,15 @@ function drawLogistics(){
  text($("logistics-feedback"),logisticsRequest?"Waiting for Scout…":logisticsNotice||d.message||(d.status==="frame_limit"?"Other local views use the available frame space. Reduce or close those views before retrying.":d.canImport?"No brief loaded. The plan stays on this PC for this session.":"Start or reconnect a qualified Live commander session. Existing briefs remain hidden until identity is verified."));
  if(!brief)return;
  const panel=$("logistics-plan");panel.classList.remove("hidden");panel.classList.toggle("logistics-preview",!!d.preview);
- text($("logistics-stage"),logisticsStageLabels[brief.stage]||"Planned stage");
+ const pickup=brief.version===2?brief.pickup:null;
+ text($("logistics-stage"),pickup?"Selected supplier pickup load":logisticsStageLabels[brief.stage]||"Planned stage");
  text($("logistics-title"),brief.title);const ps=$("logistics-plan-status");
  text(ps,d.stale?"Expired — copy a fresh brief":d.preview?"Preview only":"Active advisory plan");ps.dataset.tone=d.stale||d.preview?"warn":"good";
- logisticsPath([["Planned origin",brief.stage==="acquisition"?(brief.origin||"Multiple sources possible"):brief.origin],["Planned destination",brief.destination],...(brief.mode==="carrier"?[["Fleet carrier",brief.carrier]]:[]),["Observed system",model?.system||"—"]]);
+ logisticsPickups(pickup);
+ logisticsPath([[pickup?"First listed pickup":"Planned origin",brief.stage==="acquisition"?(brief.origin||"Multiple sources possible"):brief.origin],[pickup?"Return / unload system":"Planned destination",brief.destination],...(brief.mode==="carrier"?[["Fleet carrier",brief.carrier]]:[]),["Observed system",model?.system||"—"]]);
  const first=brief.firstLoad.reduce((n,r)=>n+r.tons,0);
- cards($("logistics-plan-metrics"),[["Stage total",fmt(brief.stageTotal," t")],["First proposed load",fmt(first," t")],["Planned free hold",fmt(brief.plannedHold," t")],["Proposed shiploads",fmt(brief.loads)]]);
- text($("logistics-plan-note"),"Copied "+mongrelDisplayTime(brief.copiedAt)+". "+(d.preview?"Review before applying; the existing active brief is unchanged. ":d.stale?"No comparison until a fresh brief is accepted. ":"")+(brief.stage==="acquisition"?"Source stations may differ; this is a packing plan, not a route.":"Verify custody and access separately."));
+ cards($("logistics-plan-metrics"),pickup?[["Quantity per trip",fmt(first," t")],["Pickup stops",fmt(pickup.stops.length)],["Planned free hold",fmt(brief.plannedHold," t")],["Identical trips in group",fmt(pickup.last-pickup.first+1)]]:[["Stage total",fmt(brief.stageTotal," t")],["First proposed load",fmt(first," t")],["Planned free hold",fmt(brief.plannedHold," t")],["Proposed shiploads",fmt(brief.loads)]]);
+ text($("logistics-plan-note"),"Copied "+mongrelDisplayTime(brief.copiedAt)+". "+(d.preview?"Review before applying; the existing active brief is unchanged. ":d.stale?"No comparison until a fresh brief is accepted. ":"")+(pickup?"Quantities are for one trip only. Recheck available stock, pad and access. No route or automatic pickup completion.":brief.stage==="acquisition"?"Source stations may differ; this is a packing plan, not a route.":"Verify custody and access separately."));
  const o=d.observation||{},observed=o.status==="observed"&&!d.preview&&!d.stale;
  const hs=$("logistics-hold-status"),message={preview:"Apply to compare",brief_expired:"Brief expired",waiting:"Waiting for observation",off_ship:"Not in the main ship",manifest_pending:"Waiting for cargo sidecar",dashboard_waiting:"Waiting for fresh cockpit status",manifest_waiting:"Waiting for matching complete manifest"};
  text(hs,observed?"Matching ship observation":message[o.status]||"Unavailable");hs.dataset.tone=observed?"good":"muted";

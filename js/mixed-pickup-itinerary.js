@@ -158,6 +158,36 @@
     return {hubName,geometry:!!geoHub,geometryReason:geom.reason||'',hubSource:geoHub?.source||'',total,cost,hold,priority,unallocated:proposal.unallocated||0,
       separate,combined,chosen};
   }
+  // Export just one load's exact allocation, even for a compressed repeated group.
+  // The versioned Scout envelope is advisory and does not carry prices or custody.
+  function pickupBrief(r,b,now=new Date()){
+    const {briefLabel,briefKey}=globalThis.MongrelMultiCommodityOperation||{};
+    if(!briefLabel||!briefKey||!r?.chosen?.batches.includes(b)||!whole(r.hold,1,MAX_HOLD)||
+      !whole(b.tons,1,r.hold)||!whole(b.first,1,r.chosen.loads)||!whole(b.last,b.first,r.chosen.loads)||
+      !whole(r.chosen.loads,1,MAX_TOTAL)||!Array.isArray(b.stops)||!b.stops.length||b.stops.length>MAX_MARKETS||
+      !(now instanceof Date)||!Number.isFinite(now.getTime())||!briefLabel(r.hubName,160))return null;
+    const totals=new Map(),stops=[],seen=new Set();
+    for(const s of b.stops){
+      const identity=JSON.stringify([key(s.system),key(s.station)]);
+      if(!briefLabel(s.station,160)||!briefLabel(s.system,160)||seen.has(identity)||!s.items?.length||s.items.length>20)return null;
+      seen.add(identity);const local=new Set(),rows=[];
+      for(const i of s.items){
+        const k=briefKey(i.commodity),old=totals.get(k);
+        if(!k||local.has(k)||!whole(i.tons,1,b.tons)||(old&&old.commodity!==i.commodity))return null;
+        local.add(k);rows.push({commodity:i.commodity,tons:i.tons});
+        totals.set(k,{commodity:i.commodity,tons:(old?.tons||0)+i.tons});
+      }
+      if(rows.reduce((n,i)=>n+i.tons,0)!==s.tons)return null;
+      stops.push({station:s.station,system:s.system,rows});
+    }
+    const rows=[...totals.values()],origin=stops[0].station+' / '+stops[0].system;
+    if(rows.length>20||rows.reduce((n,i)=>n+i.tons,0)!==b.tons||!briefLabel(origin,320))return null;
+    const title=b.first===b.last?'Pickup load '+b.first+' of '+r.chosen.loads:'Pickup loads '+b.first+'–'+b.last+' of '+r.chosen.loads+' (one per trip)';
+    const envelope={kind:'mongrel-logistics-flight-brief',version:2,copiedAt:now.toISOString(),source:'selected-pickup-plan',
+      mode:'direct',stage:'acquisition',title,origin,destination:r.hubName,carrier:'',plannedHold:r.hold,
+      stageTotal:b.tons,loads:1,rows,firstLoad:rows,pickup:{first:b.first,last:b.last,operationLoads:r.chosen.loads,ordered:r.geometry,stops}};
+    return new TextEncoder().encode(JSON.stringify(envelope)).length<=16384?envelope:null;
+  }
   function connect(root,refresh){
     if(!root)return null;
     const $=s=>root.querySelector(s),el=(tag,cls,t)=>{const e=document.createElement(tag);if(cls)e.className=cls;if(t!==undefined)e.textContent=t;return e;};
@@ -199,7 +229,16 @@
           el('small','wmm-muted',b.distance===null?'Pickup grouping only':ly(b.distance)+' geometric circuit per load'),
           el('span','','Start: '+result.hubName));
         for(const s of b.stops)card.append(el('strong','',s.station+' · '+s.system+' · '+fmt(s.tons)+' t'),el('small','wmm-muted',s.items.map(i=>i.commodity+' '+fmt(i.tons)+' t').join(' · ')));
-        card.append(el('span','','Return / unload: '+result.hubName));groups.append(card);
+        const handoff=el('button','btn btn-secondary','Copy load to Scout');
+        handoff.type='button';handoff.dataset.itineraryScout='';
+        handoff.addEventListener('click',async()=>{
+          const saved=result;refresh();if(!saved||saved!==result||!saved.chosen.batches.includes(b)){copyStatus.textContent='Market data changed. Build the itinerary again before copying.';return;}
+          const envelope=pickupBrief(saved,b);
+          if(!envelope){copyStatus.textContent='This load exceeds Scout brief limits or contains unsupported labels. Use the displayed itinerary instead.';return;}
+          try{await navigator.clipboard.writeText(JSON.stringify(envelope));if(result===saved)copyStatus.textContent='Load copied. In updated Scout, open Logistics, preview the clipboard and use the brief.';}
+          catch{if(result===saved)copyStatus.textContent='Clipboard unavailable. Copy the displayed itinerary manually.';}
+        });
+        card.append(el('span','','Return / unload: '+result.hubName),handoff);groups.append(card);
       }
       pages.hidden=last===0;prev.disabled=page===0;next.disabled=page===last;pageStatus.textContent=(start+1)+'–'+Math.min(start+PAGE,a.batches.length)+' of '+a.batches.length+' load groups';
       copy.hidden=false;
@@ -221,5 +260,5 @@
     });
     return {set};
   }
-  globalThis.MongrelMixedPickupItinerary=Object.freeze({positions,plan,optimize,connect});
+  globalThis.MongrelMixedPickupItinerary=Object.freeze({positions,plan,optimize,pickupBrief,connect});
 })();

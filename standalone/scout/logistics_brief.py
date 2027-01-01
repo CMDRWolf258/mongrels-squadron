@@ -62,7 +62,7 @@ def invalid_constant(_):
 
 
 def parse_brief(raw, now=None):
-    """Return an allowlisted v1 envelope or raise a fixed validation failure."""
+    """Return an allowlisted v1 or selected-pickup v2 envelope or raise a fixed validation failure."""
     now = now or datetime.now(timezone.utc)
     if not isinstance(raw, str) or len(raw) > MAX_BYTES:
         raise ValueError("brief size")
@@ -72,9 +72,12 @@ def parse_brief(raw, now=None):
         data = json.loads(raw, object_pairs_hook=unique_object, parse_constant=invalid_constant)
     except (ValueError, RecursionError, UnicodeError):
         raise ValueError("invalid brief") from None
-    if (not isinstance(data, dict) or set(data) != FIELDS or data["kind"] != KIND
-            or type(data["version"]) is not int or data["version"] != 1
-            or data["source"] != "confirmed-local-plan"
+    if not isinstance(data, dict) or type(data.get("version")) is not int:
+        raise ValueError("unsupported brief")
+    pickup = data["version"] == 2
+    if (data["version"] not in (1, 2) or set(data) != (FIELDS | {"pickup"} if pickup else FIELDS)
+            or data["kind"] != KIND
+            or data["source"] != ("selected-pickup-plan" if pickup else "confirmed-local-plan")
             or not isinstance(data["mode"], str) or data["mode"] not in STAGES
             or not isinstance(data["stage"], str) or data["stage"] not in STAGES[data["mode"]]):
         raise ValueError("unsupported brief")
@@ -118,7 +121,46 @@ def parse_brief(raw, now=None):
         return amount
     if rows(data["rows"],False) != total or rows(data["firstLoad"],True) != min(hold,total):
         raise ValueError("invalid totals")
+    if pickup:
+        validate_pickup(data, stock)
     return data
+
+
+def validate_pickup(data, stock):
+    """A single proposed shipload, never the entire repeated group."""
+    p = data["pickup"]
+    if (data["mode"] != "direct" or data["stage"] != "acquisition" or data["loads"] != 1
+            or not isinstance(p, dict) or set(p) != {"first", "last", "operationLoads", "ordered", "stops"}
+            or not whole(p["operationLoads"], 1, MAX_TOTAL)
+            or not whole(p["first"], 1, p["operationLoads"])
+            or not whole(p["last"], p["first"], p["operationLoads"])
+            or type(p["ordered"]) is not bool or not plain_label(data["destination"], 160)
+            or not isinstance(p["stops"], list) or not 1 <= len(p["stops"]) <= 100):
+        raise ValueError("invalid pickup selection")
+    seen, amounts = set(), {}
+    for stop in p["stops"]:
+        if (not isinstance(stop, dict) or set(stop) != {"station", "system", "rows"}
+                or not plain_label(stop["station"], 160) or not plain_label(stop["system"], 160)
+                or not isinstance(stop["rows"], list) or not 1 <= len(stop["rows"]) <= MAX_ROWS):
+            raise ValueError("invalid stop")
+        identity = tuple(" ".join(stop[k].lower().split()) for k in ("system", "station"))
+        if identity in seen:
+            raise ValueError("duplicate stop")
+        seen.add(identity)
+        local = set()
+        for row in stop["rows"]:
+            if not isinstance(row, dict) or set(row) != {"commodity", "tons"}:
+                raise ValueError("invalid pickup row")
+            k = brief_key(row["commodity"])
+            if (not k or k in local or k not in stock or row["commodity"] != stock[k][0]
+                    or not whole(row["tons"], 1, stock[k][1])):
+                raise ValueError("invalid pickup commodity")
+            local.add(k)
+            amounts[k] = amounts.get(k, 0) + row["tons"]
+    first = p["stops"][0]
+    if (amounts != {k: v[1] for k, v in stock.items()}
+            or data["origin"] != first["station"] + " / " + first["system"]):
+        raise ValueError("pickup totals or origin mismatch")
 
 
 def mapping(value):
@@ -279,6 +321,8 @@ class LogisticsWorkspace:
               **{k:compact(brief[k]) for k in ("title","origin","destination","carrier")},
               "stageTotal":brief["stageTotal"],"firstLoadTotal":sum(r["tons"] for r in brief["firstLoad"]),
               "rows":[dict(r) for r in brief["firstLoad"]],"observation":None}
+        if brief["version"] == 2:
+            data["origin"] = compact("First pickup: " + brief["origin"])
         if obs["status"]=="observed":
             physical={r["commodity"]:r["physical"] for r in obs["rows"]}
             data["observation"]={k:obs[k] for k in ("used","capacity","free","statusAt")}

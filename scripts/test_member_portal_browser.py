@@ -993,6 +993,13 @@ def verify_mixed_suppliers(browser,url,size,out):
     expect(itinerary.locator("[data-itinerary-copy-status]")).to_contain_text("copied")
     copied=p.evaluate("window.copiedItinerary")
     assert "Steel Depot / Steel System: Steel 600 t" in copied and "Titanium Depot / Titanium System: Titanium 400 t" in copied,copied
+    route_groups.locator("[data-itinerary-scout]").click()
+    expect(itinerary.locator("[data-itinerary-copy-status]")).to_contain_text("Load copied")
+    selected=p.evaluate("JSON.parse(window.copiedItinerary)")
+    assert selected["version"]==2 and selected["loads"]==1 and selected["stageTotal"]==1000,selected
+    assert selected["destination"]=="Return Hub" and len(selected["pickup"]["stops"])==2,selected
+    assert {r["commodity"]:r["tons"] for r in selected["firstLoad"]}=={"Steel":600,"Titanium":400}
+    assert len(requests)==4
     # Without complete coordinates use quantity-only grouping, never fake ly.
     itinerary.locator("[data-itinerary-x]").fill("")
     expect(route_groups).to_be_empty()
