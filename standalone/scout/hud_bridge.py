@@ -963,11 +963,16 @@ class HudBridge:
             return gap[0]
         return None
 
+    def _state_unavailable_notice_locked(self):
+        # Sample the presentation-only catch-up classification with the
+        # state/age, not a second read of the mutable publication.
+        if self.catchup_scope_locked() is not None:
+            return {"ok":False,"error":"standalone_journal_catchup","sessionId":self.session}
+        return {"ok":False,"error":"standalone_state_unavailable"}
+
     def state_unavailable_notice(self):
         with self.lock:
-            if self.catchup_scope_locked() is not None:
-                return {"ok":False,"error":"standalone_journal_catchup","sessionId":self.session}
-            return {"ok":False,"error":"standalone_state_unavailable"}
+            return self._state_unavailable_notice_locked()
 
     def _race_transition(self,transition):
         # Called under the authority lock. The occurrence revision also
@@ -991,7 +996,9 @@ class HudBridge:
         with self.lock:
             return (self.surface_generation,self.race_fence,self.surface_scope)
 
-    def read_state(self):
+    def read_state(self,*,include_notice=False):
+        # The HTTP caller needs the unavailable classification from the
+        # same publication sample. Native callers retain the two-field API.
         # /state is read by the HUD every 200 ms. Read the tiny Status.json
         # independently of the slower GUI/journal/reporting poll. Disk I/O is
         # outside the authority lock. Only display data can use the short hold.
@@ -1128,9 +1135,11 @@ class HudBridge:
                     else:
                         guidance=race_guidance_projection(target,self.race_fix,token,datetime.now(timezone.utc).timestamp())
                         if guidance is not None:base={**base,"raceGuidance":guidance}
+                notice=(self._state_unavailable_notice_locked() if include_notice
+                        and (base is None or age is None or not 0<=age<=MAX_AGE) else None)
             if base is not None and not route_observation_fresh(base):
                 base={**base,"navigation":unverified_navigation(base)}
-            return base,age
+            return (base,age,notice) if include_notice else (base,age)
 
     def race_capture_observation(self):
         """Native explicit authoring read; does not renew any live race lease."""
@@ -1730,10 +1739,11 @@ class HudBridge:
                 if path.path not in ("/v1/state","/v1/events"):
                     return self.reply(501,{"ok":False,"error":"standalone_capability_unavailable"})
                 if path.path=="/v1/state":
-                    state,age=owner.read_state()
-                    if state is None or age is None or not 0<=age<=MAX_AGE:
-                        return self.reply(503,owner.state_unavailable_notice())
+                    state,_,notice=owner.read_state(include_notice=True)
+                    if notice is not None:
+                        return self.reply(503,notice)
                     return self.reply(200,state)
+                invalid_cursor=False
                 with owner.lock:
                     state=owner.state
                     age=owner.clock()-owner.published if owner.published is not None else None
@@ -1749,7 +1759,11 @@ class HudBridge:
                             state={"sessionId":owner.session,"after":after,"latestSeq":owner.latest_seq,
                                    "events":[e for e in owner.events if e["seq"]>after]}
                         except ValueError:
-                            return self.reply(400,{"ok":False,"error":"invalid_event_cursor"})
+                            invalid_cursor=True
+                # No socket response (including a rejected cursor) may hold
+                # the publication lock while another client reads telemetry.
+                if invalid_cursor:
+                    return self.reply(400,{"ok":False,"error":"invalid_event_cursor"})
                 if state is None or age is None or not 0<=age<=MAX_AGE:
                     return self.reply(503,{"ok":False,"error":"standalone_state_unavailable"})
                 self.reply(200,state)
@@ -1865,9 +1879,10 @@ class HudBridge:
                     with owner.lock:
                         if (owner.state is None or owner.published is None
                                 or not 0<=owner.clock()-owner.published<=MAX_AGE):
-                            return self.reply(503,{"ok":False,"error":"standalone_state_unavailable"})
-                        result=owner.raven.control(body)
-                    self.reply(200,result)
+                            code,result=503,{"ok":False,"error":"standalone_state_unavailable"}
+                        else:
+                            code,result=200,owner.raven.control(body)
+                    self.reply(code,result)
                 except (ValueError,TypeError,UnicodeError,RecursionError,OSError):
                     self.reply(400,{"ok":False,"error":"invalid_raven_control"})
 
