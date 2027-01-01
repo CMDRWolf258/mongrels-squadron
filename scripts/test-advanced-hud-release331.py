@@ -20,6 +20,13 @@ fixture = {'id': 100, 'draft': True, 'prerelease': True,
            'assets': [dict(v, name=k, id=i+1, state='uploaded')
                       for i,(k,v) in enumerate(wanted.items())]}
 assert set(lane.validate_draft(fixture,wanted))==set(wanted)
+owner_saved={**fixture,'target_commitish':'main','prerelease':False,'body':lane.DRAFT_BODY.replace('\n','\r\n')}
+assert set(lane.validate_draft(owner_saved,wanted,owner_saved=True))==set(wanted)
+reject(lambda: lane.validate_draft(owner_saved,wanted))
+for key,value in (('draft',False),('target_commitish','unreviewed-branch'),('prerelease',None),
+                  ('tag_name',hold.TAG),('body','Advanced HUD distribution: approved'),('name','unreviewed')):
+    reject(lambda: lane.validate_draft({**owner_saved,key:value},wanted,owner_saved=True))
+
 assert lane.validate_draft({**fixture,'assets':[]},wanted,allow_empty=True)=={}
 reject(lambda: lane.validate_draft(fixture,wanted,allow_empty=True))
 for key,value in (('draft',False),('prerelease',False),('tag_name',hold.TAG),
