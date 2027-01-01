@@ -215,12 +215,12 @@
       cargo=$('[data-operation-cargo]'),manifestList=$('[data-operation-batches]'),stageStatus=$('[data-operation-stage-status]'),copy=$('[data-operation-copy]'),copyBrief=$('[data-operation-copy-brief]'),copyStatus=$('[data-operation-copy-status]'),
       crew=$('[data-operation-crew]'),cancel=$('[data-operation-cancel]'),save=$('[data-operation-save]'),carrierFields=$('[data-operation-carrier-fields]');
     const hold=document.querySelector('#logistics-command-center [data-hauling-capacity]');
-    let manifest=[],editing=null,draft=null,plan=null,packed=null;
+    let manifest=[],editing=null,draft=null,plan=null,packed=null,suppliers=null;
     const read=set=>Object.fromEntries(Object.entries(set).map(([k,v])=>[k,v.type==='checkbox'?v.checked:v.value]));
     const reveal=()=>{root.open=true;if(!globalThis.MongrelMemberWorkspace?.reveal(root.id))requestAnimationFrame(()=>root.scrollIntoView({block:'start',behavior:'smooth'}));};
     const invalidate=()=>globalThis.MongrelCrewPlanner?.invalidate('operation');
     const dirty=()=>Boolean(editing||draft||rf.marketAllowed.checked||rf.priority.value!=='normal'||rf.commodity.value.trim()||rf.target.value.trim()||[rf.origin,rf.aboard,rf.staged,rf.delivered].some(x=>x.value.trim()));
-    function resetDraft(){form.reset();editing=null;draft=null;draftStatus.textContent='';save.textContent='Add commodity';cancel.hidden=true;formStatus.textContent='';}
+    function resetDraft(){form.reset();editing=null;draft=null;draftStatus.textContent='';save.textContent='Add commodity';cancel.hidden=true;formStatus.textContent='';suppliers?.sync();}
     function clearConfirmations(){fields.confirmed.checked=false;fields.transferAccess.checked=false;fields.finalAccess.checked=false;fields.departure.checked=false;}
     function changed(){invalidate();render();}
     function resetStageOptions(){
@@ -236,7 +236,7 @@
         const title=el('div','');title.append(el('strong','',row.commodity+' · '+fmt(row.target)+' t'),el('small','wmm-muted',row.priority+' priority'));
         const actions=el('div','crew-roster-actions'),edit=el('button','btn btn-ghost','Edit'),remove=el('button','btn btn-ghost','Remove');
         edit.type=remove.type='button';edit.setAttribute('aria-label','Edit '+row.commodity+' manifest');remove.setAttribute('aria-label','Remove '+row.commodity+' manifest');
-        edit.addEventListener('click',()=>{if(dirty()){formStatus.textContent='Finish or cancel the current draft first.';cancel.hidden=false;return;}editing=row.id;draft=null;for(const [k,v] of Object.entries(rf))if(v.type==='checkbox')v.checked=row[k]===true;else v.value=String(row[k]??'');save.textContent='Save changes';cancel.hidden=false;draftStatus.textContent=row.source||'';formStatus.textContent='';rf.commodity.focus();});
+        edit.addEventListener('click',()=>{if(dirty()){formStatus.textContent='Finish or cancel the current draft first.';cancel.hidden=false;return;}editing=row.id;draft=null;for(const [k,v] of Object.entries(rf))if(v.type==='checkbox')v.checked=row[k]===true;else v.value=String(row[k]??'');save.textContent='Save changes';cancel.hidden=false;draftStatus.textContent=row.source||'';formStatus.textContent='';rf.commodity.focus();suppliers?.sync();});
         remove.addEventListener('click',()=>{manifest=manifest.filter(r=>r.id!==row.id);if(editing===row.id)resetDraft();clearConfirmations();renderRows();changed();});
         actions.append(edit,remove);top.append(title,actions);card.append(top,el('small','wmm-muted','Origin '+fmt(row.origin)+' t · Aboard '+fmt(row.aboard)+' t · Staged '+fmt(row.staged)+' t · Delivered '+fmt(row.delivered)+' t'));
         if(row.source){card.append(el('small','wmm-muted',row.source+' · '+row.sourceDestination));const detach=el('button','btn btn-ghost','Detach copied source');detach.type='button';detach.addEventListener('click',()=>{if(dirty()){formStatus.textContent='Finish or cancel the current draft first.';return;}manifest=manifest.map(r=>r.id===row.id?{...r,source:'',sourceDestination:''}:r);clearConfirmations();renderRows();changed();});card.append(detach);}roster.append(card);
@@ -244,7 +244,7 @@
     }
     function render(){
       metrics.replaceChildren();cargo.replaceChildren();manifestList.replaceChildren();copyStatus.textContent='';copy.hidden=crew.hidden=true;if(copyBrief)copyBrief.hidden=true;packed=null;
-      const raw=read(fields);plan=calculate(raw,manifest);
+      const raw=read(fields);plan=calculate(raw,manifest);suppliers?.sync();
       if(plan.error){status.textContent=plan.error;stageStatus.textContent='';return;}
       const metric=(title,value)=>{const e=el('div','crew-metric');e.append(el('span','',title),el('strong','',typeof value==='number'?fmt(value)+' t':value));metrics.append(e);};
       metric('Target',plan.total);metric('Awaiting acquisition',plan.missing);metric('Origin stock',plan.origin);metric('Aboard carrier',plan.aboard);metric('Destination stock',plan.staged);metric('Delivered',plan.delivered);
@@ -285,7 +285,8 @@
       if(next.length>MAX_ROWS||next.reduce((n,r)=>n+r.target,0)>MAX_TOTAL||next.reduce((n,r)=>n+r.aboard,0)>MAX_HOLD){formStatus.textContent='Combined manifest exceeds supported operation limits.';return;}
       manifest=next;resetDraft();clearConfirmations();renderRows();changed();
     });
-    form.addEventListener('input',()=>{cancel.hidden=!dirty();});
+    form.addEventListener('input',()=>{cancel.hidden=!dirty();suppliers?.sync();});
+    form.addEventListener('change',()=>suppliers?.sync());
     cancel.addEventListener('click',resetDraft);
     for(const name of ['mode','title','origin','destination','carrier','phase']){
       const f=fields[name];f.addEventListener(f.tagName==='SELECT'?'change':'input',()=>{clearConfirmations();if(name==='mode')resetStageOptions();changed();});
@@ -327,7 +328,7 @@
       if(!fields.destination.value.trim()){fields.destination.value=demand.destination;clearConfirmations();changed();}
       draft=demand;rf.commodity.value=demand.commodity;rf.target.value=String(demand.target);cancel.hidden=false;
       draftStatus.textContent=demand.source+' Enter actual custody separately; previous mission stock and proposed purchases are not imported.';
-      formStatus.textContent='Review target and enter all confirmed custody quantities before adding.';rf.origin.focus();return true;
+      formStatus.textContent='Review target and enter all confirmed custody quantities before adding.';rf.origin.focus();suppliers?.sync();return true;
     }
     // Old cached member markup does not have the file controls yet. Keep its planner working.
     function connectDraftFiles(){
@@ -378,7 +379,9 @@
         fileStatus.textContent='Draft restored. Saved quantities and purchase eligibility are not current confirmations. Recheck cargo, location, free space and access before planning actions.';
       });
     }
-    connectDraftFiles();resetStageOptions();resetDraft();renderRows();render();controller={prepareDemand};return controller;
+    connectDraftFiles();resetStageOptions();resetDraft();renderRows();
+    suppliers=globalThis.MongrelMixedSuppliers?.connect($("[data-mixed-sourcing]"),()=>({raw:read(fields),plan:calculate(read(fields),manifest),hold:hold?.value,dirty:dirty()}));
+    render();controller={prepareDemand};return controller;
   }
   globalThis.MongrelMultiCommodityOperation=Object.freeze({normalizeRow,calculate,pack,normalizeDemand,sourceUrl,flightBrief,readDraft,writeDraft,connect,prepareDemand:v=>controller?.prepareDemand(v)??false});
 })();

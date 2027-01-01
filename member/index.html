@@ -410,6 +410,23 @@
             <div class="crew-metrics" data-operation-metrics></div>
             <p class="wmm-muted" data-operation-status role="status"></p>
             <div class="operation-list" data-operation-cargo></div>
+            <section class="operation-section" data-mixed-sourcing hidden aria-label="Combined commodity sourcing">
+              <h3>Combined commodity sourcing</h3>
+              <p class="wmm-muted">Compare reported stock, purchase cost and shared suppliers for all outstanding market-eligible requirements. Fixed stations only; no route or purchase is activated.</p>
+              <div class="crew-fields">
+                <label class="wmm-field"><span>Search radius</span><select data-mixed-radius><option value="25">25 ly</option><option value="50">50 ly</option><option value="100" selected>100 ly</option><option value="200">200 ly</option><option value="500">500 ly</option></select></label>
+                <label class="wmm-field"><span>Maximum market observation age</span><select data-mixed-age><option value="60">1 hour</option><option value="360">6 hours</option><option value="1440" selected>24 hours</option><option value="4320">3 days</option><option value="10080">7 days</option></select></label>
+              </div>
+              <div class="crew-roster-actions"><button type="button" class="btn btn-secondary" data-mixed-search disabled>Find combined suppliers</button><button type="button" class="btn btn-ghost" data-mixed-stop hidden>Stop search</button><button type="button" class="btn btn-ghost" data-mixed-retry hidden>Retry failed searches</button></div>
+              <p class="wmm-muted" role="status" data-mixed-status></p>
+              <div class="operation-list" data-mixed-coverage></div>
+              <div class="operation-list" data-mixed-comparison></div>
+              <label class="wmm-field" hidden><span>Show purchase proposal</span><select data-mixed-choice><option value="consolidated">Consolidated suppliers</option><option value="price">Lowest reported purchase cost</option></select></label>
+              <p class="wmm-muted" data-mixed-summary></p>
+              <div class="operation-list" data-mixed-suppliers></div>
+              <div class="crew-roster-actions" data-mixed-pages hidden><button type="button" class="btn btn-ghost" data-mixed-prev>Previous suppliers</button><span class="wmm-muted" data-mixed-page-status></span><button type="button" class="btn btn-ghost" data-mixed-next>Next suppliers</button></div>
+            </section>
+
             <div class="wmm-plan-head"><h3>Shared shipload manifest</h3><div class="crew-roster-actions"><button class="btn btn-ghost" type="button" data-operation-copy hidden>Copy stage manifest</button><button class="btn btn-ghost" type="button" data-operation-copy-brief hidden>Copy Scout flight brief</button><button class="btn btn-secondary" type="button" data-operation-crew hidden>Plan crew workload</button></div></div>
             <div class="logistics-stage-controls">
               <label class="wmm-field"><span>Stage to plan using shared ship hold</span><select form="operation-context-form" name="stage"></select></label>
@@ -568,7 +585,9 @@
 <script src="../js/wing-mining-planner.js?v=5"></script>
 <script src="../js/crew-workload-planner.js?v=4"></script>
 <script src="../js/carrier-staging.js?v=3"></script>
-<script src="../js/multi-commodity-operation.js?v=5"></script>
+<script src="../js/commodity-sourcing.js?v=5"></script>
+<script src="../js/mixed-supplier-planner.js?v=1"></script>
+<script src="../js/multi-commodity-operation.js?v=6"></script>
 <script src="../js/member-workspaces.js?v=1"></script>
 <script src="../js/member-dashboard.js?v=103"></script>
 <script src="../js/mongrel-assistant.js?v=69"></script>
