@@ -41,6 +41,17 @@ class ConnectionNotSent(OSError):
     """Connection establishment failed before any HTTP request was attempted."""
 
 
+class WebsiteIdentityUnavailable(PermissionError):
+    """Read-only verification was temporarily unavailable; no writer exists."""
+    def __init__(self,reason,retry_after=None):
+        super().__init__("Website identity temporarily unavailable")
+        self.reason=reason
+        self.retry_after=retry_after
+
+
+IDENTITY_PROOF_SECONDS=30
+
+
 class WebsiteTransport:
     """Fixed-origin transport. No redirects, proxies, fallback or token logging."""
     def __init__(self,token,commander,*,handoff_confirmed=False,connection_factory=http.client.HTTPSConnection):
@@ -49,8 +60,13 @@ class WebsiteTransport:
         if handoff_confirmed is not True or not valid_token(token):
             raise PermissionError("Explicit qualified handoff required")
         status,data=_get(token,PATH,MAX_RESPONSE,connection_factory=connection_factory)
+        reason=status.get("status")
+        http_status=status.get("httpStatus")
+        if (reason in ("connection_unavailable","rate_limited") or
+                (reason=="website_unavailable" and type(http_status) is int and 500<=http_status<600)):
+            raise WebsiteIdentityUnavailable(reason,status.get("retryAfterSeconds"))
         record=identity_record(data)
-        if status.get("status")!="ok" or not record or not commander or record[1].casefold()!=commander.casefold():
+        if reason!="ok" or not record or not commander or record[1].casefold()!=commander.casefold():
             raise PermissionError("Website identity does not match")
         self._token=token
         self._factory=connection_factory
@@ -58,6 +74,12 @@ class WebsiteTransport:
         self.owner_key=digest([record[0]])
         self.admin=data.get("access")=="site_admin"
         self.closed=False
+        self._verified_at=time.monotonic()
+
+    def fresh_for(self,token,commander):
+        return (not self.closed and self._token==token and isinstance(commander,str)
+                and self.commander.casefold()==commander.casefold()
+                and 0<=time.monotonic()-self._verified_at<=IDENTITY_PROOF_SECONDS)
 
     def __call__(self,route,body,*,stop=None):
         if self.closed or not LIVE_RELEASE_ENABLED:
@@ -875,32 +897,44 @@ class ReportingWorker:
         self.telemetry=None
 
     def start(self,reader,token,*,handoff_confirmed=False,resume_pending=False,share_telemetry=False,
-              connection_factory=http.client.HTTPSConnection):
-        if not LIVE_RELEASE_ENABLED or self.stopping.is_set() or self.update_stopping.is_set():
-            raise PermissionError("Reporting release gate is closed")
-        if self.capture is not None:
-            raise ValueError("Reporting already started")
-        if handoff_confirmed is not True:
-            raise PermissionError("Explicit handoff required")
-        snapshot=reader.poll()
-        # Only the local reader's fresh append and release-version evidence
-        # qualifies, not a generic snapshot flag or user acknowledgement.
-        if not reader.reporting_evidence(snapshot):
-            raise PermissionError("Live galaxy not verified")
-        commander=(snapshot.get("observation") or {}).get("commander")
-        transport=WebsiteTransport(token,commander,handoff_confirmed=True,
-                                   connection_factory=connection_factory)
-        capture=LiveDeliveryCapture(self.root,transport=transport,resume_pending=resume_pending)
+              connection_factory=http.client.HTTPSConnection,verified_transport=None):
+        # An automatic restore transfers a freshly verified, fixed-origin
+        # transport from the read-only probe. It performs no second network
+        # handshake on the journal executor. Explicit starts keep the old path.
+        transport=verified_transport
+        capture=None
         try:
-            if self.stopping.is_set():
-                raise PermissionError("Reporting stopping")
-            # Re-read after the HTTPS check so the capture boundary is current.
+            if not LIVE_RELEASE_ENABLED or self.stopping.is_set() or self.update_stopping.is_set():
+                raise PermissionError("Reporting release gate is closed")
+            if self.capture is not None:
+                raise ValueError("Reporting already started")
+            if handoff_confirmed is not True:
+                raise PermissionError("Explicit handoff required")
             snapshot=reader.poll()
             if not reader.reporting_evidence(snapshot):
                 raise PermissionError("Live galaxy not verified")
+            commander=(snapshot.get("observation") or {}).get("commander")
+            if transport is None:
+                transport=WebsiteTransport(token,commander,handoff_confirmed=True,
+                                           connection_factory=connection_factory)
+            elif (not isinstance(transport,WebsiteTransport) or not transport.fresh_for(token,commander)):
+                raise PermissionError("Fresh website identity required")
+            capture=LiveDeliveryCapture(self.root,transport=transport,resume_pending=resume_pending)
+            if self.stopping.is_set() or self.update_stopping.is_set():
+                raise PermissionError("Reporting stopping")
+            # Re-read after verification so the capture boundary is current.
+            snapshot=reader.poll()
+            if not reader.reporting_evidence(snapshot):
+                raise PermissionError("Live galaxy not verified")
+            commander=(snapshot.get("observation") or {}).get("commander")
+            if not transport.fresh_for(token,commander):
+                raise PermissionError("Fresh website identity required")
             capture.arm(reader,snapshot)
         except BaseException:
-            capture.close()
+            if capture is not None:
+                capture.close()
+            elif isinstance(transport,WebsiteTransport):
+                transport.close()
             raise
         self.capture,self.reader=capture,reader
         if share_telemetry is True and transport.admin and not capture.send_blocked:

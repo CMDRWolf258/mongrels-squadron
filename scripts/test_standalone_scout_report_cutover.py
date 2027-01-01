@@ -434,6 +434,51 @@ with TemporaryDirectory() as tmp:
     assert worker.summary()["status"]=="not_created"
 print("Owner-scoped pending recovery, ambiguity reconciliation and desktop worker gates passed")
 
+# Fresh preflight transport is transferred to the real journal owner without
+# a second HTTPS identity lookup. A stale or mismatched proof cannot arm.
+with TemporaryDirectory() as tmp:
+    root=Path(tmp)
+    path=root/"Journal.2026-12-25T100000.01.log"
+    def now_event(kind,**fields):
+        return {"event":kind,"timestamp":datetime.now(timezone.utc).isoformat(),**fields}
+    append(path,now_event("Fileheader",part=1,gameversion="4.0.0.102"),
+        now_event("LoadGame",Commander="Pilot",GameMode="Solo"),
+        now_event("Location",StarSystem="Diaba",SystemAddress=123,Docked=True,StationName="Port",
+                  StationType="Coriolis",StationFaction={"Name":"Mongrels"},MarketID=42))
+    reader=JournalReader(root,shadow_surveyor=Shadow())
+    reader.poll()
+    append(path,now_event("Cargo",Vessel="Ship",Count=0))
+    assert reader.reporting_evidence(reader.poll())
+    token="mscout_"+"x"*43
+    factory=Mock()
+    with patch("live_reporting.LIVE_RELEASE_ENABLED",True),patch("live_reporting._get",return_value=({"status":"ok"},{"ownerId":"test-owner","commander":"Pilot","access":"site_admin"})) as identity:
+        for mode in ("stale","other_token","unconfirmed"):
+            proof=WebsiteTransport(token,"Pilot",handoff_confirmed=True,connection_factory=factory)
+            if mode=="stale":proof._verified_at-=31
+            worker=ReportingWorker(root/"prefs")
+            try:
+                worker.start(reader,("mscout_"+"y"*43) if mode=="other_token" else token,
+                             handoff_confirmed=mode!="unconfirmed",resume_pending=True,verified_transport=proof)
+                raise AssertionError("Invalid preflight granted reporting authority")
+            except PermissionError:
+                assert proof.closed and worker.capture is None
+            finally:worker.close()
+        proof=WebsiteTransport(token,"Pilot",handoff_confirmed=True,connection_factory=factory)
+        identity.reset_mock()
+        worker=ReportingWorker(root/"prefs")
+        try:
+            result=worker.start(reader,token,handoff_confirmed=True,resume_pending=True,
+                                share_telemetry=True,verified_transport=proof)
+            assert result["reportingEnabled"] and worker.capture.transport is proof
+            assert worker.telemetry is not None
+            identity.assert_not_called()
+            factory.assert_not_called()
+            assert worker.capture.summary()["outboxStates"]=={}
+        finally:worker.close()
+        assert proof.closed
+print("Fresh verified transport transfer, stale proof, mismatched token and release/handoff fences passed")
+
+
 
 # Match Live/Legacy version handling without treating replay as current play.
 from journal_reader import live_version

@@ -1,6 +1,8 @@
 """Manual read-only website identity check. No ingest, polling or OAuth reuse."""
 import http.client
 import json
+import math
+from email.utils import parsedate_to_datetime
 import re
 import ssl
 import sys
@@ -64,6 +66,22 @@ def probe_website_tls(*,connection_factory=http.client.HTTPSConnection):
             connection.close()
 
 
+def retry_after_seconds(value,now=None):
+    """Bound parsing, not the server's requested delay; absent means no hint."""
+    if not isinstance(value,str) or len(value)>128:
+        return None
+    value=value.strip()
+    if re.fullmatch(r"[0-9]{1,12}",value):
+        return int(value)
+    try:
+        when=parsedate_to_datetime(value)
+        if when.tzinfo is not None:
+            return max(0,math.ceil((when-(now or datetime.now(timezone.utc))).total_seconds()))
+    except (ValueError,TypeError,OverflowError):
+        pass
+    return None
+
+
 def _get(token,path,limit,*,connection_factory=http.client.HTTPSConnection):
     mission_read=False
     context_read=False
@@ -99,9 +117,12 @@ def _get(token,path,limit,*,connection_factory=http.client.HTTPSConnection):
         if response.status==403:
             return result("owner_not_bound"),None
         if response.status==429:
-            return result("rate_limited"),None
+            return result("rate_limited",retryAfterSeconds=retry_after_seconds(response.getheader("Retry-After"))),None
         if response.status!=200:
-            return result("website_unavailable"),None
+            # The restore worker may retry only actual server unavailability,
+            # not redirect, route, authentication or protocol failures.
+            return result("website_unavailable",httpStatus=response.status,
+                          retryAfterSeconds=retry_after_seconds(response.getheader("Retry-After"))),None
         if response.getheader("Content-Type","").split(";")[0].strip().lower()!="application/json":
             return result("invalid_response"),None
         raw=response.read(limit+1)

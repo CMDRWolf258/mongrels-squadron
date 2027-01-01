@@ -229,6 +229,13 @@ print("Updater verified TLS, release validation and redacted failure diagnostics
 # launches cannot accidentally enable production reporting.
 from update_ui import write_resume,take_resume,credential_digest,restore_reporting,RESUME_NAME
 from unittest.mock import Mock
+
+def ready_restore_probe():
+    probe=Mock()
+    probe.transport=Mock()
+    probe.advance.return_value=("ready",probe.transport)
+    return probe
+
 with TemporaryDirectory() as folder:
     root=Path(folder)
     scope={"commander":"Synthetic","directory":"journal"}
@@ -245,7 +252,7 @@ with TemporaryDirectory() as folder:
         assert take_resume(root,True,codec=codec) is None
         app=SimpleNamespace(last_snapshot={"hudCompatibilityReady":True},reader=object(),
             reporting_action=None,surveyor_action=None,preferences_root=root,
-            integration_scope=lambda:scope,request_reporting_start=Mock(return_value=True),
+            integration_scope=lambda:scope,request_reporting_start=Mock(return_value=True),website_restore_probe=ready_restore_probe(),
             hud_bridge=SimpleNamespace(resume_raven_reporting=Mock(side_effect=["waiting","restored"])),settings_text=Mock())
         with patch("update_ui.matching_credential",side_effect=["website","raven","raven"]):
             # Website can resume once while the Raven cursor is not ready.
@@ -254,7 +261,7 @@ with TemporaryDirectory() as folder:
             assert receipt["website"] is None
             assert restore_reporting(app,receipt) and receipt["raven"] is None
             assert restore_reporting(app,receipt)
-        app.request_reporting_start.assert_called_once_with("website",confirmed=True,resume_pending=True,share_telemetry=True)
+        app.request_reporting_start.assert_called_once_with("website",confirmed=True,resume_pending=True,share_telemetry=True,verified_transport=app.website_restore_probe.transport)
         assert app.hud_bridge.resume_raven_reporting.call_count==2
         app.hud_bridge.resume_raven_reporting.assert_called_with("raven","Synthetic")
         app.integration_scope=lambda:{"commander":"Other","directory":"journal"}
@@ -279,7 +286,7 @@ with TemporaryDirectory() as folder:
         first=take_resume(root,True,codec=codec,retain=True)
         assert first and (root/RESUME_NAME).exists()
         app=SimpleNamespace(last_snapshot={},reader=None,reporting_action=None,surveyor_action=None,
-            preferences_root=root,integration_scope=lambda:scope,request_reporting_start=Mock(return_value=True),
+            preferences_root=root,integration_scope=lambda:scope,request_reporting_start=Mock(return_value=True),website_restore_probe=ready_restore_probe(),
             hud_bridge=None,restore_pending=True,settings_text=Mock(),update_resume=first,pending_update_setup=None)
         assert not restore_reporting(app,first,persist=True,codec=codec)
         controller=UpdateController(app)
@@ -393,14 +400,14 @@ with TemporaryDirectory() as folder:
         reader.reporting_evidence.return_value=False
         app=SimpleNamespace(last_snapshot={"hudCompatibilityReady":True},reader=reader,
             reporting_action=None,surveyor_action=None,preferences_root=root,
-            integration_scope=lambda:scope,request_reporting_start=Mock(return_value=True),
+            integration_scope=lambda:scope,request_reporting_start=Mock(return_value=True),website_restore_probe=ready_restore_probe(),
             hud_bridge=SimpleNamespace(resume_raven_reporting=Mock(return_value="restored")),settings_text=Mock())
         assert not restore_reporting(app,receipt,persist=True,codec=codec)
         app.request_reporting_start.assert_not_called()
         reader.reporting_evidence.return_value=True
         with patch("update_ui.matching_credential",side_effect=[token,key]):
             assert restore_reporting(app,receipt,persist=True,codec=codec)
-        app.request_reporting_start.assert_called_once_with(token,confirmed=True,resume_pending=True,share_telemetry=True)
+        app.request_reporting_start.assert_called_once_with(token,confirmed=True,resume_pending=True,share_telemetry=True,verified_transport=app.website_restore_probe.transport)
         assert not (root/RESUME_NAME).exists()
         save_clean_restart(root,scope,site,None,True,codec=codec)
         receipt=take_resume(root,True,codec=codec,retain=True)
@@ -409,3 +416,228 @@ with TemporaryDirectory() as folder:
         with patch("update_ui.time.time",return_value=receipt["created"]+RESTART_SECONDS+1):
             assert take_resume(root,True,codec=codec,retain=True) is None
 print("Clean normal-exit receipt, healthy-only website/Raven restore, Scout Link consent, expiry and actual one-shot claim passed")
+
+# Startup identity verification must not spend the durable one-shot consent
+# while the website is temporarily unavailable. No actual network request.
+with TemporaryDirectory() as folder:
+    root=Path(folder)
+    scope={"commander":"Synthetic","directory":"journal"}
+    token="mscout_"+"x"*43
+    codec=lambda raw,protect:b"TEST"+raw if protect else raw[4:]
+    with patch("update_ui.updater.REPORTING_CAPABLE",True),patch("update_ui.updater.BUILD_SEQUENCE",55),patch("update_ui.updater.BUILD_COMMIT","b"*40):
+        write_resume(root,{"sequence":55,"commit":"b"*40},scope,credential_digest(token),None,True,codec=codec)
+        receipt=take_resume(root,True,codec=codec,retain=True)
+        probe=Mock()
+        probe.advance.return_value=("retry_scheduled",None)
+        app=SimpleNamespace(last_snapshot={"hudCompatibilityReady":True},reader=object(),
+            reporting_action=None,surveyor_action=None,preferences_root=root,integration_scope=lambda:scope,
+            request_reporting_start=Mock(return_value=False),website_restore_probe=probe,
+            update_resume=receipt,hud_bridge=None,settings_text=Mock())
+        with patch("update_ui.matching_credential",return_value=token):
+            assert not restore_reporting(app,receipt,persist=True,codec=codec)
+        assert take_resume(root,True,codec=codec,retain=True)==receipt and receipt["website"]==credential_digest(token)
+        app.request_reporting_start.assert_not_called()
+print("Temporary startup identity outage keeps the original protected receipt")
+
+# Actual async probe and protected receipt lifecycle with a simulated clock.
+# The real fixed-host HTTPS adapter is mocked; only GET is allowed.
+from update_ui import WebsiteRestoreProbe
+from live_reporting import WebsiteTransport
+from threading import Event
+from datetime import datetime,timezone
+from functools import partial
+from website_identity import PATH,retry_after_seconds
+import ssl
+
+assert retry_after_seconds("600")==600
+assert retry_after_seconds("Thu, 01 Jan 2026 00:02:00 GMT",datetime(2026,1,1,tzinfo=timezone.utc))==120
+assert retry_after_seconds("invalid") is None
+with TemporaryDirectory() as folder:
+    root=Path(folder)
+    scope={"commander":"Synthetic","directory":"journal"}
+    token="mscout_"+"x"*43
+    codec=lambda raw,protect:b"TEST"+raw if protect else raw[4:]
+    clock=[1000.]
+    wall=[__import__("time").time()]
+    factory=Mock()
+    connection=factory.return_value
+    response=connection.getresponse.return_value
+    header=[None]
+    response.getheader.side_effect=lambda name,*args: "application/json" if name=="Content-Type" else header[0] if name=="Retry-After" else None
+    response.status=200
+    response.read.return_value=b'{"ok":true,"commander":"Synthetic","ownerId":"fixture-owner","access":"site_admin"}'
+    entered,release=Event(),Event()
+    def offline(*args,**kwargs):
+        assert args==("GET",PATH)
+        entered.set()
+        assert release.wait(3)
+        raise TimeoutError("fixture offline")
+    connection.request.side_effect=offline
+    def new_probe():
+        return WebsiteRestoreProbe(clock=lambda:clock[0],wall=lambda:wall[0],
+            verify=partial(WebsiteTransport,connection_factory=factory))
+    def advance_clock(seconds):
+        clock[0]+=seconds
+        wall[0]+=seconds
+    def settled(probe):
+        try:probe.future.result(timeout=3)
+        except PermissionError:pass
+    with patch("update_ui.updater.REPORTING_CAPABLE",True),patch("update_ui.updater.BUILD_SEQUENCE",55),patch("update_ui.updater.BUILD_COMMIT","b"*40),patch("live_reporting.LIVE_RELEASE_ENABLED",True),patch("update_ui.matching_credential",return_value=token):
+        write_resume(root,{"sequence":55,"commit":"b"*40},scope,credential_digest(token),None,True,codec=codec)
+        receipt=take_resume(root,True,codec=codec,retain=True)
+        original_created=receipt["created"]
+        probe=new_probe()
+        app=SimpleNamespace(last_snapshot={"hudCompatibilityReady":True},reader=object(),generation=1,
+            reporting_action=None,surveyor_action=None,preferences_root=root,integration_scope=lambda:scope,
+            request_reporting_start=Mock(),website_restore_probe=probe,update_resume=receipt,hud_bridge=None,settings_text=Mock())
+        try:
+            assert not restore_reporting(app,receipt,persist=True,codec=codec)
+            assert entered.wait(2) and not probe.future.done()
+            # Main-thread ticks return while the independent GET is blocked.
+            for _ in range(5):assert not restore_reporting(app,receipt,persist=True,codec=codec)
+            assert connection.request.call_count==1 and receipt["website"]
+            app.request_reporting_start.assert_not_called()
+            release.set()
+            settled(probe)
+            assert not restore_reporting(app,receipt,persist=True,codec=codec)
+            assert probe.state=="retry_scheduled" and receipt["websiteRetryAt"]==wall[0]+60
+            assert receipt["created"]==original_created
+            saved=take_resume(root,True,codec=codec,retain=True)
+            assert saved==receipt
+            probe.close()
+            probe=new_probe()
+            app.website_restore_probe=probe
+            app.update_resume=receipt=saved
+            # A restart cannot bypass the persisted delay.
+            advance_clock(59)
+            assert not restore_reporting(app,receipt,persist=True,codec=codec)
+            assert connection.request.call_count==1 and probe.state=="retry_scheduled"
+            advance_clock(1)
+            connection.request.side_effect=None
+            response.status=503
+            header[0]="120"
+            assert not restore_reporting(app,receipt,persist=True,codec=codec)
+            settled(probe)
+            assert not restore_reporting(app,receipt,persist=True,codec=codec)
+            assert receipt["websiteRetryAt"]==wall[0]+120
+            advance_clock(119)
+            assert not restore_reporting(app,receipt,persist=True,codec=codec)
+            assert connection.request.call_count==2
+            advance_clock(1)
+            response.status=429
+            header[0]="225"
+            assert not restore_reporting(app,receipt,persist=True,codec=codec)
+            settled(probe)
+            assert not restore_reporting(app,receipt,persist=True,codec=codec)
+            assert receipt["websiteRetryAt"]==wall[0]+225
+            advance_clock(224)
+            assert not restore_reporting(app,receipt,persist=True,codec=codec)
+            assert connection.request.call_count==3
+            advance_clock(1)
+            response.status=200
+            header[0]=None
+            assert not restore_reporting(app,receipt,persist=True,codec=codec)
+            proof=probe.future.result(timeout=3)
+            def start(value,*,confirmed,resume_pending,share_telemetry,verified_transport):
+                assert value==token and confirmed and resume_pending and share_telemetry
+                assert verified_transport is proof and proof.fresh_for(token,"Synthetic")
+                assert not (root/RESUME_NAME).exists() # claim precedes any owner
+                return True
+            app.request_reporting_start.side_effect=start
+            assert restore_reporting(app,receipt,persist=True,codec=codec)
+            assert receipt["website"] is None and receipt["created"]==original_created
+            app.request_reporting_start.assert_called_once()
+            assert connection.request.call_count==4
+            assert all(c.args==("GET",PATH) for c in connection.request.call_args_list)
+            proof.close()
+        finally:
+            release.set()
+            probe.close()
+
+        # Authentication, TLS, redirect, malformed identity and mismatched
+        # commander are terminal, never automatically retried.
+        for mode in ("auth","tls","redirect","malformed","mismatch"):
+            write_resume(root,{"sequence":55,"commit":"b"*40},scope,credential_digest(token),None,True,codec=codec)
+            app.update_resume=receipt=take_resume(root,True,codec=codec,retain=True)
+            app.website_restore_probe=probe=new_probe()
+            app.request_reporting_start.reset_mock()
+            response.status={"auth":401,"redirect":302}.get(mode,200)
+            response.read.return_value=(b'{"ok":true,"commander":"Other","ownerId":"fixture-owner"}' if mode=="mismatch" else
+                b'invalid json' if mode=="malformed" else b'{"ok":true,"commander":"Synthetic","ownerId":"fixture-owner"}')
+            connection.request.side_effect=ssl.SSLCertVerificationError("fixture TLS refusal") if mode=="tls" else None
+            assert not restore_reporting(app,receipt,persist=True,codec=codec)
+            settled(probe)
+            assert restore_reporting(app,receipt,persist=True,codec=codec)
+            assert receipt["website"] is None and not (root/RESUME_NAME).exists()
+            app.request_reporting_start.assert_not_called()
+            probe.close()
+        # A stop during an unfinished GET removes consent, and its late
+        # success is closed rather than starting reporting.
+        response.status=200
+        response.read.return_value=b'{"ok":true,"commander":"Synthetic","ownerId":"fixture-owner"}'
+        entered.clear();release.clear()
+        def delayed(*args,**kwargs):
+            entered.set()
+            assert release.wait(3)
+        connection.request.side_effect=delayed
+        write_resume(root,{"sequence":55,"commit":"b"*40},scope,credential_digest(token),None,False,codec=codec)
+        app.update_resume=receipt=take_resume(root,True,codec=codec,retain=True)
+        app.website_restore_probe=probe=new_probe()
+        assert not restore_reporting(app,receipt,persist=True,codec=codec)
+        assert entered.wait(2)
+        future=probe.future
+        assert cancel_resume(app,"website",codec=codec)
+        assert not (root/RESUME_NAME).exists()
+        release.set()
+        discarded=future.result(timeout=3)
+        probe.executor.shutdown(wait=True)
+        assert discarded.closed
+        assert restore_reporting(app,receipt,persist=True,codec=codec)
+        app.request_reporting_start.assert_not_called()
+        probe.close()
+print("Async startup GET, persisted offline/503/429 cooldown, exact one-shot transfer, terminal checks and late cancellation passed")
+
+# A completed preflight is not itself permission. Re-check scope, credential,
+# expiry and durable claim before using it, even if the GET succeeded.
+with TemporaryDirectory() as folder:
+    root=Path(folder)
+    scope={"commander":"Synthetic","directory":"journal"}
+    token="mscout_"+"x"*43
+    codec=lambda raw,protect:b"TEST"+raw if protect else raw[4:]
+    factory=Mock()
+    conn=factory.return_value
+    reply=conn.getresponse.return_value
+    reply.status=200
+    reply.getheader.return_value="application/json"
+    reply.read.return_value=b'{"ok":true,"commander":"Synthetic","ownerId":"fixture-owner"}'
+    with patch("update_ui.updater.REPORTING_CAPABLE",True),patch("update_ui.updater.BUILD_SEQUENCE",55),patch("update_ui.updater.BUILD_COMMIT","b"*40),patch("live_reporting.LIVE_RELEASE_ENABLED",True),patch("update_ui.matching_credential",return_value=token):
+        for mode in ("scope","credential","expired","storage"):
+            write_resume(root,{"sequence":55,"commit":"b"*40},scope,credential_digest(token),None,False,codec=codec)
+            receipt=take_resume(root,True,codec=codec,retain=True)
+            probe=WebsiteRestoreProbe(verify=partial(WebsiteTransport,connection_factory=factory))
+            app=SimpleNamespace(last_snapshot={"hudCompatibilityReady":True},reader=object(),
+                reporting_action=None,surveyor_action=None,preferences_root=root,integration_scope=lambda:scope,
+                request_reporting_start=Mock(),website_restore_probe=probe,update_resume=receipt,hud_bridge=None,settings_text=Mock())
+            try:
+                assert not restore_reporting(app,receipt,persist=True,codec=codec)
+                proof=probe.future.result(timeout=3)
+                if mode=="scope":
+                    app.integration_scope=lambda:{"commander":"Other","directory":"journal"}
+                    assert restore_reporting(app,receipt,persist=True,codec=codec)
+                elif mode=="credential":
+                    with patch("update_ui.matching_credential",return_value=None):
+                        assert restore_reporting(app,receipt,persist=True,codec=codec)
+                elif mode=="expired":
+                    with patch("update_ui.time.time",return_value=receipt["created"]+901):
+                        assert restore_reporting(app,receipt,persist=True,codec=codec)
+                else:
+                    with patch("update_ui.save_resume",side_effect=OSError("fixture storage unavailable")):
+                        assert not restore_reporting(app,receipt,persist=True,codec=codec)
+                        assert receipt["website"] and (root/RESUME_NAME).exists()
+                    calls=conn.request.call_count
+                    assert restore_reporting(app,receipt,persist=True,codec=codec)
+                    assert conn.request.call_count==calls
+                assert proof.closed and receipt["website"] is None and not (root/RESUME_NAME).exists()
+                app.request_reporting_start.assert_not_called()
+            finally:probe.close()
+print("Completed identity result cannot bypass scope, credential, lifetime or durable-claim guards")

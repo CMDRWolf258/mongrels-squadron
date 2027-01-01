@@ -122,6 +122,9 @@ def claim_resume(root,receipt,service,*,persist,codec=dpapi):
 
 
 def cancel_resume(app,service,*,codec=dpapi):
+    if service=="website":
+        probe=getattr(app,"website_restore_probe",None)
+        if probe is not None:probe.cancel()
     receipt=getattr(app,"update_resume",None)
     if receipt is None or not receipt.get(service):
         return True
@@ -220,12 +223,119 @@ def save_clean_restart(root,scope,website,raven,telemetry,*,codec=dpapi):
     save_resume(root,payload,codec=codec)
 
 
+class WebsiteRestoreProbe:
+    """Single read-only startup identity probe; never owns a journal or outbox.
+
+    A successful result is transferred once to the journal owner after the
+    protected restore receipt is consumed. Network waits cannot block polling.
+    """
+    def __init__(self,*,clock=time.monotonic,wall=time.time,verify=None):
+        self.clock=clock
+        self.wall=wall
+        self.verify=verify
+        self.executor=None
+        self.future=None
+        self.key=None
+        self.failures=0
+        self.retry_at=0
+        self.retry_deadline=None
+        self.state="waiting"
+        self.closed=False
+
+    @staticmethod
+    def _discard(future):
+        try:
+            transport=future.result()
+            transport.close()
+        except Exception:
+            pass
+
+    def cancel(self):
+        future,self.future=self.future,None
+        if future is not None:
+            if not future.cancel():
+                future.add_done_callback(self._discard)
+        self.key=None
+        self.failures=0
+        self.retry_at=0
+        self.retry_deadline=None
+        self.state="waiting"
+
+    def close(self):
+        self.closed=True
+        self.cancel()
+        if self.executor is not None:
+            self.executor.shutdown(wait=False,cancel_futures=True)
+            self.executor=None
+
+    def advance(self,key,token,commander,not_before=None):
+        from live_reporting import WebsiteTransport,WebsiteIdentityUnavailable
+        if self.closed:
+            return "review",None
+        now=self.clock()
+        if key!=self.key:
+            self.cancel()
+            self.key=key
+            # Preserve a valid server-directed cooldown through a restart,
+            # without extending the original protected receipt lifetime.
+            if type(not_before) in (int,float) and 0<not_before-self.wall()<=10**12:
+                self.retry_deadline=not_before
+                self.retry_at=now+(not_before-self.wall())
+        if self.state=="review":
+            return self.state,None
+        if self.future is not None:
+            if not self.future.done():
+                return "checking",None
+            future,self.future=self.future,None
+            try:
+                transport=future.result()
+            except WebsiteIdentityUnavailable as exc:
+                self.failures+=1
+                delay=min(300,60*2**min(self.failures-1,3))
+                if type(exc.retry_after) is int and exc.retry_after>=0:
+                    delay=max(delay,exc.retry_after)
+                self.retry_at=now+delay
+                self.retry_deadline=self.wall()+delay
+                self.state="retry_scheduled"
+                return self.state,None
+            except Exception:
+                # Auth, TLS, invalid identity, unexpected HTTP or local
+                # error is not a transient network retry.
+                self.state="review"
+                return self.state,None
+            if not isinstance(transport,WebsiteTransport):
+                self.state="review"
+                return self.state,None
+            if transport.fresh_for(token,commander):
+                self.state="ready"
+                self.retry_deadline=None
+                return self.state,transport
+            # A result delayed behind journal qualification is not reusable.
+            transport.close()
+            self.state="waiting"
+        if now<self.retry_at:
+            self.state="retry_scheduled"
+            return self.state,None
+        try:
+            if self.executor is None:
+                self.executor=ThreadPoolExecutor(max_workers=1,thread_name_prefix="ScoutRestoreIdentity")
+            verify=self.verify or WebsiteTransport
+            self.future=self.executor.submit(verify,token,commander,handoff_confirmed=True)
+        except Exception:
+            self.state="review"
+            return self.state,None
+        self.state="checking"
+        return self.state,None
+
+
 def restore_reporting(app,receipt,*,persist=False,codec=dpapi):
     """Restore each healthy writer once after a settled, scoped journal read."""
     def claim(service):
         return claim_resume(app.preferences_root,receipt,service,persist=persist,codec=codec)
 
     def finish(reason):
+        probe=getattr(app,"website_restore_probe",None)
+        if probe is not None:probe.cancel()
         if receipt.get("raven"):
             app.raven_restore_status=reason
         if persist:
@@ -259,16 +369,58 @@ def restore_reporting(app,receipt,*,persist=False,codec=dpapi):
         return finish("scope_changed")
     if receipt["website"]:
         token=matching_credential(app.preferences_root,CredentialStore,receipt["website"])
-        if not claim("website"):
-            app.reporting_message="Waiting to protect update reporting restore."
-            return False
-        if not token or not app.request_reporting_start(token,confirmed=True,resume_pending=True,
-                                              share_telemetry=receipt["telemetry"]):
-            app.reporting_message="Website reporting restore needs review."
-        # Starting website ownership polls the same reader. Do not arm Raven
-        # until that transition has finished and the next bridge is qualified.
-        if app.reporting_action is not None:
-            return False
+        probe=app.website_restore_probe
+        if not token:
+            probe.cancel()
+            if not claim("website"):
+                app.reporting_message="Waiting to protect update reporting restore."
+                return False
+            probe.state="review"
+            app.reporting_message="Website reporting restore needs review: saved credential changed."
+        else:
+            key=(receipt["created"],receipt["website"],receipt["scope"]["commander"],
+                 receipt["scope"]["directory"],getattr(app,"generation",None))
+            state,transport=probe.advance(key,token,receipt["scope"]["commander"],receipt.get("websiteRetryAt"))
+            if state=="retry_scheduled":
+                app.reporting_message="Website unavailable · reporting restore will retry automatically."
+                deadline=probe.retry_deadline
+                if type(deadline) in (int,float) and receipt.get("websiteRetryAt")!=deadline:
+                    # Persist the cooldown, not new consent. The receipt's
+                    # original creation time and build scope stay unchanged.
+                    if persist:
+                        try:save_resume(app.preferences_root,{**receipt,"websiteRetryAt":deadline},codec=codec)
+                        except (OSError,ValueError):pass
+                        else:receipt["websiteRetryAt"]=deadline
+                    else:receipt["websiteRetryAt"]=deadline
+            elif state=="checking":
+                app.reporting_message="Verifying remembered website identity…"
+            elif state=="ready":
+                if not claim("website"):
+                    transport.close()
+                    probe.state="review"
+                    app.reporting_message="Waiting to protect update reporting restore."
+                    return False
+                try:
+                    started=app.request_reporting_start(token,confirmed=True,resume_pending=True,
+                        share_telemetry=receipt["telemetry"],verified_transport=transport)
+                except Exception:
+                    started=False
+                if not started:
+                    transport.close()
+                    probe.state="review"
+                    app.reporting_message="Website reporting restore needs review."
+                # Do not arm Raven during an actual journal-owner transition.
+                if app.reporting_action is not None:
+                    return False
+            elif state=="review":
+                if not claim("website"):
+                    app.reporting_message="Waiting to protect update reporting restore."
+                    return False
+                # No receipt remains; retain a process-local review status
+                # for Command Deck until an explicit stop or new handoff.
+                app.reporting_message="Website reporting restore needs review: identity or connection security not verified."
+    # Raven has independent authorization. A read-only website wait does not
+    # consume or block its separate protected receipt.
     if receipt["raven"]:
         key=matching_credential(app.preferences_root,RavenCredentialStore,receipt["raven"])
         bridge=app.hud_bridge
@@ -302,7 +454,7 @@ def restore_reporting(app,receipt,*,persist=False,codec=dpapi):
             app.settings_text.set("Raven restore needs review. Saved key was retained.")
         else:
             app.settings_text.set("Raven reporting restored.")
-    return True
+    return not (receipt.get("website") or receipt.get("raven"))
 
 
 class UpdateController:

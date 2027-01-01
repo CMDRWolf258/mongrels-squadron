@@ -1010,6 +1010,18 @@ assert v["health"][0]=="ATTENTION REQUIRED"
 services={r["label"]:r for r in v["services"]}
 assert services["HUD bridge"]["state"]=="Serving" and "unverified" in services["HUD bridge"]["detail"]
 assert services["Website reporting"]["state"]=="Not started" and services["Raven Colonial"]["state"]=="Read-only"
+# Startup restoration has separate presentation from active delivery, and
+# a terminal identity failure remains visible after its receipt is consumed.
+for status,pending,expected,tone in (
+    ("checking",True,"Restoring","muted"),
+    ("retry_scheduled",True,"Retry scheduled","muted"),
+    ("review",True,"Review","warn"),
+    ("review",False,"Review","warn"),
+):
+    restoring={**snap,"websiteRestorePending":pending,"websiteRestoreStatus":status}
+    row=next(r for r in project(restoring,bridge,bridge_open=True,reporting_capable=True,age=1)["services"] if r["label"]=="Website reporting")
+    assert (row["state"],row["tone"])==(expected,tone)
+    if status=="retry_scheduled":assert "no uploads started" in row["detail"]
 # Distinguish an ordinary retry or owned network attempt from a genuinely
 # uncertain persisted sending receipt after a stopped/interrupted process.
 runtime={"reportingEnabled":True,"status":"capturing","deliveryInFlight":True,"receipts":{"deferred":1,"sending":1,"acknowledged":4},
