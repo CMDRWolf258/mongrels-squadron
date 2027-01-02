@@ -1371,6 +1371,62 @@ def verify_current_operations(browser,url,size):
     print(f"Current operations passed at {size[0]}px: action counts, closed-only state, direct event and job-board links.")
 
 
+def verify_event_schedule_access(browser,url,size):
+    """UTC remains authoritative; the local day/time reflects the event's own DST."""
+    s=Scenario(browser,url,size,timezone_id="America/Chicago");p=s.page
+    p.clock.set_fixed_time(datetime(2027,1,2,12,0,tzinfo=timezone.utc))
+    def event(id,day="",clock="",status="active"):
+        return {"id":id,"kind":"event","status":status,"title":"Synthetic "+id,
+                "deadline":day,"eventTime":clock,"rsvp":{"open":True,"counts":{},"roster":{}}}
+    s.data[FEEDS["projects"]]["items"]=[
+        event("past","2027-01-01","18:00"),event("late","2027-01-03","18:00"),
+        event("date-only","2027-01-03"),event("undated"),event("early","2027-01-03","01:30"),
+        event("spring","2027-03-14","08:15"),event("closed","2027-01-03","00:00","cancelled"),
+        event("invalid","2027-02-30","16:00"),
+        {"id":"regular","kind":"project","status":"active","title":"Synthetic project","deadline":"2027-01-03"},
+    ]
+    p.goto(url+"/projects/?view=events#event-early",wait_until="domcontentloaded")
+    expect(p.locator('[data-projects-board]')).to_be_visible()
+    expect(p.locator('[data-project-filter="events"]')).to_have_class(__import__("re").compile(r"active"))
+    expect(p.locator('[data-project-count-events]')).to_have_text("4")
+    cards=p.locator('[data-project-grid] .project-card')
+    expect(cards).to_have_count(7)
+    ids=cards.evaluate_all("(cards)=>cards.map(card=>card.id)")
+    assert ids[:4]==["event-early","event-late","event-date-only","event-spring"],ids
+    assert set(ids[4:6])=={"event-undated","event-invalid"} and ids[-1]=="event-past",ids
+    early=p.locator("#event-early")
+    expect(early).to_be_in_viewport()
+    expect(early.locator('[data-event-utc]')).to_have_attribute("datetime","2027-01-03T01:30:00.000Z")
+    expect(early.locator('[data-event-utc]')).to_contain_text("01:30 UTC")
+    expect(early.locator('[data-event-utc]')).to_contain_text("3 Jan 2027")
+    expect(early.locator('[data-event-local]')).to_contain_text("Jan 2")
+    expect(early.locator('[data-event-local]')).to_contain_text("19:30")
+    expect(early.locator('[data-event-local]')).to_contain_text("CST")
+    spring=p.locator("#event-spring")
+    expect(spring.locator('[data-event-local]')).to_contain_text("03:15")
+    expect(spring.locator('[data-event-local]')).to_contain_text("CDT")
+    expect(p.locator('#event-date-only .event-date')).to_contain_text("Time not set")
+    expect(p.locator('#event-date-only [data-event-local]')).to_have_count(0)
+    expect(p.locator('#event-undated .event-date')).to_contain_text("Date not set")
+    expect(p.locator('#event-invalid .event-date')).to_contain_text("Date unavailable")
+    expect(p.locator('#event-past .event-date')).to_contain_text("Start time passed")
+    expect(p.locator('#event-past [data-event-rsvp-choice="going"]')).to_be_enabled()
+    expect(p.locator('#event-closed')).to_have_count(0)
+    # Existing refresh notices a start-time boundary without changing the event or RSVP.
+    p.clock.set_fixed_time(datetime(2027,1,3,2,0,tzinfo=timezone.utc))
+    expect(p.locator('[data-project-count-events]')).to_have_text("3",timeout=8000)
+    expect(p.locator('#event-early .event-date')).to_contain_text("Start time passed")
+    expect(cards.first).to_have_attribute("id","event-late")
+    p.locator('[data-project-filter="archive"]').click()
+    expect(p.locator('#event-closed')).to_be_visible()
+    p.locator('[data-project-filter="active"]').click()
+    expect(p.locator('#project-regular .project-date-callout')).to_contain_text("Target Date")
+    expect(p.locator('#project-regular [data-event-local]')).to_have_count(0)
+    assert p.evaluate("document.documentElement.scrollWidth")<=size[0]+2
+    s.valid();s.close()
+    print(f"Event schedule passed at {size[0]}px: UTC/local rollover, DST, chronological open events, unchanged RSVP and archive.")
+
+
 def verify_focused_workspaces(browser,url,size,out):
     """Workspace switching must not reload the document, discard plans or issue reads."""
     s=Scenario(browser,url,size)
@@ -2517,6 +2573,7 @@ def main():
         capture_carrier_geometry(browser,url,args.base_revision,args.output)
         for size in (SIZES[0],SIZES[-1]):
             verify_current_operations(browser,url,size)
+            verify_event_schedule_access(browser,url,size)
             verify_focused_workspaces(browser,url,size,args.output)
             verify_trade_workspaces(browser,url,size,args.output)
             verify_order_execution_handoff(browser,url,size,args.output)

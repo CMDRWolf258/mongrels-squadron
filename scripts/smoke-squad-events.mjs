@@ -110,6 +110,11 @@ for(const pattern of [
   /EVENT_IMAGE_MAX_BYTES/,
   /prepareEventImage/,
   /deleteTemporaryEventImage/,
+  /data-event-utc/,
+  /data-event-local/,
+  /eventSchedule\(item/,
+  /scheduleRanks/,
+  /Time not set/,
 ])assert.match(client,pattern);
 new Function(client);
 
@@ -119,8 +124,8 @@ assert.match(page,/data-project-image-url/);
 assert.match(page,/data-project-image-file/);
 assert.match(page,/data-project-image-drop/);
 assert.match(page,/data-project-image-key/);
-assert.match(page,/projects\.js\?v=73/);
-assert.match(page,/projects-events-v2\.css\?v=3/);
+assert.match(page,/projects\.js\?v=74/);
+assert.match(page,/projects-events-v2\.css\?v=4/);
 
 const imageUpload=readFileSync('functions/api/projects/event-image.js','utf8');
 for(const pattern of [

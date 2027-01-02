@@ -141,6 +141,18 @@ settlement rules, permissions or desktop builds changed. Desktop/phone
 qualification covers both directions, direct links, waiting/zero state and
 independent refresh failure/recovery without payment submission. Sol High.
 
+**Projects & Events — schedule visibility.** Timed events preserve the authored UTC
+date/time and show the corresponding browser-local weekday, calendar date, time
+and zone (including date rollover and DST). Date-only posts never invent a local
+appointment; missing or invalid dates remain identifiable. The Open Events view
+orders upcoming scheduled posts first, then unscheduled posts, then past-start
+posts; only upcoming scheduled posts count in the Upcoming Events summary.
+A past start is not completion, cancellation or closure; RSVP authority and
+archive, manual filtering, exact event links and UTC authoring are preserved.
+The existing refresh detects schedule boundaries without new requests or writes.
+Desktop/phone browser fixtures cover the clock/date, sorting, transition, and
+archive. Website only, Sol High.
+
 The owner expects routine updates, preserved configurations and simple installs.
 Retain the permanent Build 330 hold; Build 331's security evidence applies only
 to its exact assets. Ordinary releases use automated functional, packaging,
