@@ -339,8 +339,8 @@ assert.match(frontierSync,/reconcileMemberFundedColonizationRewards/,'Verified F
 const rewardsPage=readFileSync('rewards/index.html','utf8');
 assert.match(rewardsPage,/Payments I Owe/);
 assert.match(rewardsPage,/data-member-payment-list/);
-assert.match(rewardsPage,/rewards\.js\?v=3/);
-assert.match(rewardsPage,/rewards\.css\?v=3/);
+assert.match(rewardsPage,/rewards\.js\?v=4/);
+assert.match(rewardsPage,/rewards\.css\?v=4/);
 const rewardsUi=readFileSync('js/rewards.js','utf8');
 assert.match(rewardsUi,/Mark Payment Sent/);
 assert.match(rewardsUi,/Confirm Received/);
