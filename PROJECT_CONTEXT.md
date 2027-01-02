@@ -51,6 +51,39 @@ passed. Automated qualification does not establish real gameplay acceptance.
 - **Next development choice:** keep completed batches closed. With owner acceptance deferred, select a distinct already-requested ecosystem improvement with a demonstrable remaining gap after reviewing current code and context, or pause the completed area. No new scope or extended acceptance requirements solely to keep development moving.
 - **Model:** Sol High for normal development and targeted live issues; higher reasoning for an identified cross-component correctness problem. Sol Instant for status and straightforward questions.
 
+### Ecosystem refinement direction (owner clarification, January 1)
+
+Wolf wants continuous, practical improvements across the existing ecosystem:
+reliability and automatic recovery, measured performance and efficiency, clear
+HUD/Scout status and controls, navigable website and Controller workflows, and
+important activities visible when relevant to the current task. Elite has many
+activities and no single cockpit arrangement fits all of them. Use confirmed
+profile/activity to prioritize useful information, preserve manual selection
+and customization, retain safe access to secondary tools and keep diagnostics
+accessible. Avoid auto-switching layouts or taking control on the pilot's behalf
+without explicit agreement.
+
+Rotate small, related release batches among Controller/HUD, Scout, website and
+cross-application integration. Fix a concrete usability or reliability problem,
+measure before optimizing, qualify the changed path, and move on once it is
+practically good. Avoid extended perfection passes, recurring generic audits,
+speculative feature expansion and changing unrelated established behavior.
+Meaningful live operational problems can interrupt the rotation.
+
+**Recommended next candidate — Flight Deck activity access.** Source inspection
+after PR #885 shows shared Overlay Options, accepted Pickup Itinerary, Personal
+Bookmarks, Squad Bookmarks and Surface Navigation disclosures before the six
+profile-specific dashboards. Combat and Exploration have section jumps; Navigation,
+Surface and On Foot use a longer card sequence. Assess whether existing active
+profile content and relevant actions can be reached directly above secondary
+shared tools. Consider concise jumps and selectively surfacing active itinerary
+or coordinate guidance, keeping existing controls available. This is a bounded
+accessibility/discoverability improvement building on the completed Dec 27
+shell design, not a new display system or profile redesign. Confirm by comparing
+actual tablet/phone layouts and tap paths before editing; preserve state,
+authority, saved placement, touch sizing and the normal polling budget. Stop
+after the small improvement and its regression checks. Sol High.
+
 The owner expects routine updates, preserved configurations and simple installs.
 Retain the permanent Build 330 hold; Build 331's security evidence applies only
 to its exact assets. Ordinary releases use automated functional, packaging,
