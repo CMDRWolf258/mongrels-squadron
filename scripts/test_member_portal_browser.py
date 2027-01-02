@@ -1895,6 +1895,7 @@ def verify_scout_personal_reservations(browser,url,size):
     expect(count).to_have_text("Your reservations: 0")
     assert p.evaluate("document.documentElement.scrollWidth")<=size[0]+2
     s.valid();s.close()
+    print(f"Scout personal reservations passed at {size[0]}px: ownership, read-only filtering, delayed status, and refresh recovery.")
 
 
 def mc_nav(p,anchor,view):
@@ -1938,8 +1939,19 @@ def verify_order_execution_handoff(browser,url,size,out):
     p.add_init_script("""Object.defineProperty(navigator,'clipboard',{configurable:true,value:{
         writeText:async value=>{window.__copiedOrderSystem=value}
     }});""")
+    # Hold the first authorized Mission Control orders response. A second
+    # speculative read before authorization used to race the fallback render.
+    before=s.calls[FEEDS["orders"]]
+    s.modes[FEEDS["orders"]]="hold"
     link.click()
     expect(p).to_have_url(__import__("re").compile(r"/operations/\?order=syn-trade&cycle=synthetic-cycle&rev=3#daily-orders$"))
+    for _ in range(100):
+        if FEEDS["orders"] in s.held:break
+        p.wait_for_timeout(25)
+    assert FEEDS["orders"] in s.held, "Mission Control orders request not captured"
+    p.wait_for_timeout(250)
+    assert s.calls[FEEDS["orders"]]==before+1, "Structured orders must await the authorized initial response"
+    s.release(FEEDS["orders"])
     expect(p.locator('[data-mc-workspaces]')).to_have_attribute("data-mc-active","orders")
     selected=p.locator('.mc-system-order-card[data-system="Synthetic System 01"]')
     expect(selected).to_have_attribute("open","")
