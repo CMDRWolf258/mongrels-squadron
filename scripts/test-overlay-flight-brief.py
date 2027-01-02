@@ -16,7 +16,7 @@ from unittest.mock import patch
 ROOT=Path(__file__).resolve().parents[1]
 LAB=ROOT/"experiments/overlay-renderer"
 sys.path[:0]=[str(ROOT/"standalone/scout"),str(LAB)]
-from test_logistics_flight_brief import snapshot,example,NOW,iso
+from test_logistics_flight_brief import snapshot,example,pickup_example,NOW,iso
 from logistics_brief import LogisticsWorkspace
 from hud_bridge import HudBridge
 from logistics_flight_frame import project_flight,sanitize_flight
@@ -106,6 +106,17 @@ def owner_test():
         assert ws.hud_view(s,1,0)==data
         assert ws.hud_view(s,2,0) is None
         assert ws.hud_view(s,1,0) is None
+        assert ws.request("logistics_preview",s,1,0,lambda:json.dumps(pickup_example()))
+        assert ws.request("logistics_apply",s,1,0,read)
+        flight,pickup=ws.hud_views(s,1,0)
+        bridge.publish(s,logistics_flight=flight,logistics_pickup=pickup)
+        state,age=bridge.read_state()
+        assert "logisticsPickupV1" in state["supportedCapabilities"] and state["logisticsPickup"]==pickup
+        assert "pickupJournal" not in state and project_flight(state,True,age)==flight
+        app.snapshot.data=state
+        assert "logisticsPickup" not in capture_panels(app,None,selected=("cargo",),profile="navigation")
+        bridge.publish(s)
+        assert "logisticsPickup" not in bridge.read_state()[0]
     finally:bridge.close()
     print("Accepted-only Scout bridge, identity, phase, frame size, comparison freshness and clear passed.")
     return data

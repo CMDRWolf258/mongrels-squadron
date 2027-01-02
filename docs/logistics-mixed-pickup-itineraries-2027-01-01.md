@@ -35,3 +35,26 @@ The itinerary is an advisory local calculation; copying plain-text load groups
 is explicit. Search batches, changed allocations/filters and expired market
 observations invalidate previous itineraries; no new market calls, API,
 backend storage or desktop release are needed.
+
+## Paired Controller pickup guidance
+
+Copy a selected pickup load to Scout, review it and accept it. On any Flight
+Deck profile, open **Pickup Itinerary** below Overlay Options. The summary
+follows the current supplier when it still has items to buy. Otherwise it
+shows the first outstanding stop. The full list keeps the website order and
+labels quantity-only plans. Each amount covers one trip, even when several
+identical loads were grouped on the website.
+
+Scout counts matching journal purchases. Check your hold before buying or
+returning, especially after transfers, sales or a skipped same-second purchase.
+A completed list does not establish cargo custody or delivery. Review paused
+counts and resume in Scout. The Controller cannot accept, clear or advance a
+plan, set a route, or update a squad record.
+
+Scout sends accepted stop rows on the existing local bridge separately from
+the cargo overlay. The paired Controller uses its ordinary state poll. Its
+display expires within five seconds of the last successful HUD read of Scout,
+or sooner on detected disconnect, hidden page, plan expiry or removal. A
+website outage alone does not invalidate journal counts. A fresh snapshot can
+restore them. Basic briefs, previews alone and older Scout versions have no
+pickup panel. After a HUD update, reload an already-open Controller page.

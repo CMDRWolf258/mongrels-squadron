@@ -11002,6 +11002,22 @@ class MongrelHudApp:
             copy_context = _route_copy_context(state) if self._route_manual_copy_allowed(state) else None
             copy_allowed = copy_context is not None
             sampled = time.monotonic()
+            # A local accepted pickup has no dependency on siteFeed or a plotted route.
+            # Lease from the last actual Scout read, never from a Controller refresh.
+            pickup_budget = 0
+            pickup = state.get("logisticsPickup")
+            last = getattr(self, "last_scout_success_monotonic", None)
+            if (connected and state.get("source") == "standalone-scout-hud-compatibility"
+                    and isinstance(pickup, dict) and pickup.get("version") == 1
+                    and "logisticsPickupV1" in (state.get("supportedCapabilities") or [])
+                    and type(last) in (int, float) and 0 <= sampled-last < 5):
+                copied = display_service_time(pickup.get("copiedAt"))
+                if copied is not None:
+                    age = (datetime.now(timezone.utc)-copied).total_seconds()
+                    if -300 <= age < 86400:
+                        pickup_budget = int(min(5-(sampled-last), 86400-age)*1000)
+            if not pickup_budget:
+                state.pop("logisticsPickup", None)
             coordinate_navigation = self.coordinate_navigation_view_locked(include_saved=True)
         state = self._controller_navigation_state(state, route_fresh)
         if "journalSystem" in state:
@@ -11031,6 +11047,7 @@ class MongrelHudApp:
             "routeObservationFresh": route_fresh,
             "routeCopyAllowed": copy_allowed,
             "routeCopyContext": copy_context,
+            "pickupFreshnessMs": max(0, int(pickup_budget - (time.monotonic()-sampled)*1000)),
             "routeFreshnessMs": max(0, int(budget - (time.monotonic()-sampled)*1000)),
             "ownShipDisplay": self.controller_ship_display(state),
             "navigationArrival": self._arrival_for_controller(),

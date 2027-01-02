@@ -87,6 +87,68 @@ function harness(storage = new Map()) {
 }
 
 {
+  // Exercise the actual ordered /api/state path, even with no website feed.
+  const h=harness(),c=h.controller,gen='b'.repeat(32);
+  const panel=h.node('pickupOptions'),summary=h.node('pickupSummary'),body=h.node('pickupBody');
+  panel.hidden=true;
+  const pickup={version:1,copiedAt:new Date().toISOString(),status:'tracking',first:2,last:4,operationLoads:5,
+    ordered:true,returnSystem:'Hub',plannedHold:200,total:150,acceptanceAmbiguous:true,at:1,stops:[
+      {station:'Alpha & Co',system:'A',rows:[{commodity:'Gold',tons:100,bought:40}]},
+      {station:'Beta',system:'B',rows:[{commodity:'Platinum',tons:50,bought:10}]}]};
+  let rev=0;
+  async function send(plan,other={}){
+    const read=c.load(true);
+    assert.equal(h.requests.at(-1).path,'/api/state');
+    h.respond(h.requests.at(-1),null,{...h.backend,connected:true,controllerGeneration:gen,
+      controllerRevision:++rev,pickupFreshnessMs:5000,scout:{supportedCapabilities:['logisticsPickupV1'],
+      logisticsPickup:clone(plan)},...other});
+    await read;
+  }
+  await send(pickup);
+  assert.equal(panel.hidden,false);
+  assert.match(summary.textContent,/Docked at Beta.*40 t/);
+  assert.match(body.innerHTML,/Loads 2–4 of 5.*50 \/ 150 t recorded.*same second.*Alpha &amp; Co.*DOCKED HERE/);
+  assert.match(body.innerHTML,/60 t left/);
+  const writes=body.markupWrites;
+  await send(pickup);
+  assert.equal(body.markupWrites,writes);
+  await send(null,{controllerRevision:1});
+  assert.equal(panel.hidden,false);
+  await send({...pickup,status:'review',at:null});
+  assert.match(summary.textContent,/Review in Scout/);
+  assert.doesNotMatch(body.innerHTML,/DOCKED HERE|t left|NEXT/);
+  await send({...pickup,status:'waiting',at:null});
+  assert.match(summary.textContent,/Waiting for journal/);
+  await send({...pickup,ordered:false,at:null});
+  assert.match(summary.textContent,/Open pickup/);
+  assert.match(body.innerHTML,/unoptimized/);
+  await send(pickup,{pickupFreshnessMs:5});
+  await new Promise(r=>setTimeout(r,12));c.expireRouteDisplay();
+  assert.doesNotMatch(body.innerHTML,/Alpha|Gold|Beta/);
+  assert.equal(c.getState().scout.logisticsPickup,undefined);
+  await send(pickup);
+  assert.match(body.innerHTML,/Beta/);
+  await send(pickup,{connected:false});
+  assert.doesNotMatch(body.innerHTML,/Alpha|Gold|Beta/);
+  await send(pickup);
+  const failed=c.load(true);
+  h.requests.at(-1).reject(new Error('Disconnected'));await failed;
+  assert.match(summary.textContent,/Waiting for fresh Scout/);
+  assert.doesNotMatch(body.innerHTML,/Alpha|Gold|Beta/);
+  for(const invalid of [{...pickup,status:'complete'},{...pickup,total:149},{...pickup,at:7},{...pickup,stops:[null]},null]){
+    await send(invalid);assert.equal(panel.hidden,true);
+  }
+  for(const stop of pickup.stops)for(const row of stop.rows)row.bought=row.tons;
+  await send({...pickup,status:'complete'});
+  assert.match(summary.textContent,/Verify cargo for Hub/);
+  assert.match(body.innerHTML,/150 \/ 150 t recorded/);
+  await send(null,{scout:{}});
+  assert.equal(panel.hidden,true);assert.equal(body.innerHTML,'');
+  assert.ok(h.requests.every(r=>r.path==='/api/state'||r.path.includes('carrier')));
+  console.log('Paired pickups: out-of-order, paused, complete, expired, recovery and legacy Controller passed');
+}
+
+{
   // Six overdue timer ticks produce exactly one pending ordinary state read.
   const h=harness(),c=h.controller,gen='f'.repeat(32);
   const first=c.pollState();
