@@ -1,9 +1,9 @@
 {
   "schema": 1,
-  "reviewedRevision": "ef2562e9f6149f851d2806c33994ce56573cce0b",
-  "scopeSHA256": "8976693ffae72b5490aeba1a17457189d7ce6edff3cab0ff8ae31322582b71ff",
+  "reviewedRevision": "19d61338b931c3adbf6b5a0481035c556b084714",
+  "scopeSHA256": "79714adadfad0c3ee393fea670a5c49933631758e462c0c4f52e6d3e8766e7af",
   "reviewer": "ChatGPT technical package review for CMDRWolf258; owner-authorized routine qualified unsigned release workflow, January 1, 2027",
-  "reviewRecord": "docs/advanced-hud-release-review-2027-01-01-target-churn.md",
+  "reviewRecord": "docs/advanced-hud-release-review-2027-01-01-pickup-controller.md",
   "sourceCorrespondenceVerified": true,
   "noticesVerified": true,
   "replacementInstructionsVerified": true,
