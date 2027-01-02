@@ -251,7 +251,7 @@ def frame(snapshot,bridge,*,age,bridge_open=False,reporting_capable=False,report
                 result["engineering"]={"status":"frame_limit"}
             else:break
     if isinstance(logistics,dict):
-        # Logistics is a local session-only workspace with a strictly bounded
+        # Logistics is a private local workspace with a strictly bounded
         # parser. If independent views exhaust the existing frame budget, do
         # not discard or change unrelated activity, navigation or journal data.
         projection=logistics if fresh else {k:logistics.get(k) for k in ("revision","message","hasActive","hasPreview")}
