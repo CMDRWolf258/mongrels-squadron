@@ -31,10 +31,47 @@
   const onboardingProfile = $('[data-onboarding-profile]');
 
   const fetchJson = url => fetch(`${url}${url.includes('?') ? '&' : '?'}_=${Date.now()}`, {credentials:'same-origin',headers:{Accept:'application/json'},cache:'no-store'}).then(async response=>({response,payload:await response.json().catch(()=>({}))}));
-  const renderOrders = payload => { const orders=Array.isArray(payload?.orders)?payload.orders:[]; const active=orders.filter(o=>!['complete','completed'].includes(String(o.status||'').toLowerCase())); const visible=active.length?active:orders; if(count)count.textContent=orders.length?`${orders.length} ${orders.length===1?'Task':'Tasks'}`:'No Tasking'; if(summary)summary.textContent=payload?.configured?(payload.briefing||(orders.length?'Current squadron tasking is posted.':'A briefing is posted with no structured tasks.')):'No Daily Orders have been posted yet.'; if(!preview)return; preview.replaceChildren(); visible.slice(0,3).forEach(o=>{const row=document.createElement('div');row.className='member-order-preview-row';const meta=document.createElement('span');meta.textContent=[o.priority,o.system].filter(Boolean).join(' · ')||'Operational Task';const task=document.createElement('strong');task.textContent=o.task||'Operational task';row.append(meta,task);preview.appendChild(row);}); if(visible.length>3){const more=document.createElement('small');more.textContent=`+${visible.length-3} more task${visible.length-3===1?'':'s'}`;preview.appendChild(more);}};
+  const renderOrders = payload => {
+    // Match Mission Control's definition of an outstanding order.
+    const orders=payload.configured?payload.orders:[];
+    const outstanding=orders.filter(order=>!['complete','completed','closed','cancelled','canceled','inactive'].includes(String(order?.status||'').trim().toLowerCase()));
+    if(count)count.textContent=outstanding.length? `${outstanding.length} Outstanding` : 'No Outstanding Tasks';
+    if(summary){
+      const status=!payload.configured?'No Daily Orders have been posted yet.':outstanding.length?'Current squadron objectives.':orders.length?'No outstanding tasks in the current orders.':'A briefing is posted with no structured tasks.';
+      summary.textContent=payload.configured&&payload.briefing?`${status} ${payload.briefing}`:status;
+    }
+    if(!preview)return;
+    preview.replaceChildren();
+    outstanding.slice(0,3).forEach(o=>{
+      const row=document.createElement('div');row.className='member-order-preview-row';
+      const meta=document.createElement('span');meta.textContent=[o.priority,o.system,o.status].filter(Boolean).join(' · ')||'Operational Task';
+      const task=document.createElement('strong');task.textContent=o.task||'Operational task';
+      row.append(meta,task);preview.appendChild(row);
+    });
+    if(outstanding.length>3){
+      const more=document.createElement('small');more.textContent=`+${outstanding.length-3} more outstanding task${outstanding.length-3===1?'':'s'}`;preview.appendChild(more);
+    }
+  };
   const formatDate=value=>{if(!value)return'';const d=new Date(`${value}T12:00:00`);return Number.isNaN(d.getTime())?value:d.toLocaleDateString(undefined,{month:'short',day:'numeric'});};
   const projectScore=item=>{let score=0;if(item.official)score+=1000;if(item.kind==='event'&&item.deadline){const days=(new Date(`${item.deadline}T12:00:00`).getTime()-Date.now())/86400000;if(days>=-1&&days<=30)score+=800-Math.max(0,days)*10;}if(item.status==='active')score+=300;if(item.isMine)score+=120;score+=Math.min(100,Number(item.progress)||0);return score;};
-  const renderProjects=payload=>{const items=Array.isArray(payload?.items)?payload.items:[];const active=items.filter(i=>i.status!=='complete');if(projectCount)projectCount.textContent=active.length?`${active.length} Active`:'No Active Posts';if(projectSummary)projectSummary.textContent=active.length?'The most relevant active projects, help requests, and upcoming events are shown below.':'No active member projects or squad events are posted right now.';if(!projectPreview)return;projectPreview.replaceChildren();active.sort((a,b)=>projectScore(b)-projectScore(a)).slice(0,3).forEach(i=>{const row=document.createElement('div');row.className='member-order-preview-row';const meta=document.createElement('span');meta.textContent=[i.kind==='event'?'Event':(i.official?'Squad Project':i.category),i.system,i.deadline?formatDate(i.deadline):''].filter(Boolean).join(' · ');const title=document.createElement('strong');title.textContent=i.title;row.append(meta,title);projectPreview.appendChild(row);});};
+  const renderProjects=payload=>{
+    const open=payload.items.filter(item=>['active','planning'].includes(item?.status));
+    if(projectCount)projectCount.textContent=open.length?`${open.length} Open`:'No Open Posts';
+    if(projectSummary)projectSummary.textContent=open.length?'Active and planned projects and events.':'No active or planned projects or events are posted right now.';
+    if(!projectPreview)return;
+    projectPreview.replaceChildren();
+    open.sort((a,b)=>projectScore(b)-projectScore(a)).slice(0,3).forEach(item=>{
+      const linked=typeof item.id==='string'&&/^[A-Za-z0-9_-]{1,100}$/.test(item.id);
+      const row=document.createElement(linked?'a':'div');row.className='member-order-preview-row';
+      if(linked)row.href=item.kind==='event'?`../projects/?view=events#event-${item.id}`:`../projects/#project-${item.id}`;
+      const meta=document.createElement('span');meta.textContent=[item.status==='planning'?'Planned':'Active',item.kind==='event'?'Event':(item.official?'Squad Project':item.category),item.system,item.deadline?formatDate(item.deadline):''].filter(Boolean).join(' · ');
+      const title=document.createElement('strong');title.textContent=item.title;
+      row.append(meta,title);projectPreview.appendChild(row);
+    });
+    if(open.length>3){
+      const more=document.createElement('small');more.textContent=`+${open.length-3} more open post${open.length-3===1?'':'s'}`;projectPreview.appendChild(more);
+    }
+  };
   let logistics=null;
   const LOGISTICS_KEYS=['colonization','carriers','trades'];
   const renderLogistics=(key,payload)=>{

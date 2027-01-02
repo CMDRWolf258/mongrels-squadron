@@ -1298,6 +1298,79 @@ def verify_roles(browser,url):
     s.valid();s.close()
 
 
+def verify_current_operations(browser,url,size):
+    """Current work excludes closed posts and each shortcut leads to the relevant workspace."""
+    s=Scenario(browser,url,size,modes={FEEDS["orders"]:"hold",FEEDS["projects"]:"hold"})
+    p=s.page
+    for _ in range(100):
+        if all(FEEDS[key] in s.held for key in ("orders","projects")):break
+        p.wait_for_timeout(25)
+    order_payload=s.data[FEEDS["orders"]]
+    order_payload["orders"]=[
+        *[{"task":f"Archived task {status}","status":status} for status in
+          ("Complete"," completed ","closed","cancelled","canceled","inactive")],
+        *[{"task":f"Outstanding task {i}","status":"Active","system":"Diaba"} for i in range(4)],
+    ]
+    project_payload=s.data[FEEDS["projects"]]
+    project_payload["items"]=[
+        {"id":"live-project","kind":"project","title":"Live project","status":"active","official":True},
+        {"id":"planned-event","kind":"event","title":"Planned event","status":"planning","official":True},
+        {"id":"cancelled-event","kind":"event","title":"Cancelled event","status":"cancelled"},
+        {"id":"paused-project","kind":"project","title":"Paused project","status":"paused"},
+        {"id":"complete-project","kind":"project","title":"Completed project","status":"complete"},
+    ]
+    s.release(FEEDS["orders"]);s.release(FEEDS["projects"])
+    state(p,"orders","ready");state(p,"projects","ready")
+    expect(p.locator("[data-dashboard-orders-count]")).to_have_text("4 Outstanding")
+    orders=p.locator("[data-dashboard-orders-preview]")
+    expect(orders.locator(".member-order-preview-row")).to_have_count(3)
+    expect(orders).to_contain_text("+1 more outstanding task")
+    expect(orders).not_to_contain_text("Archived task")
+    expect(p.locator("[data-dashboard-projects-count]")).to_have_text("2 Open")
+    projects=p.locator("[data-dashboard-projects-preview]")
+    expect(projects.locator(".member-order-preview-row")).to_have_count(2)
+    expect(projects).to_contain_text("Planned")
+    expect(projects).not_to_contain_text("Cancelled event")
+    expect(projects).not_to_contain_text("Paused project")
+    expect(projects.locator('a[href="../projects/#project-live-project"]')).to_be_visible()
+    expect(projects.locator('a[href="../projects/?view=events#event-planned-event"]')).to_be_visible()
+    expect(p.locator('#projects-events a[href="../projects/?view=events#project-list"]')).to_be_visible()
+    assert p.evaluate("""()=> {
+        const projects=document.getElementById('projects-events'),
+              tools=document.querySelector('.member-tool-dock'),
+              rewards=document.getElementById('member-rewards');
+        return Boolean(projects.compareDocumentPosition(tools)&Node.DOCUMENT_POSITION_FOLLOWING)
+            &&Boolean(tools.compareDocumentPosition(rewards)&Node.DOCUMENT_POSITION_FOLLOWING);
+    }""")
+    expect(p.locator('.member-tool-dock a[href="../pathway/"]')).to_contain_text("My Pathway")
+    p.locator('.member-tool-dock a[href="#logistics-boards"]').click()
+    expect(p.locator('[data-auth-profile]')).to_have_attribute("data-logistics-active","boards")
+    expect(p.locator("#logistics-boards")).to_be_visible()
+    show_workspace(p,"overview")
+    # Follow a real event deep link rather than relying on the default project filter.
+    projects.locator('a[href="../projects/?view=events#event-planned-event"]').click()
+    expect(p).to_have_url(__import__("re").compile(r"/projects/\?view=events#event-planned-event$"))
+    expect(p.locator("#event-planned-event")).to_be_visible()
+    s.valid();s.close()
+
+    # Closed-only and empty are not a connection failure or a current task count.
+    s=Scenario(browser,url,size,modes={FEEDS["orders"]:"hold",FEEDS["projects"]:"hold"})
+    p=s.page
+    for _ in range(100):
+        if all(FEEDS[key] in s.held for key in ("orders","projects")):break
+        p.wait_for_timeout(25)
+    s.data[FEEDS["orders"]]["orders"]=[{"task":"Completed task","status":"Completed"}]
+    s.data[FEEDS["projects"]]["items"]=[{"title":"Cancelled event","kind":"event","status":"cancelled"}]
+    s.release(FEEDS["orders"]);s.release(FEEDS["projects"])
+    state(p,"orders","ready");state(p,"projects","ready")
+    expect(p.locator("[data-dashboard-orders-count]")).to_have_text("No Outstanding Tasks")
+    expect(p.locator("[data-dashboard-orders-preview]")).to_be_empty()
+    expect(p.locator("[data-dashboard-projects-count]")).to_have_text("No Open Posts")
+    expect(p.locator("[data-dashboard-projects-preview]")).to_be_empty()
+    s.valid();s.close()
+    print(f"Current operations passed at {size[0]}px: action counts, closed-only state, direct event and job-board links.")
+
+
 def verify_focused_workspaces(browser,url,size,out):
     """Workspace switching must not reload the document, discard plans or issue reads."""
     s=Scenario(browser,url,size)
@@ -2246,6 +2319,7 @@ def main():
         verify_carrier_roles(browser,url)
         capture_carrier_geometry(browser,url,args.base_revision,args.output)
         for size in (SIZES[0],SIZES[-1]):
+            verify_current_operations(browser,url,size)
             verify_focused_workspaces(browser,url,size,args.output)
             verify_trade_workspaces(browser,url,size,args.output)
             verify_mc_workspaces(browser,url,size,args.output)
