@@ -107,3 +107,13 @@
 /* Compact setup link replaces the duplicated installation accordion. */
 .scout-setup-summary:has(>a){cursor:default}
 @media(max-width:620px){.scout-setup-summary:has(>a){flex-direction:column}.scout-setup-summary:has(>a)>div>small{display:block}.scout-setup-summary:has(>a)>.btn{align-self:flex-start}}
+
+
+/* Personal reservations remain a local board filter, not a new claim action. */
+.scout-personal-reservations{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:12px 0;padding:12px 14px;border:1px solid rgba(174,141,255,.42);border-left:4px solid #ae8dff;border-radius:9px;background:rgba(174,141,255,.07)}
+.scout-personal-reservations[hidden]{display:none}
+.scout-personal-reservations strong,.scout-personal-reservations small{display:block}
+.scout-personal-reservations strong{color:#efebff}
+.scout-personal-reservations small{color:#b2bcc5;margin-top:3px}
+.scout-personal-reservations .btn{flex-shrink:0}
+@media(max-width:620px){.scout-personal-reservations{align-items:stretch;flex-direction:column}.scout-personal-reservations .btn{width:100%}}

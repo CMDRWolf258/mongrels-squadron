@@ -2,6 +2,7 @@
   // CZ result reports are atomic squad-result records; matching wing reports count once server-side.
   const section=document.querySelector('[data-daily-orders]');
   const list=section?.querySelector('[data-orders-list]');
+  const memberPanel=section?.querySelector('[data-orders-member]');
   const frontierConnect=section?.querySelector('[data-orders-frontier-connect]');
   const frontierSync=section?.querySelector('[data-orders-frontier-sync]');
   const frontierStatus=section?.querySelector('[data-orders-frontier-status]');
@@ -20,6 +21,7 @@
   let frontierReadAt=null;
   let jumpHandled=false;
   let jumpObserver=null;
+  let jumpFrame=null;
 
   const esc=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const n=value=>Number.isFinite(Number(value))?Number(value):0;
@@ -339,25 +341,36 @@
     return {order:matches.length===1?matches[0]:null};
   }
 
-  function finishLinkedOrder(target){
+  function stopLinkedReveal(){
     jumpObserver?.disconnect();jumpObserver=null;
+    if(jumpFrame!==null)cancelAnimationFrame(jumpFrame);
+    jumpFrame=null;
+  }
+
+  function finishLinkedOrder(target){
+    stopLinkedReveal();
     if(!target)return;
-    // The order fetch and the page access gate can complete in either order.
-    // Wait only for those existing visibility changes; no extra fetch/timer.
+    // The authorized order render and the page's workspace gate can complete
+    // in either order. Commit the one-shot jump only after focusing the
+    // current connected target, never while a replacement is pending.
+    const visible=()=>target.isConnected&&!target.closest('[hidden],[data-mc-inactive]')&&target.getClientRects().length;
     const reveal=()=>{
       if(location.hash!=='#daily-orders'||!target.isConnected){
-        jumpObserver?.disconnect();jumpObserver=null;return;
+        stopLinkedReveal();return;
       }
-      if(target.closest('[hidden],[data-mc-inactive]')||!target.getClientRects().length)return;
-      jumpObserver?.disconnect();jumpObserver=null;jumpHandled=true;
-      requestAnimationFrame(()=>{
-        if(location.hash!=='#daily-orders'||!target.isConnected||target.closest('[hidden],[data-mc-inactive]'))return;
+      if(!visible()||jumpFrame!==null)return;
+      jumpFrame=requestAnimationFrame(()=>{
+        jumpFrame=null;
+        if(location.hash!=='#daily-orders'||!target.isConnected){stopLinkedReveal();return;}
+        if(!visible())return;
         target.focus({preventScroll:true});
         target.scrollIntoView({block:'start',behavior:'instant'});
+        jumpHandled=true;
+        stopLinkedReveal();
       });
     };
     jumpObserver=new MutationObserver(reveal);
-    for(const gate of [section,section.querySelector('[data-orders-member]'),section.closest('[data-mission-control-private]')]){
+    for(const gate of [section,memberPanel,section.closest('[data-mission-control-private]')]){
       if(gate)jumpObserver.observe(gate,{attributes:true,attributeFilter:['hidden','data-mc-inactive']});
     }
     reveal();
@@ -810,9 +823,12 @@
   frontierSync?.addEventListener('click',syncFrontierActivity);
   function schedule(){clearTimeout(refreshTimer);refreshTimer=setTimeout(load,80);}
   window.addEventListener('hashchange',()=>{
-    if(location.hash!=='#daily-orders'&&jumpObserver){jumpObserver.disconnect();jumpObserver=null;jumpHandled=true;}
+    if(location.hash!=='#daily-orders'&&(jumpObserver||jumpFrame!==null)){stopLinkedReveal();jumpHandled=true;}
   });
-  window.addEventListener('pagehide',()=>{if(cycleTimer)clearInterval(cycleTimer);cycleTimer=null;jumpObserver?.disconnect();jumpObserver=null;});
+  window.addEventListener('pagehide',()=>{if(cycleTimer)clearInterval(cycleTimer);cycleTimer=null;stopLinkedReveal();});
   window.addEventListener('mongrels:orders-loaded',event=>{if(event.detail?.authenticated)schedule();});
-  if(!list.children.length)schedule();
+  // The legacy controller owns access and the first orders read. Do not
+  // race that read; only recover an already-authorized render if its event
+  // fired before this script finished loading.
+  if(memberPanel&&!memberPanel.hidden)schedule();
 })();

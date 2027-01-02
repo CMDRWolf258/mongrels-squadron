@@ -9,7 +9,7 @@
   <link rel="apple-touch-icon" href="../assets/images/branding/apple-touch-icon.png?v=66">
   <title>Scout Jobs | The Mongrels</title>
   <link rel="stylesheet" href="../css/global.css?v=71">
-  <link rel="stylesheet" href="../css/scout-jobs.css?v=9">
+  <link rel="stylesheet" href="../css/scout-jobs.css?v=10">
 </head>
 <body class="visual-page page-command">
 <header class="site-header">
@@ -70,6 +70,10 @@
             <div><span>Claimed</span><strong data-scout-summary="claimed">—</strong></div>
             <div><span>Fresh This Cycle</span><strong data-scout-summary="fresh">—</strong></div>
           </div>
+          <div class="scout-personal-reservations" data-scout-personal-reservations hidden>
+            <div><strong data-scout-personal-count></strong><small data-scout-personal-note></small></div>
+            <button type="button" class="btn btn-secondary btn-compact" data-scout-personal-view>View my reservations</button>
+          </div>
           <div class="scout-jobs-rule" data-scout-binding-note hidden></div>
           <div class="scout-route-tools">
             <div class="scout-route-copy">
@@ -88,7 +92,8 @@
               <option value="open" selected>Open work</option>
               <option value="available">Available only</option>
               <option value="priority">Priority bonus</option>
-              <option value="claimed">Claimed</option>
+              <option value="mine">My reservations</option>
+              <option value="claimed">All claimed</option>
               <option value="fresh">Fresh this cycle</option>
               <option value="all">All systems</option>
             </select>
@@ -105,6 +110,6 @@
 <footer class="site-footer"><div class="container footer-grid"><div class="footer-brand"><img src="../assets/images/branding/mongrels-logo.png" alt=""><div><strong>The Mongrels</strong><span>Regiment of Imperial Mongrels</span></div></div><div class="footer-note">© <span data-year></span> Regiment of Imperial Mongrels. Elite Dangerous is the property of Frontier Developments.</div></div></footer>
 <script src="../js/site.js?v=73"></script>
 <script src="../js/operations.js?v=66"></script>
-<script src="../js/scout-jobs.js?v=6"></script>
+<script src="../js/scout-jobs.js?v=7"></script>
 </body>
 </html>

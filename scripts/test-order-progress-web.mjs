@@ -107,3 +107,28 @@ assert.equal(linked({configured:true,cycleId:'other'},[exact]).order,null);
 assert.equal(linked({configured:true,cycleId:'published-1'},[exact,exact]).order,null);
 assert.equal(linked({configured:false,cycleId:'published-1'},[exact]).order,null);
 console.log('Order handoff: published task/detail preserved and escaped, explicit system copy, exact cycle/revision and unique ID');
+
+
+// Startup must await the existing authorization owner, regardless of script
+// load order. This also avoids duplicate initialization and focus churn.
+function startup(memberHidden){
+  const handlers=new Map(),timers=[];
+  const member={hidden:memberHidden};
+  const section={...node(),querySelector(sel){
+    if(sel==='[data-orders-member]')return member;
+    return node();
+  }};
+  vm.runInNewContext(code,{document:{querySelector(){return section}},
+    window:{addEventListener(type,cb){handlers.set(type,cb)}},
+    setTimeout(callback,delay){timers.push({callback,delay});return timers.length},
+    clearTimeout(){},Date,Intl,console});
+  return {handlers,timers};
+}
+const early=startup(true);
+assert.equal(early.timers.length,0,'Do not read structured orders before authorization');
+early.handlers.get('mongrels:orders-loaded')({detail:{authenticated:false}});
+assert.equal(early.timers.length,0);
+early.handlers.get('mongrels:orders-loaded')({detail:{authenticated:true}});
+assert.equal(early.timers.length,1,'Authorized render signals the structured load');
+assert.equal(startup(false).timers.length,1,'Late script initialization recovers a completed authorized render');
+console.log('Order startup: authorization-first, late script recovery, no speculative request');

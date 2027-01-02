@@ -34,6 +34,9 @@ on:
       - 'js/carrier-editor-v2.js'
       - 'js/carrier-permissions-ui.js'
       - 'css/carrier-workspaces.css'
+      - 'scout-jobs/index.html'
+      - 'js/scout-jobs.js'
+      - 'css/scout-jobs.css'
       - 'scripts/test_member_portal_browser.py'
       - '.github/workflows/member-portal-preview.yml'
   workflow_dispatch:

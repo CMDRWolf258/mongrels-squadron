@@ -107,6 +107,29 @@ explicit copy and existing navigation/reporting on desktop and phone. This
 closes the Member Portal-to-Daily Orders access pass; next rotate to a
 different concrete existing workflow. Sol High.
 
+**Daily Orders handoff follow-up.** Browser reruns for the next website batch
+exposed intermittent startup/focus loss. The structured controller now waits
+for the existing authorized controller's initial render, or recognizes an
+already-rendered member panel if its script loads late. It no longer issues a
+speculative parallel startup request. The exact-order jump is committed only
+after the connected target is focused; superseded frame work is canceled.
+Qualification deliberately delays the first orders response and checks the
+absence of a duplicate request before releasing it. No new permissions, writes
+or changes to order semantics. Keep the Scout Jobs batch pending until the
+exact combined head passes browser qualification.
+
+**Scout Jobs — personal reservation access.** A dedicated personal reservation
+strip and local filter make the authenticated viewer's current reservations
+easy to find, including a releasable reservation on freshly scouted data.
+Ownership comes only from the existing server-provided claim identity. The
+shortcut is read-only; it changes the local filter and clears search, never
+claims, releases, submits or requests data. A failed refresh marks the count
+last known; successful refresh removes no-longer-reserved entries. Existing
+open-work filters, route origin, sorting, server authority and refresh cadence
+remain unchanged. Desktop/phone browser coverage includes owned/unowned
+claims, zero results, failed refresh and recovery. This is a bounded website
+pass, not a new desktop build. Sol High.
+
 The owner expects routine updates, preserved configurations and simple installs.
 Retain the permanent Build 330 hold; Build 331's security evidence applies only
 to its exact assets. Ordinary releases use automated functional, packaging,

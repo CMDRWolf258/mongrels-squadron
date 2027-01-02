@@ -11,6 +11,10 @@
   const useLast=host.querySelector('[data-scout-use-last]');
   const status=host.querySelector('[data-scout-jobs-status]');
   const refresh=host.querySelector('[data-scout-jobs-refresh]');
+  const personal=host.querySelector('[data-scout-personal-reservations]');
+  const personalCount=host.querySelector('[data-scout-personal-count]');
+  const personalNote=host.querySelector('[data-scout-personal-note]');
+  const personalView=host.querySelector('[data-scout-personal-view]');
   const summaryOnly=host.hasAttribute('data-scout-jobs-summary-only');
   const SOURCE_STORAGE='mongrels-scout-distance-source-v1';
   const SORT_STORAGE='mongrels-scout-sort-v1';
@@ -136,6 +140,21 @@
     });
   }
 
+  // Use the server's viewer-specific identity, never the display name.
+  const ownReservation=job=>job.claim?.mine===true;
+
+  function renderPersonalReservations(){
+    if(!personal||!payload)return;
+    const count=(payload.jobs||[]).filter(ownReservation).length;
+    const viewingMine=filter?.value==='mine';
+    personal.hidden=!count&&!viewingMine;
+    personalCount.textContent=(consecutiveRefreshFailures?'Last known reservations: ':'Your reservations: ')+count;
+    personalNote.textContent=consecutiveRefreshFailures?'Refresh delayed; reservation status may have changed.'
+      :count?'Return to your reserved systems and review their remaining claim time.'
+      :'No reservations in the current board.';
+    personalView.textContent=viewingMine?'Show open work':'View my reservations';
+  }
+
   function filteredJobs(){
     const q=String(search?.value||'').trim().toLowerCase();
     const wanted=String(filter?.value||'open');
@@ -144,6 +163,7 @@
       if(wanted==='open')return ['available','claimed'].includes(job.status);
       if(wanted==='available')return job.status==='available';
       if(wanted==='priority')return Number(job.reward?.bonusMillions)>0&&!job.status.startsWith('fresh');
+      if(wanted==='mine')return ownReservation(job);
       if(wanted==='claimed')return job.status==='claimed';
       if(wanted==='fresh')return job.status.startsWith('fresh');
       return true;
@@ -216,11 +236,15 @@
     }
 
     setupRouteControls();
+    renderPersonalReservations();
     const from=origin();
     const jobs=filteredJobs();
     updateRouteStatus();
     if(!jobs.length){
-      list.innerHTML='<div class="scout-job-empty"><strong>No Scout Jobs match this view.</strong><br>Fresh systems return to the available queue when their next tick-aware cycle begins.</div>';
+      const mine=filter?.value==='mine';
+      list.innerHTML=mine
+        ?'<div class="scout-job-empty"><strong>No reservations match this view.</strong><br>Clear the search or return to open work to find another job.</div>'
+        :'<div class="scout-job-empty"><strong>No Scout Jobs match this view.</strong><br>Fresh systems return to the available queue when their next tick-aware cycle begins.</div>';
       return;
     }
 
@@ -285,6 +309,7 @@
       consecutiveRefreshFailures+=1;
       const message=String(error.message||error);
       if(payload){
+        renderPersonalReservations();
         if(status){
           const last=lastSuccessfulRefreshAt
             ?new Date(lastSuccessfulRefreshAt).toLocaleTimeString([], {hour:'numeric',minute:'2-digit'})
@@ -349,6 +374,14 @@
   });
   search?.addEventListener('input',render);
   filter?.addEventListener('change',render);
+  personalView?.addEventListener('click',()=>{
+    if(!filter)return;
+    filter.value=filter.value==='mine'?'open':'mine';
+    if(search)search.value='';
+    render();
+    // The personal strip can disappear when an empty reservation view is left.
+    filter.focus();
+  });
   sort?.addEventListener('change',()=>{remember(SORT_STORAGE,sort.value);render();});
   routeSource?.addEventListener('input',()=>{
     if(!findSystem(routeSource.value))forget(SOURCE_STORAGE);
