@@ -79,6 +79,20 @@ iPad and in-game checks remain deferred. Rotate to another existing ecosystem
 area next, such as checking website activity access for a concrete discoverability
 gap. Keep each batch tied to demonstrated need. Sol High.
 
+**Member Portal activity access — bounded website refinement.** The Overview
+now leads with Daily Orders and active/planned Projects & Events. The counts
+exclude completed/closed orders and paused, cancelled or completed projects;
+outstanding order semantics match Mission Control. Open project and event
+previews link to their actual board entries, with a separate Events filter
+link. My Pathway and the logistics job boards are direct Operational tools
+entries. Rewards, escort and PvP remain available in the same Overview below
+those entry points. Existing navigation, onboarding, authorization, feed
+retry/error states and logistics planner state remain unchanged. No new API,
+polling, storage, or desktop release is needed. The browser qualification
+includes mixed active/closed data and direct event and job-board navigation.
+After qualification, rotate to a different concrete website or ecosystem
+usability gap rather than expanding or re-auditing this dashboard. Sol High.
+
 The owner expects routine updates, preserved configurations and simple installs.
 Retain the permanent Build 330 hold; Build 331's security evidence applies only
 to its exact assets. Ordinary releases use automated functional, packaging,

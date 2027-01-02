@@ -198,11 +198,14 @@
 .page-member-portal .member-workspace>h2{font-size:1.23rem;letter-spacing:.015em;text-transform:none;padding:2px 0 7px 10px;margin:0 0 13px}
 .page-member-portal .member-overview-priority{align-items:start!important;grid-template-columns:minmax(0,1.55fr) minmax(0,1fr)!important;gap:12px!important}
 .page-member-portal .member-operations #daily-orders{grid-column:auto;border-color:#3d7887;background:linear-gradient(145deg,#183843,#101e27 56%);border-top:3px solid var(--command-primary,#56d7e9)}
-.page-member-portal .member-operations #member-rewards{background:linear-gradient(145deg,#162b36,#101c25 62%);border-color:#375664}
-.page-member-portal .member-overview-priority #member-rewards [data-dashboard-rewards-badge]{font-size:clamp(1rem,1.8vw,1.45rem);line-height:1.2;font-variant-numeric:tabular-nums;border:0;background:none;padding:0;white-space:normal;color:#9ce6f0;letter-spacing:0}
-.page-member-portal .member-overview-priority #member-rewards[data-feed-state=error] [data-dashboard-rewards-badge]{color:#ffd39b}
+.page-member-portal .member-overview-priority #projects-events{background:linear-gradient(145deg,#162b36,#101c25 62%);border-color:#375664}
+.page-member-portal .member-operations #member-rewards [data-dashboard-rewards-badge]{font-size:clamp(1rem,1.8vw,1.45rem);line-height:1.2;font-variant-numeric:tabular-nums;border:0;background:none;padding:0;white-space:normal;color:#9ce6f0;letter-spacing:0}
+.page-member-portal .member-operations #member-rewards[data-feed-state=error] [data-dashboard-rewards-badge]{color:#ffd39b}
 .page-member-portal .member-overview-priority .member-command-card>.btn,.page-member-portal .member-overview-priority .member-scout-actions{margin-top:5px}
 .page-member-portal .member-overview-priority .member-order-preview-row{background:#0b151dc4;border-left:2px solid #458294;padding:8px 10px}
+.page-member-portal #projects-events a.member-order-preview-row{min-height:44px;color:inherit;text-decoration:none}
+.page-member-portal #projects-events a.member-order-preview-row strong{text-decoration:underline;text-underline-offset:3px}
+.page-member-portal #projects-events a.member-order-preview-row:hover,.page-member-portal #projects-events a.member-order-preview-row:focus-visible{outline:2px solid #78e6f5;outline-offset:2px}
 .page-member-portal .member-tool-dock{margin:14px 0 22px;padding:14px;border:1px solid #344a57;border-radius:11px;background:#101b24}
 .page-member-portal .member-tool-dock-head{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px}
 .page-member-portal .member-tool-dock-head h3,.page-member-portal .member-secondary-title,.page-member-portal .logistics-pane-title{font-size:1.02rem;color:#e3f4f8;margin:0;font-weight:760;letter-spacing:.01em}
