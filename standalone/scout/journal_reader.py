@@ -22,6 +22,7 @@ from inventory import stamp
 from hud_observation import HudObservation,on_foot_status
 from mission_observation import MissionIntelligence,CargoMissions
 from mining_session import MiningSession,hold_from_inventory
+from pickup_progress import PickupJournal
 
 
 MAX_LINE = 256 * 1024
@@ -236,6 +237,7 @@ class JournalReader:
         self.eddn_reporter=None
         from inara_reporting import InaraCollector
         self.inara_collector=InaraCollector()
+        self.pickup_journal=PickupJournal()
         self._caught_up=False
         self._append_continuity=False
         self._clock_wait=None
@@ -286,6 +288,7 @@ class JournalReader:
         self._clock_presentation_safe=False
         self._clock_blocked=False
         if not preserve_surveyor:
+            self.pickup_journal.reset()
             self.eddn_collector.reset(self.eddn_reporter)
             self.inara_collector.reset()
             self._fresh_append=None
@@ -545,6 +548,7 @@ class JournalReader:
                         self.raven_shutdown=self.raven_restart=None
                         self.mission_intelligence=MissionIntelligence()
                         self.cargo_missions=CargoMissions()
+                        self.pickup_journal.reset()
                         self._discard_mining("Journal gap")
                         self.inventory.material_tracker.invalidate_continuity()
                         self.inventory.engineer_tracker.invalidate_continuity()
@@ -577,6 +581,7 @@ class JournalReader:
                         self.raven_shutdown=self.raven_restart=None
                         self.mission_intelligence=MissionIntelligence()
                         self.cargo_missions=CargoMissions()
+                        self.pickup_journal.reset()
                         self._discard_mining("Journal gap")
                         self.inventory.material_tracker.invalidate_continuity()
                         self.inventory.engineer_tracker.invalidate_continuity()
@@ -599,6 +604,7 @@ class JournalReader:
                         self.raven_shutdown=self.raven_restart=None
                         self.mission_intelligence=MissionIntelligence()
                         self.cargo_missions=CargoMissions()
+                        self.pickup_journal.reset()
                         self._discard_mining("Journal gap")
                         self.inventory.material_tracker.invalidate_continuity()
                         self.inventory.engineer_tracker.invalidate_continuity()
@@ -712,6 +718,12 @@ class JournalReader:
                             self.hud.observe(event,self.observation,self.navigation,
                                 live_append=bool(appending and newest==latest and self._fresh_append
                                 and not self.observation.shutdown_observed))
+                            # Local volatile purchase stream: only contiguous append records,
+                            # with matching market and ship evidence, can credit an accepted plan.
+                            self.pickup_journal.observe(event,self.observation.commander,self.inventory.ship_id,
+                                not self.inventory.in_srv and self.hud.ship_link_context is None,
+                                bool(appending and newest==latest and not self._clock_blocked
+                                     and not (self.activity and self.activity.gap)),datetime.now(timezone.utc))
                             if event.get("event")=="Shutdown":
                                 self.raven_restart=None
                                 self.raven_shutdown=({**shutdown_proof,"shutdownEpoch":self.hud.epoch}
@@ -899,6 +911,7 @@ class JournalReader:
             self.raven_shutdown=self.raven_restart=None
             self.mission_intelligence=MissionIntelligence()
             self.cargo_missions=CargoMissions()
+            self.pickup_journal.reset()
             self._discard_mining("Observation scope changed")
             if self.report_capture is not None:
                 self.report_capture.halt("journal_unavailable")
@@ -1001,6 +1014,11 @@ class JournalReader:
                 "shadowIntelligence": self.shadow.snapshot() if status == "observed" else None,
                 "shadowSurveyor": self.shadow_surveyor.snapshot()
                 if status == "observed" and self.shadow_surveyor is not None else None}
+        result["pickupJournal"]=self.pickup_journal.view(bool(
+            status=="observed" and not unread and not replaying and self._caught_up
+            and not self.observation.shutdown_observed and self.observation.commander
+            and live_version(self.observation.game_version) and self.observation.game_mode in ("Open","Solo","Group")
+            and not (self.activity and self.activity.gap) and not self._clock_wait and not self._clock_blocked))
         # Private local lifecycle evidence, not part of the HUD HTTP projection.
         if status=="observed" and ((not unread and not replaying and self._caught_up) or drained_prior_shutdown):
             if (self.raven_shutdown is not None and self.observation.shutdown_observed

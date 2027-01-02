@@ -655,7 +655,9 @@ body[data-rail=compact] .nav-toggle{justify-content:center}
   <div class="logistics-metrics" id="logistics-plan-metrics"></div>
   <p class="muted logistics-note" id="logistics-plan-note"></p>
   <section id="logistics-pickups" class="logistics-observation hidden" aria-label="Supplier pickups">
-   <h3 id="logistics-pickup-heading">Supplier pickups</h3>
+   <div class="logistics-head"><h3 id="logistics-pickup-heading">Supplier pickups</h3><span id="logistics-pickup-status" class="status" role="status"></span></div>
+   <p id="logistics-pickup-note" class="muted logistics-note"></p>
+   <div class="logistics-actions"><button type="button" id="logistics-resume" class="action hidden">Resume tracking from now</button></div>
    <div class="logistics-path" id="logistics-pickup-stops"></div>
   </section>
   <section id="logistics-observation" class="logistics-observation">
@@ -3459,16 +3461,30 @@ async function requestLogistics(action){
  catch{if(logisticsRequest===request){logisticsRequest=null;logisticsNotice="Local clipboard controls unavailable.";drawLogistics()}}
 }
 function logisticsPath(rows){const host=$("logistics-path"),sig=JSON.stringify(rows);if(host.dataset.signature===sig)return;host.dataset.signature=sig;host.replaceChildren();for(const [k,v] of rows){const d=node("div");d.append(node("span","muted",k),node("strong","",v||"Not specified"));host.append(d)}}
-function logisticsPickups(p){
- const section=$("logistics-pickups"),host=$("logistics-pickup-stops"),sig=JSON.stringify(p||null);
+function logisticsPickups(p,progress=null){
+ const section=$("logistics-pickups"),host=$("logistics-pickup-stops"),sig=JSON.stringify([p||null,progress]);
  section.classList.toggle("hidden",!p);
  if(host.dataset.signature===sig)return;
  host.dataset.signature=sig;host.replaceChildren();
  if(!p)return;
+ const status=$("logistics-pickup-status"), labels={tracking:"Tracking journal purchases",complete:"Purchases recorded",review:"Tracking needs review",waiting:"Waiting for journal",awaiting:"Tracking not armed"};
+ text(status,progress?labels[progress.status]||"Tracking unavailable":"Progress unavailable until brief is active");
+ status.dataset.tone=progress?.status==="complete"?"good":progress?.status==="review"?"warn":"muted";
+ const next=progress?.next!=null?p.stops[progress.next]:null;
+ text($("logistics-pickup-note"),progress?fmt(progress.purchased," t")+" recorded · "+fmt(progress.remaining," t")+" outstanding. "+
+  (progress.status==="review"?"Journal continuity changed. Review actual purchases before resuming; earlier purchases will not be inferred.":
+   progress.status==="awaiting"?"Resume from a qualified journal observation when ready.":
+   progress.status==="waiting"?"Progress held while journal observation is unavailable.":
+   next?"Next outstanding: "+next.station+" / "+next.system+".":"Verify actual cargo and return to the unload system.")+
+  (progress.acceptanceAmbiguous?" A matching purchase in the acceptance second was not credited; verify quantities.":"")+" Purchases are not proof of cargo aboard or delivery.":"Review the proposed quantities before applying.");
  text($("logistics-pickup-heading"),p.ordered?"Planned geometric pickup order":"Pickup grouping — order not optimized");
  for(const [i,stop] of p.stops.entries()){
   const card=node("div");card.append(node("span","muted","Pickup "+(i+1)+" · "+fmt(stop.rows.reduce((n,r)=>n+r.tons,0)," t")),node("strong","",stop.station),node("span","muted",stop.system));
-  for(const r of stop.rows)card.append(node("div","",r.commodity+" · "+fmt(r.tons," t")));
+  if(progress?.at===i)card.append(node("span","eng-covered","Docked here"));
+  for(const [j,r] of stop.rows.entries()){
+   const bought=progress?.counts?.[i]?.[j];
+   card.append(node("div","",r.commodity+" · "+(Number.isInteger(bought)?fmt(bought)+" / ":"")+fmt(r.tons," t")));
+  }
   host.append(card);
  }
 }
@@ -3501,21 +3517,23 @@ function drawLogistics(){
  text($("logistics-stage"),pickup?"Selected supplier pickup load":logisticsStageLabels[brief.stage]||"Planned stage");
  text($("logistics-title"),brief.title);const ps=$("logistics-plan-status");
  text(ps,d.stale?"Expired — copy a fresh brief":d.preview?"Preview only":"Active advisory plan");ps.dataset.tone=d.stale||d.preview?"warn":"good";
- logisticsPickups(pickup);
+ logisticsPickups(pickup,d.progress||null);
+ $("logistics-resume").classList.toggle("hidden",!d.progress?.canResume);$("logistics-resume").disabled=!controls||!d.progress?.canResume||!!d.stale;
  logisticsPath([[pickup?"First listed pickup":"Planned origin",brief.stage==="acquisition"?(brief.origin||"Multiple sources possible"):brief.origin],[pickup?"Return / unload system":"Planned destination",brief.destination],...(brief.mode==="carrier"?[["Fleet carrier",brief.carrier]]:[]),["Observed system",model?.system||"—"]]);
  const first=brief.firstLoad.reduce((n,r)=>n+r.tons,0);
  cards($("logistics-plan-metrics"),pickup?[["Quantity per trip",fmt(first," t")],["Pickup stops",fmt(pickup.stops.length)],["Planned free hold",fmt(brief.plannedHold," t")],["Identical trips in group",fmt(pickup.last-pickup.first+1)]]:[["Stage total",fmt(brief.stageTotal," t")],["First proposed load",fmt(first," t")],["Planned free hold",fmt(brief.plannedHold," t")],["Proposed shiploads",fmt(brief.loads)]]);
- text($("logistics-plan-note"),"Copied "+mongrelDisplayTime(brief.copiedAt)+". "+(d.preview?"Review before applying; the existing active brief is unchanged. ":d.stale?"No comparison until a fresh brief is accepted. ":"")+(pickup?"Quantities are for one trip only. Recheck available stock, pad and access. No route or automatic pickup completion.":brief.stage==="acquisition"?"Source stations may differ; this is a packing plan, not a route.":"Verify custody and access separately."));
+ text($("logistics-plan-note"),"Copied "+mongrelDisplayTime(brief.copiedAt)+". "+(d.preview?"Review before applying; the existing active brief is unchanged. ":d.stale?"No comparison until a fresh brief is accepted. ":"")+(pickup?"Quantities are for one trip only. Recheck available stock, pad and access. No route activation or delivery completion.":brief.stage==="acquisition"?"Source stations may differ; this is a packing plan, not a route.":"Verify custody and access separately."));
  const o=d.observation||{},observed=o.status==="observed"&&!d.preview&&!d.stale;
+ const needed=d.progress&&["tracking","complete"].includes(d.progress.status)?d.progress.remaining:first;
  const hs=$("logistics-hold-status"),message={preview:"Apply to compare",brief_expired:"Brief expired",waiting:"Waiting for observation",off_ship:"Not in the main ship",manifest_pending:"Waiting for cargo sidecar",dashboard_waiting:"Waiting for fresh cockpit status",manifest_waiting:"Waiting for matching complete manifest"};
  text(hs,observed?"Matching ship observation":message[o.status]||"Unavailable");hs.dataset.tone=observed?"good":"muted";
  cards($("logistics-hold-metrics"),observed?[["Physical hold",fmt(o.used," / ")+fmt(o.capacity," t")],["Observed free space",fmt(o.free," t")]]:[]);
- text($("logistics-hold-note"),observed?"Manifest "+mongrelDisplayTime(o.cargoAt)+" · cockpit "+mongrelDisplayTime(o.statusAt)+". "+(first>o.free?"Loading the entire first proposal in addition to existing cargo would exceed observed free space by "+fmt(first-o.free," t")+".":"The entire first proposal fits within observed free space if loaded in addition to existing cargo.")+" No existing cargo is credited to this plan.":"Observed quantities are unknown until complete, current ship evidence is available; unavailable is not zero.");
+ text($("logistics-hold-note"),observed?"Manifest "+mongrelDisplayTime(o.cargoAt)+" · cockpit "+mongrelDisplayTime(o.statusAt)+". "+(needed>o.free?"Loading "+(needed===first?"the entire first proposal":"the remaining confirmed purchase requirement")+" in addition to existing cargo would exceed observed free space by "+fmt(needed-o.free," t")+".":(needed===first?"The entire first proposal":"The remaining confirmed purchase requirement")+" fits within observed free space if loaded in addition to existing cargo.")+" No existing cargo is credited to this plan.":"Observed quantities are unknown until complete, current ship evidence is available; unavailable is not zero.");
  const load=new Map(brief.firstLoad.map(r=>[r.commodity,r.tons])),hold=new Map(observed?o.rows.map(r=>[r.commodity,r]):[]);
  const rows=brief.rows.map(r=>{const seen=hold.get(r.commodity);return [r.commodity,fmt(r.tons),fmt(load.get(r.commodity)||0),fmt(seen?.physical),fmt(seen?.missionTaggedLegal),fmt(seen?.stolen),fmt(seen?.legalUntagged)]});
  const table=$("logistics-rows"),sig=JSON.stringify(rows);if(table.dataset.signature!==sig){table.dataset.signature=sig;table.replaceChildren();for(const row of rows){const tr=node("tr");for(const [i,v] of row.entries()){const td=node("td","",v);td.dataset.label=["Commodity","Stage (t)","First load (t)","Aboard (t)","Mission-tagged legal (t)","Stolen (t)","Legal untagged (t)"][i];tr.append(td)}table.append(tr)}}
 }
-for(const [id,action] of [["preview","logistics_preview"],["apply","logistics_apply"],["cancel","logistics_cancel"],["clear","logistics_clear"]])$("logistics-"+id).addEventListener("click",()=>requestLogistics(action));
+for(const [id,action] of [["preview","logistics_preview"],["apply","logistics_apply"],["cancel","logistics_cancel"],["clear","logistics_clear"],["resume","logistics_resume"]])$("logistics-"+id).addEventListener("click",()=>requestLogistics(action));
 $("station-market").addEventListener("click",async()=>{
  try{
   const accepted=await window.pywebview.api.request("station_market");

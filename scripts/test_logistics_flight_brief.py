@@ -5,6 +5,7 @@ import argparse
 import json
 import os
 from pathlib import Path
+from tempfile import TemporaryDirectory
 import sys
 import unittest
 from types import SimpleNamespace
@@ -16,6 +17,8 @@ from logistics_brief import observed_cargo
 from command_deck_actions import dispatch,encode_action,decode_action
 from command_deck_model import frame,encode
 from desktop import Desktop
+from journal_reader import JournalReader
+from pickup_progress import PickupJournal,MAX_EVENTS
 
 NOW=datetime.now(timezone.utc)
 def iso(value):
@@ -109,6 +112,106 @@ class FlightBriefTests(unittest.TestCase):
         self.assertNotIn("pickup",projected)
         self.assertEqual(ws.view(s,1,1)["brief"]["pickup"],good["pickup"])
         self.assertIsNone(ws.hud_view(None,1,None))
+
+    def test_live_pickup_journal(self):
+        # Real journal reader and its same-session append cursor, not an
+        # invented cargo count. Pin all events to the past for repeatability.
+        now=NOW.replace(microsecond=500000)-timedelta(seconds=30)
+        brief=pickup_example();brief["copiedAt"]=iso(now-timedelta(seconds=5))
+        def line(kind,delta,**fields):
+            return (json.dumps({"event":kind,"timestamp":iso(now+timedelta(seconds=delta)),**fields})+"\n").encode()
+        def dock(station,system,market,delta):
+            return line("Docked",delta,StarSystem=system,StationName=station,MarketID=market,SystemAddress=market+100)
+        def buy(commodity,count,market,delta):
+            return line("MarketBuy",delta,Type=commodity,Count=count,MarketID=market)
+        with TemporaryDirectory() as directory:
+            path=Path(directory)/"Journal.2026-12-13T000000.01.log"
+            path.write_bytes(line("Fileheader",-20,gameversion="4.0.0")+
+                line("LoadGame",-19,Commander="Synthetic Commander",Ship="Cutter",ShipID=1,GameMode="Solo")+
+                line("Location",-18,StarSystem="A",Docked=True,StationName="Alpha",MarketID=55,SystemAddress=155)+
+                buy("platinum",99,55,-17))
+            reader=JournalReader(Path(directory))
+            def poll():
+                s=reader.poll()
+                # Exercise the workspace's qualified-owner boundary separately
+                # from the existing reporting proof setup in Desktop.
+                s["hudCompatibilityReady"]=True
+                return s
+            def append(*lines):
+                with path.open("ab") as f:
+                    for item in lines:f.write(item)
+                return poll()
+            initial=poll()
+            self.assertEqual(initial["pickupJournal"]["seq"],0)
+            clock=[now];ws=LogisticsWorkspace(lambda:clock[0])
+            self.assertTrue(ws.request("logistics_preview",initial,1,1,lambda:json.dumps(brief)))
+            self.assertTrue(ws.request("logistics_apply",initial,1,1,lambda:None))
+            # Previous transaction and same-time record don't count.
+            s=append(buy("platinum",10,55,0),buy("$Platinum_Name;",25,55,1))
+            v=ws.view(s,1,1)["progress"];self.assertEqual((v["purchased"],v["remaining"],v["at"]),(25,125,0));self.assertTrue(v["acceptanceAmbiguous"])
+            self.assertEqual(ws.view(poll(),1,1)["progress"],v)
+            # A partial journal line cannot progress; finish exactly once.
+            entry=buy("gold",60,55,2)
+            partial=append(entry[:-3])
+            self.assertTrue(partial["unread"])
+            s=append(entry[-3:]);self.assertEqual(ws.view(s,1,1)["progress"]["purchased"],85)
+            # Purchases at an unrelated dock, and cargo jumps/sales, do not count.
+            s=append(line("Undocked",3),dock("Other","A",56,4),buy("platinum",100,56,5),
+                     line("MarketSell",6,Type="Platinum",Count=10,MarketID=56))
+            self.assertEqual(ws.view(s,1,1)["progress"]["purchased"],85)
+            s=append(line("Undocked",7),dock("Beta","B",57,8),buy("platinum",200,57,9))
+            self.assertEqual(ws.view(s,1,1)["progress"]["counts"],[[25,60],[50]])
+            projection=ws.hud_view(s,1,1)
+            self.assertEqual(projection["firstLoadTotal"],15)
+            self.assertEqual(projection["rows"],[{"commodity":"Platinum","tons":15}])
+            self.assertIn("Alpha",projection["origin"])
+            # A malformed record forces review, without losing prior purchases.
+            s=append(b"invalid json\n",dock("Alpha","A",55,10))
+            v=ws.view(s,1,1)["progress"]
+            self.assertEqual((v["status"],v["purchased"],v["canResume"]),("review",135,True))
+            clock[0]=now+timedelta(seconds=11)
+            self.assertTrue(ws.request("logistics_resume",s,1,1,lambda:None))
+            s=append(buy("platinum",20,55,12))
+            v=ws.view(s,1,1)["progress"]
+            self.assertEqual((v["status"],v["purchased"],v["remaining"]),("complete",150,0))
+            self.assertIn("return",ws.hud_view(s,1,1)["origin"])
+            self.assertIsNone(ws.hud_view(s,1,1)["observation"])
+            self.assertTrue(ws.request("logistics_clear",s,1,1,lambda:None))
+            self.assertNotIn("progress",ws.view(s,1,1))
+
+    def test_pickup_stream_bounds(self):
+        now=NOW-timedelta(seconds=10)
+        brief=pickup_example()
+        collector=PickupJournal()
+        initial=snapshot()
+        def event(kind,**fields):
+            return {"event":kind,"timestamp":iso(now+timedelta(seconds=1)),**fields}
+        collector.observe(event("Docked",StarSystem="A",StationName="Alpha",MarketID=55,SystemAddress=155),
+                          "Synthetic Commander",1,True,False,NOW)
+        initial["pickupJournal"]=collector.view(True)
+        ws=LogisticsWorkspace(lambda:now)
+        self.assertTrue(ws.request("logistics_preview",initial,1,1,lambda:json.dumps(brief)))
+        self.assertTrue(ws.request("logistics_apply",initial,1,1,lambda:None))
+        for _ in range(MAX_EVENTS+1):
+            collector.observe(event("MarketBuy",Type="platinum",Count=1,MarketID=55),
+                              "Synthetic Commander",1,True,True,NOW)
+        initial["pickupJournal"]=collector.view(True)
+        v=ws.view(initial,1,1)["progress"]
+        self.assertEqual((v["status"],v["purchased"]),("review",0))
+        self.assertEqual(len(initial["pickupJournal"]["events"]),MAX_EVENTS)
+        self.assertTrue(ws.request("logistics_resume",initial,1,1,lambda:None))
+        epoch=collector.epoch
+        collector.observe(event("MarketBuy",Type="platinum",Count=20,MarketID=99),
+                          "Synthetic Commander",1,True,True,NOW)
+        self.assertNotEqual(collector.epoch,epoch)
+        initial["pickupJournal"]=collector.view(True)
+        self.assertEqual(ws.view(initial,1,1)["progress"]["status"],"review")
+        # Replay, changes of identity, missing ship and an unknown dock must
+        # never create counted evidence.
+        for owner,ship,main,append,market in [("Other",1,True,True,55),("Other",2,True,True,55),
+                ("Other",2,True,False,55),("Other",2,False,True,55)]:
+            collector.observe(event("MarketBuy",Type="platinum",Count=10,MarketID=market),owner,ship,main,append,NOW)
+            self.assertEqual(collector.sequence,0)
 
     def test_cargo_observation(self):
         s=snapshot(); brief=example()
@@ -285,6 +388,18 @@ def browser_test():
             expect(deck.locator("#logistics-pickup-heading")).to_have_text("Pickup grouping — order not optimized")
             action("apply","logistics_apply")
             expect(deck.locator("#logistics-plan-metrics")).to_contain_text("Quantity per trip")
+            expect(deck.locator("#logistics-pickup-status")).to_have_text("Tracking not armed")
+            s["pickupJournal"]={"epoch":"synthetic","seq":0,"ship":1,"events":[],"dock":{"station":"alpha","system":"a"}}
+            send();expect(deck.locator("#logistics-resume")).to_be_visible()
+            workspace.clock=lambda:datetime.now(timezone.utc)-timedelta(seconds=2)
+            action("resume","logistics_resume")
+            expect(deck.locator("#logistics-pickup-status")).to_have_text("Tracking journal purchases")
+            expect(deck.locator("#logistics-pickup-stops")).to_contain_text("Docked here")
+            s["pickupJournal"]["seq"]=1
+            s["pickupJournal"]["events"]=[{"seq":1,"station":"alpha","system":"a","commodity":"platinum","tons":40,
+                                              "at":iso(datetime.now(timezone.utc))}]
+            send();expect(deck.locator("#logistics-pickup-note")).to_contain_text("40 t recorded")
+            expect(deck.locator("#logistics-pickup-stops")).to_contain_text("40 / 100 t")
             expect(deck.locator("#logistics-path")).to_contain_text("Return / unload system")
             assert deck.evaluate("document.documentElement.scrollWidth<=document.documentElement.clientWidth+2")
             action("clear","logistics_clear");expect(deck.locator("#logistics-plan")).to_be_hidden()
