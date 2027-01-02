@@ -23,7 +23,7 @@ const profileIndex=html.indexOf('class="profiles"');
 const drawerIndex=html.indexOf('id="overlayOptions"');
 const navIndex=html.indexOf('<section id="navigationPanel"');
 assert.ok(profileIndex>=0&&profileIndex<drawerIndex&&drawerIndex<navIndex,
-  'Overlay Options must appear immediately below profile buttons, before content');
+  'Overlay Options remains near profile controls, before activity content');
 const drawer=html.slice(drawerIndex,navIndex);
 assert.match(drawer,/<summary class="overlay-options-button">/);
 assert.match(drawer,/OVERLAY OPTIONS/);
@@ -85,7 +85,26 @@ for(const id of combatIds){
 assert.ok(html.indexOf('id="hudNotesCard"')>html.indexOf('<section id="surfacePanel"'));
 assert.equal((html.match(/id="hudNotes"/g)||[]).length,1);
 assert.ok(combat.includes('LIVE TRADE PROFIT DIAGNOSTICS')&&combat.includes('id="combatTradeCard"'));
-assert.match(combat,/<nav class="profile-jumps"/);
+const taskIndex=html.indexOf('id="flightTaskNav"');
+const sharedIndex=html.indexOf('id="flightSharedNav"');
+assert.ok(profileIndex<taskIndex&&taskIndex<sharedIndex&&sharedIndex<drawerIndex);
+for(const [group,targets] of Object.entries({
+  Combat:['combatEngagement','combatShip','combatLogistics','combatSquadron','hudNotesCard'],
+  Exploration:['explorationExpedition','explorationSystem','explorationDiscoveries','explorationSources','hudNotesCard'],
+  Navigation:['routePlotCard','routeDirectorCard','carrierRoutePlanner','scoutNetworkCard','hudNotesCard'],
+  Surface:['surfacePositionCard','miningLocationsCard','reportDepositCard','depositReviewCard','miningBrowserCard','hudNotesCard'],
+  Onfoot:['footStatusCard','footEquipmentCard','footBackpackCard','footMissionsCard','hudNotesCard']
+})){
+ const start=html.indexOf('id="flightJumps'+group+'"');
+ assert.ok(taskIndex<start&&start<sharedIndex);
+ const chunk=html.slice(start,html.indexOf('</div>',start));
+ assert.deepEqual([...chunk.matchAll(/data-profile-jump="([^"]+)"/g)].map(r=>r[1]),targets);
+ for(const id of targets)assert.equal((html.match(new RegExp('id="'+id+'"','g'))||[]).length,1);
+}
+for(const id of ['personalBookmarksOptions','squadBookmarksOptions','coordinateNavigationOptions']){
+ assert.ok(html.indexOf('id="'+id+'"')>html.indexOf('<section id="surfacePanel"'));
+ assert.match(html.slice(sharedIndex,drawerIndex),new RegExp('data-profile-jump="'+id+'" aria-controls="'+id+'"'));
+}
 assert.match(html,/data-profile-jump="combatLogistics"/);
 assert.match(html,/target\.scrollIntoView\(/);
 assert.match(html,/\.profile-group-grid\{display:grid;grid-template-columns:repeat\(2,minmax\(0,1fr\)\)/);

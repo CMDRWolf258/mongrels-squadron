@@ -124,6 +124,7 @@ with TemporaryDirectory() as tmp:
             assert page.locator("#overlayOptions").evaluate("(e)=>!e.open")
             assert store.data["profile"]=="combat"
             assert page.locator("[data-profile][aria-pressed=true]").get_attribute("id")=="combatButton"
+            assert page.locator("#flightJumpsCombat").is_visible() and page.locator("#flightJumpsSurface").is_hidden()
             page.unroute("**/api/profile")
             # Preserve explicit incompleteness on the pilot's status control,
             # while moving the full explanation into one-tap diagnostics.
@@ -146,6 +147,29 @@ with TemporaryDirectory() as tmp:
             assert page.locator("#axEquipmentCard").is_hidden()
             assert page.locator("#explorationPanel .profile-group-grid > .card").evaluate_all("(els)=>els.map(e=>e.id)") == EXPLORATION
 
+            def shortcuts(name):
+                group="combat" if name=="ax" else name
+                root=page.locator("#flightTaskNav .flight-task-jumps:visible")
+                assert root.count()==1 and root.get_attribute("id")=="flightJumps"+group.title()
+                assert page.locator("#flightTaskNav").bounding_box()["y"] < page.locator("#overlayOptions").bounding_box()["y"]
+                for button in root.locator("button").all():
+                    assert button.evaluate("n=>n.getBoundingClientRect().height>=44 && n.scrollWidth<=n.clientWidth+1")
+                    dest=button.get_attribute("aria-controls")
+                    assert dest==button.get_attribute("data-profile-jump") and page.locator("#"+dest).is_visible()
+                assert page.locator("#flightSharedNav button").count()==3
+                assert page.locator("#flightSharedNav button").evaluate_all("(els)=>els.every(n=>n.getBoundingClientRect().height>=44&&n.scrollWidth<=n.clientWidth+1)")
+
+            def jump(target,shared=False):
+                area="#flightSharedNav" if shared else "#flightTaskNav"
+                url=page.url
+                before=store.data["profile"];before_layout=app.layout_snapshot()
+                page.locator(area+' [data-profile-jump="'+target+'"]:visible').tap()
+                assert page.url==url and store.data["profile"]==before and app.layout_snapshot()==before_layout
+                if shared:
+                    assert page.locator("#"+target).evaluate("n=>n.open && document.activeElement===n.querySelector('summary')")
+                else:
+                    assert page.evaluate("document.activeElement.id")==target
+
             def profile(name):
                 page.locator(f"#{name}Button").click()
                 page.wait_for_function("(p)=>document.getElementById(p+'Button').classList.contains('active')", arg=name)
@@ -159,6 +183,7 @@ with TemporaryDirectory() as tmp:
                 assert page.locator("#ravenCartPanel").is_visible() == (name == "combat")
                 assert page.locator("#commoditySourcingPanel").is_visible() == (name == "combat")
                 assert page.locator("#hudNotesCard").is_visible()
+                shortcuts(name)
 
             def responsive(ids, width):
                 dimensions=page.evaluate("({scroll:document.documentElement.scrollWidth, viewport:document.documentElement.clientWidth})")
@@ -189,7 +214,7 @@ with TemporaryDirectory() as tmp:
                 # Navigation shortcut scrolls to the existing card, never changes
                 # the paired URL or overlay settings, and supports keyboard focus.
                 before_url = page.url
-                page.locator('#combatPanel [data-profile-jump="combatLogistics"]').click()
+                jump("combatLogistics")
                 assert page.url == before_url
                 assert page.evaluate("document.activeElement.id") == "combatLogistics"
                 page.locator("#hudNotes").fill("Unsaved layout test note")
@@ -242,8 +267,15 @@ with TemporaryDirectory() as tmp:
                     detail.locator("summary").first.click()
                 profile("navigation")
                 assert page.locator("#routeDirectorCard").is_visible()
+                jump("routeDirectorCard")
+                if width==768:
+                    for target in ("personalBookmarksOptions","squadBookmarksOptions","coordinateNavigationOptions"):
+                        jump(target,True)
+                        page.locator("#"+target+" summary").first.click()
+                    assert page.locator("#hudNotes").input_value()=="Unsaved layout test note"
                 profile("surface")
                 assert page.locator("#miningBrowserCard").is_visible()
+                jump("reportDepositCard")
                 assert app.layout_snapshot() == layout, "Profile controller changed overlay preferences"
             # Exercise the actual AX card on all tablet/phone widths using the
             # same projection as the Advanced candidate. Preserve the above
@@ -270,6 +302,9 @@ with TemporaryDirectory() as tmp:
             assert page.locator("#axHardpoints").inner_text()=="Not observed"
             for width in WIDTHS:
                 page.set_viewport_size({"width":width,"height":1024})
+                shortcuts("ax")
+                assert "AX equipment" in page.locator("#combatEngagementJump").inner_text()
+                jump("combatEngagement")
                 card=page.locator("#axEquipmentCard")
                 assert card.is_visible() and card.evaluate("(e)=>e.scrollWidth<=e.clientWidth+1")
                 assert page.evaluate("document.documentElement.scrollWidth<=document.documentElement.clientWidth+1")
@@ -309,6 +344,8 @@ with TemporaryDirectory() as tmp:
             assert page.locator("#onfootPanel .profile-group-grid > .card").evaluate_all("(els)=>els.map(e=>e.id)")==["footStatusCard","footEquipmentCard","footBackpackCard","footMissionsCard"]
             for width in WIDTHS:
                 page.set_viewport_size({"width":width,"height":1024})
+                shortcuts("onfoot")
+                jump("footMissionsCard")
                 assert page.evaluate("document.documentElement.scrollWidth<=document.documentElement.clientWidth+1")
                 for id in ("footStatusCard","footEquipmentCard","footBackpackCard","footMissionsCard"):
                     card=page.locator("#"+id)

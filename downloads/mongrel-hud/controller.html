@@ -669,6 +669,12 @@ main.intel-wide>#intelTab{min-height:0;flex:1;overflow-y:auto;overflow-x:hidden;
 .profile-dashboard{display:block;min-width:0}
 .profile-jumps{display:flex;flex-wrap:wrap;gap:7px;margin:6px 0 20px}
 .profile-jumps button{flex:1 1 auto;min-width:0;min-height:44px;padding:7px 11px;border:1px solid #345362;border-radius:8px;background:#0c202b;color:#c1dce5;font-size:.8rem;font-weight:750;cursor:pointer;touch-action:manipulation}
+#flightTaskNav .profile-jumps{margin:6px 0}
+#flightSharedNav{margin:4px 0 10px}
+#flightSharedNav button{background:#091a23;color:var(--muted);font-weight:650}
+.flight-task-jumps[hidden]{display:none!important}
+#hudTab [tabindex="-1"]:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+#flightSharedNav button:focus-visible{color:var(--text)}
 .profile-jumps button:hover,.profile-jumps button:focus-visible{border-color:var(--accent);color:#e3faff;background:#153543}
 .profile-group{margin:0 0 24px;scroll-margin-top:14px;min-width:0}
 .profile-group:focus-visible,#hudNotesCard:focus-visible{outline:2px solid var(--accent);outline-offset:5px;border-radius:10px}
@@ -1121,6 +1127,26 @@ main.intel-wide>#intelTab{min-height:0;flex:1;overflow-y:auto;overflow-x:hidden;
   <section id="hudTab">
     <div class="profiles" role="group" aria-label="Flight deck profile"><button id="combatButton" data-profile="combat" aria-pressed="false">COMBAT</button><button id="surfaceButton" data-profile="surface" aria-pressed="false">SURFACE MINING</button><button id="navigationButton" data-profile="navigation" aria-pressed="false">NAVIGATION</button><button id="explorationButton" data-profile="exploration" aria-pressed="false">EXPLORATION</button><button id="axButton" data-profile="ax" aria-pressed="false">AX</button><button id="onfootButton" data-profile="onfoot" aria-pressed="false">ON FOOT</button></div>
     <div id="profileNotice" role="status" aria-live="polite"></div>
+  <nav id="flightTaskNav" aria-label="Current profile shortcuts">
+    <div class="profile-jumps flight-task-jumps" id="flightJumpsCombat">
+      <button type="button" id="combatEngagementJump" data-profile-jump="combatEngagement" aria-controls="combatEngagement">Targets & bounties</button><button type="button" data-profile-jump="combatShip" aria-controls="combatShip">Ship & cargo</button><button type="button" data-profile-jump="combatLogistics" aria-controls="combatLogistics">Logistics</button><button type="button" data-profile-jump="combatSquadron" aria-controls="combatSquadron">Squadron</button><button type="button" data-profile-jump="hudNotesCard" aria-controls="hudNotesCard">Notes</button>
+    </div>
+    <div class="profile-jumps flight-task-jumps" id="flightJumpsExploration" hidden>
+      <button type="button" data-profile-jump="explorationExpedition" aria-controls="explorationExpedition">Expedition</button><button type="button" data-profile-jump="explorationSystem" aria-controls="explorationSystem">System targets & biology</button><button type="button" data-profile-jump="explorationDiscoveries" aria-controls="explorationDiscoveries">Discoveries</button><button type="button" data-profile-jump="explorationSources" aria-controls="explorationSources">Data & calibration</button><button type="button" data-profile-jump="hudNotesCard" aria-controls="hudNotesCard">Notes</button>
+    </div>
+    <div class="profile-jumps flight-task-jumps" id="flightJumpsNavigation" hidden>
+      <button type="button" data-profile-jump="routePlotCard" aria-controls="routePlotCard">Plot route</button><button type="button" data-profile-jump="routeDirectorCard" aria-controls="routeDirectorCard">Flight plan</button><button type="button" data-profile-jump="carrierRoutePlanner" aria-controls="carrierRoutePlanner">Carrier plan</button><button type="button" data-profile-jump="scoutNetworkCard" aria-controls="scoutNetworkCard">Scout jobs</button><button type="button" data-profile-jump="hudNotesCard" aria-controls="hudNotesCard">Notes</button>
+    </div>
+    <div class="profile-jumps flight-task-jumps" id="flightJumpsSurface" hidden>
+      <button type="button" data-profile-jump="surfacePositionCard" aria-controls="surfacePositionCard">Position</button><button type="button" data-profile-jump="miningLocationsCard" aria-controls="miningLocationsCard">Mining sites</button><button type="button" data-profile-jump="reportDepositCard" aria-controls="reportDepositCard">Report deposit</button><button type="button" data-profile-jump="depositReviewCard" aria-controls="depositReviewCard">Review</button><button type="button" data-profile-jump="miningBrowserCard" aria-controls="miningBrowserCard">Database</button><button type="button" data-profile-jump="hudNotesCard" aria-controls="hudNotesCard">Notes</button>
+    </div>
+    <div class="profile-jumps flight-task-jumps" id="flightJumpsOnfoot" hidden>
+      <button type="button" data-profile-jump="footStatusCard" aria-controls="footStatusCard">Suit status</button><button type="button" data-profile-jump="footEquipmentCard" aria-controls="footEquipmentCard">Equipment</button><button type="button" data-profile-jump="footBackpackCard" aria-controls="footBackpackCard">Backpack</button><button type="button" data-profile-jump="footMissionsCard" aria-controls="footMissionsCard">Missions</button><button type="button" data-profile-jump="hudNotesCard" aria-controls="hudNotesCard">Notes</button>
+    </div>
+  </nav>
+  <nav class="profile-jumps" id="flightSharedNav" aria-label="Shared flight tools">
+    <button type="button" data-profile-jump="personalBookmarksOptions" aria-controls="personalBookmarksOptions">Personal bookmarks</button><button type="button" data-profile-jump="squadBookmarksOptions" aria-controls="squadBookmarksOptions">Squad bookmarks</button><button type="button" data-profile-jump="coordinateNavigationOptions" aria-controls="coordinateNavigationOptions">Surface navigation</button>
+  </nav>
 
   <details class="overlay-options" id="overlayOptions">
     <summary class="overlay-options-button">
@@ -1199,105 +1225,11 @@ main.intel-wide>#intelTab{min-height:0;flex:1;overflow-y:auto;overflow-x:hidden;
     <div class="overlay-options-content card" id="pickupBody"></div>
   </details>
 
-  <details class="overlay-options" id="personalBookmarksOptions">
-    <summary class="overlay-options-button"><span><span class="overlay-options-title">PERSONAL BOOKMARKS</span><span class="overlay-options-subtitle">Systems · Bodies · Private library</span></span></summary>
-    <div class="overlay-options-content"><div class="card">
-      <div class="status" id="bookmarkStatus" role="status">Connect Scout to browse your private bookmarks.</div>
-      <div class="route-plot">
-        <div><label for="bookmarkQuery">Search bookmarks</label><input type="search" id="bookmarkQuery" maxlength="160" placeholder="Name, system, category or notes" autocomplete="off"></div>
-        <button type="button" id="bookmarkSearch">SEARCH</button>
-      </div>
-      <div class="ship-route-settings">
-        <div><label for="bookmarkKind">Location type</label><select id="bookmarkKind"><option value="">All locations</option><option>System</option><option>Body</option></select></div>
-        <div><label><input type="checkbox" id="bookmarkFavorites"> Favorites only</label></div>
-      </div>
-      <label for="bookmarkRows">Saved locations</label><select id="bookmarkRows"><option value="">Choose a bookmark</option></select>
-      <div class="layout-hint" id="bookmarkPage"></div>
-      <div class="layout-actions"><button type="button" id="bookmarkPrev">PREVIOUS</button><button type="button" id="bookmarkNext">NEXT</button><button type="button" id="bookmarkRefresh">REFRESH</button></div>
-      <div class="status" id="bookmarkDetails" style="white-space:pre-wrap"></div>
-      <div class="layout-actions"><button type="button" id="bookmarkShip">USE SHIP ROUTE</button><button type="button" id="bookmarkCarrier">USE CARRIER ROUTE</button><button type="button" id="bookmarkSurface">SURFACE DESTINATIONS</button></div>
-      <div class="layout-actions"><button type="button" id="bookmarkNew">NEW</button><button type="button" id="bookmarkEdit">EDIT</button><button type="button" id="bookmarkDelete">DELETE</button><button type="button" id="bookmarkShare">SHARE SELECTED</button></div>
-      <div id="bookmarkEditor" hidden>
-        <h3 id="bookmarkEditorTitle">New bookmark</h3>
-        <label for="bookmarkSystem">System</label><input id="bookmarkSystem" maxlength="160" autocomplete="off" spellcheck="false">
-        <button type="button" id="bookmarkCurrent">USE CURRENT SYSTEM</button>
-        <label for="bookmarkBody">Full body name (optional)</label><input id="bookmarkBody" maxlength="160" autocomplete="off" spellcheck="false">
-        <label for="bookmarkName">Name (optional)</label><input id="bookmarkName" maxlength="160">
-        <label for="bookmarkCategory">Category</label><input id="bookmarkCategory" maxlength="40" list="bookmarkCategories" value="General"><datalist id="bookmarkCategories"><option value="General"><option value="Mining"><option value="Exploration"><option value="Exobiology"><option value="Colonization"><option value="Scenic"><option value="Canyon"><option value="Racing"><option value="Engineering"><option value="Other"></datalist>
-        <label for="bookmarkNotes">Notes</label><textarea id="bookmarkNotes" maxlength="1000" rows="3"></textarea>
-        <label><input type="checkbox" id="bookmarkFavorite"> Favorite</label>
-        <div class="layout-actions"><button type="button" id="bookmarkSave">SAVE BOOKMARK</button><button type="button" id="bookmarkCancel">CANCEL</button></div>
-      </div>
-    </div></div>
-  </details>
 
-  <details class="overlay-options" id="squadBookmarksOptions">
-    <summary class="overlay-options-button"><span><span class="overlay-options-title">SQUAD BOOKMARKS</span><span class="overlay-options-subtitle">Member library · Shared systems and bodies</span></span></summary>
-    <div class="overlay-options-content"><div class="card">
-      <div class="status" id="squadBookmarkStatus" role="status">Connect Scout and refresh to verify squad membership.</div>
-      <div class="route-plot"><div><label for="squadBookmarkQuery">Search squad bookmarks</label><input type="search" id="squadBookmarkQuery" maxlength="160" placeholder="Name, system, category or notes" autocomplete="off"></div><button type="button" id="squadBookmarkSearch">SEARCH / REFRESH</button></div>
-      <div class="ship-route-settings">
-        <div><label for="squadBookmarkKind">Location type</label><select id="squadBookmarkKind"><option value="">All locations</option><option value="system">System</option><option value="body">Body</option></select></div>
-        <div><label for="squadBookmarkCategory">Category filter</label><input id="squadBookmarkCategory" maxlength="40" placeholder="All categories" list="bookmarkCategories"></div>
-      </div>
-      <label for="squadBookmarkRows">Shared locations</label><select id="squadBookmarkRows"><option value="">Choose a shared bookmark</option></select>
-      <div class="layout-hint" id="squadBookmarkPage"></div>
-      <div class="layout-actions"><button type="button" id="squadBookmarkPrev">PREVIOUS</button><button type="button" id="squadBookmarkNext">NEXT</button></div>
-      <div class="status" id="squadBookmarkDetails" style="white-space:pre-wrap"></div>
-      <div class="layout-actions"><button type="button" id="squadBookmarkCopy">SAVE PERSONAL COPY</button><button type="button" id="squadBookmarkShip">USE SHIP ROUTE</button><button type="button" id="squadBookmarkCarrier">USE CARRIER ROUTE</button></div>
-      <div class="layout-actions"><button type="button" id="squadBookmarkEdit">EDIT SHARED</button><button type="button" id="squadBookmarkDelete">DELETE SHARED</button></div>
-      <div id="squadBookmarkEditor" hidden>
-        <h3 id="squadBookmarkEditorTitle">Review squad sharing</h3>
-        <div class="status" id="squadBookmarkLocation"></div>
-        <label for="squadBookmarkName">Shared name</label><input id="squadBookmarkName" maxlength="160">
-        <label for="squadBookmarkEditCategory">Shared category</label><input id="squadBookmarkEditCategory" maxlength="40" list="bookmarkCategories">
-        <label for="squadBookmarkNotes">Shared notes</label><textarea id="squadBookmarkNotes" maxlength="1000" rows="3"></textarea>
-        <label id="squadBookmarkIdentityLabel"><input type="checkbox" id="squadBookmarkIdentity"> Include saved system address, body ID and galaxy coordinates</label>
-        <div class="layout-hint">Everyone in the squad can read shared fields. Private notes and favorites are not included.</div>
-        <div class="layout-actions"><button type="button" id="squadBookmarkSave">SHARE WITH SQUAD</button><button type="button" id="squadBookmarkCancel">CANCEL</button></div>
-      </div>
-    </div></div>
-  </details>
-
-  <details class="overlay-options" id="coordinateNavigationOptions">
-    <summary class="overlay-options-button"><span><span class="overlay-options-title">SURFACE NAVIGATION</span><span class="overlay-options-subtitle">Coordinate target · Bearing · Distance</span></span></summary>
-    <div class="overlay-options-content">
-  <div class="card" id="coordinateNavigationCard">
-    <div class="status" id="coordinateBody">Waiting for a verified surface position.</div>
-    <div class="layout-hint">Choose a coordinate on your current body. The dedicated Surface Navigation overlay provides bearing, direction and surface distance. Set a temporary target, or save a destination privately for reuse.</div>
-    <label for="coordinateName">Destination name (optional)</label><input id="coordinateName" type="text" maxlength="80" placeholder="Landing site, canyon, point of interest">
-    <div class="ship-route-settings">
-      <div><label for="coordinateLat">Latitude (−90 to 90)</label><input id="coordinateLat" type="number" min="-90" max="90" step="any" inputmode="decimal" placeholder="0.0000"></div>
-      <div><label for="coordinateLon">Longitude (−180 to 180)</label><input id="coordinateLon" type="number" min="-180" max="180" step="any" inputmode="decimal" placeholder="0.0000"></div>
-      <div><label for="coordinateRadius">Arrival range (m)</label><input id="coordinateRadius" type="number" min="1" max="10000" step="1" value="25" inputmode="numeric"></div>
-    </div>
-    <div id="coordinateSavedFields" hidden>
-      <div class="ship-route-settings">
-        <div><label for="coordinateCategory">Category</label><select id="coordinateCategory"><option>General</option><option>Mining</option><option>Exploration</option><option>Scenic</option><option>Colonization</option><option>Canyon</option><option>Landing site</option><option>Racing</option></select></div>
-        <div><label for="coordinateNotes">Notes (optional)</label><input id="coordinateNotes" type="text" maxlength="500"></div>
-        <div><label><input type="checkbox" id="coordinateFavorite"> Favorite</label></div>
-      </div>
-      <div class="layout-actions"><button type="button" id="coordinateSave" disabled>SAVE DESTINATION</button></div>
-      <div class="layout-hint" id="coordinateEditStatus"></div>
-    </div>
-    <div class="layout-actions"><button type="button" id="coordinateSet" disabled>SET SURFACE TARGET</button><button type="button" id="coordinateReset">RESET FORM</button><button type="button" id="coordinateClear" disabled>CLEAR TARGET</button></div>
-    <div class="status" id="coordinateTarget">No surface target selected.</div>
-    <div id="coordinateSavedList" hidden>
-      <label for="coordinateSaved">Saved destinations (private)</label>
-      <div class="layout-hint" id="coordinateBookmarkNotice" hidden></div><button type="button" id="coordinateBookmarkClear" hidden>SHOW ALL DESTINATIONS</button>
-      <select id="coordinateSaved"><option value="">Choose a destination</option></select>
-      <div class="layout-hint" id="coordinateSavedInfo"></div>
-      <div class="layout-actions"><button type="button" id="coordinateSelect" disabled>NAVIGATE</button><button type="button" id="coordinateEdit" disabled>EDIT</button><button type="button" id="coordinateDelete" disabled>DELETE</button><button type="button" id="coordinateRefresh" disabled>REFRESH</button></div>
-    </div>
-    <div class="layout-hint" id="coordinateNotice" role="status"></div>
-  </div>
-    </div>
-  </details>
-  <!-- SURFACE_NAVIGATION_CARD_END -->
 
   <section id="navigationPanel" class="hidden">
   <p class="layout-hint">Copy a system name on your PC (Ctrl+C), then tap PASTE FROM PC beside a route field. The paired HUD reads the Windows clipboard only when tapped.</p>
-  <div class="card">
+  <div class="card" id="routePlotCard" tabindex="-1">
     <h2>PLOT A ROUTE</h2>
     <div class="layout-hint">Uses Leaf on the Wind's latest Scout location and current ship range. Plotting never starts navigation or changes the PC clipboard.</div>
     <div class="ship-route-settings">
@@ -1312,7 +1244,7 @@ main.intel-wide>#intelTab{min-height:0;flex:1;overflow-y:auto;overflow-x:hidden;
     <div class="layout-hint" id="routePlotStatus">Plot a new route or load a previously completed route below.</div>
   </div>
 
-  <div class="card" id="routeDirectorCard">
+  <div class="card" id="routeDirectorCard" tabindex="-1">
     <h2>ROUTE DIRECTOR</h2>
     <p class="layout-hint">Admin only · select a calculated neutron route, then deliberately start or stop automatic next-waypoint copying on Serenity. Elite still plots normal jumps between waypoints.</p>
     <label for="routeJobId">Route ID (leave blank to load latest calculated route)</label>
@@ -1331,7 +1263,7 @@ main.intel-wide>#intelTab{min-height:0;flex:1;overflow-y:auto;overflow-x:hidden;
     <div class="route-manifest" id="routeManifest"><div class="layout-hint" style="padding:12px">Load a route to view its full waypoint sequence.</div></div>
     <div class="layout-hint">N = neutron system · F = scheduled fuel stop (future fuel-aware plotting) · Intervening ordinary jumps do not advance this list.</div>
   </div>
-  <div class="card" id="carrierRoutePlanner">
+  <div class="card" id="carrierRoutePlanner" tabindex="-1">
     <h2>FLEET CARRIER ROUTE PLOTTER · SPANSH</h2>
     <p class="layout-hint">Carrier location is independent of your ship. Enter the carrier's actual departure system. Planning and result checks do not schedule jumps or change the Route Director/clipboard.</p>
     <div class="carrier-route-locations">
@@ -1369,7 +1301,7 @@ main.intel-wide>#intelTab{min-height:0;flex:1;overflow-y:auto;overflow-x:hidden;
     <div class="route-manifest" id="carrierRouteManifest"><div class="layout-hint" style="padding:12px">Plot a carrier route, then select CHECK / LOAD RESULT to display its jumps.</div></div>
     <p class="layout-hint">Fuel, restock and mining information are estimates, not verified live supply. Confirm your in-game fuel and carrier jump availability. Carrier jumps are never scheduled automatically.</p>
   </div>
-  <div class="card">
+  <div class="card" id="scoutNetworkCard" tabindex="-1">
     <div class="top"><h2>SCOUT NETWORK</h2><a href="https://mongrels-squadron.pages.dev/scout-jobs/" target="_blank" rel="noopener noreferrer">Open full Scout Board ↗</a></div>
     <div class="layout-hint">Live paid scouting jobs from the existing Scout feed. No extra background requests.</div>
     <div class="status" id="scoutNetworkStatus">Waiting for Scout Network…</div>
@@ -1379,7 +1311,6 @@ main.intel-wide>#intelTab{min-height:0;flex:1;overflow-y:auto;overflow-x:hidden;
   </section>
 
   <section id="explorationPanel" class="hidden profile-dashboard">
-    <nav class="profile-jumps" aria-label="Jump to section"><button type="button" data-profile-jump="explorationExpedition" aria-controls="explorationExpedition">Expedition</button><button type="button" data-profile-jump="explorationSystem" aria-controls="explorationSystem">System targets & biology</button><button type="button" data-profile-jump="explorationDiscoveries" aria-controls="explorationDiscoveries">Discoveries</button><button type="button" data-profile-jump="explorationSources" aria-controls="explorationSources">Data & calibration</button><button type="button" data-profile-jump="hudNotesCard" aria-controls="hudNotesCard">Notes</button></nav>
     <section class="profile-group" id="explorationExpedition" aria-label="Expedition" tabindex="-1">
       <div class="profile-group-grid">
         <div class="card profile-wide profile-primary" id="surveyorExpeditionCard">
@@ -1488,7 +1419,7 @@ main.intel-wide>#intelTab{min-height:0;flex:1;overflow-y:auto;overflow-x:hidden;
 
   <section id="onfootPanel" class="hidden profile-dashboard">
     <div class="profile-group-grid">
-      <div id="footStatusCard" class="card profile-primary">
+      <div id="footStatusCard" tabindex="-1" class="card profile-primary">
         <div class="top"><h2>ON-FOOT STATUS</h2><button class="action compact-action" id="footStatusOptions" type="button">OVERLAY OPTIONS</button></div>
         <div class="big" id="footContext">Waiting for Scout</div>
         <div id="footVitalsDetails" class="hidden">
@@ -1508,13 +1439,13 @@ main.intel-wide>#intelTab{min-height:0;flex:1;overflow-y:auto;overflow-x:hidden;
         <div class="row"><span>Danger</span><strong id="footDanger">—</strong></div>
         <div class="row"><span>Observation age</span><strong id="footAge">—</strong></div>
       </div>
-      <div id="footEquipmentCard" class="card profile-primary">
+      <div id="footEquipmentCard" tabindex="-1" class="card profile-primary">
         <div class="top"><h2>ON-FOOT EQUIPMENT</h2><button class="action compact-action" id="footEquipmentOptions" type="button">OVERLAY OPTIONS</button></div>
         <div class="big" id="footLoadout">Waiting for loadout</div>
         <div class="status" id="footEquipmentStatus">Awaiting verified active equipment.</div>
         <div class="foot-equipment" id="footEquipmentRows"></div>
       </div>
-      <div id="footBackpackCard" class="card profile-wide profile-primary">
+      <div id="footBackpackCard" tabindex="-1" class="card profile-wide profile-primary">
         <div class="top"><h2>ON-FOOT BACKPACK</h2><button class="action compact-action" id="footBackpackOptions" type="button">OVERLAY OPTIONS</button></div>
         <div class="big" id="footBackpackTotal">Waiting for backpack</div>
         <div class="status" id="footBackpackStatus">Awaiting current carried inventory.</div>
@@ -1522,7 +1453,7 @@ main.intel-wide>#intelTab{min-height:0;flex:1;overflow-y:auto;overflow-x:hidden;
         <div id="footBackpackRows"></div>
         <div class="muted foot-inventory-note" id="footBackpackOmitted"></div>
       </div>
-      <div id="footMissionsCard" class="card profile-wide profile-primary">
+      <div id="footMissionsCard" tabindex="-1" class="card profile-wide profile-primary">
         <div class="top"><h2>ON-FOOT MISSION INTELLIGENCE</h2><button class="action compact-action" id="footMissionsOptions" type="button">OVERLAY OPTIONS</button></div>
         <div class="big" id="footMissionsTotal">Waiting for missions</div>
         <div class="status" id="footMissionsStatus">Awaiting local journal missions.</div>
@@ -1533,7 +1464,6 @@ main.intel-wide>#intelTab{min-height:0;flex:1;overflow-y:auto;overflow-x:hidden;
     </div>
   </section>
   <section id="combatPanel" class="profile-dashboard">
-    <nav class="profile-jumps" aria-label="Jump to section"><button type="button" id="combatEngagementJump" data-profile-jump="combatEngagement" aria-controls="combatEngagement">Targets & bounties</button><button type="button" data-profile-jump="combatShip" aria-controls="combatShip">Ship & cargo</button><button type="button" data-profile-jump="combatLogistics" aria-controls="combatLogistics">Logistics</button><button type="button" data-profile-jump="combatSquadron" aria-controls="combatSquadron">Squadron</button><button type="button" data-profile-jump="hudNotesCard" aria-controls="hudNotesCard">Notes</button></nav>
     <section class="profile-group" id="combatEngagement" aria-label="Combat intelligence" tabindex="-1">
       <div class="profile-group-title" id="combatEngagementHeading" aria-hidden="true">Combat intelligence</div>
       <div class="profile-group-grid">
@@ -1646,12 +1576,12 @@ main.intel-wide>#intelTab{min-height:0;flex:1;overflow-y:auto;overflow-x:hidden;
   </section>
 
   <section id="surfacePanel" class="hidden">
-    <div class="card"><h2>SURFACE POSITION</h2><div class="big" id="surfaceBody">—</div><div class="row"><span>System</span><strong id="surfaceSystem">—</strong></div><div class="row"><span>Coordinates</span><strong id="coords">—</strong></div><div class="row"><span>Selected mining location</span><strong id="activeLocation">—</strong></div><div class="row"><span>Location center</span><strong id="centerNav">—</strong></div><div class="row"><span>Selected deposit</span><strong id="activeDeposit">—</strong></div><div class="row"><span>Deposit navigation</span><strong id="depositNav">—</strong></div><div class="status" id="miningDbStatus">Mining database loading…</div></div>
+    <div class="card" id="surfacePositionCard" tabindex="-1"><h2>SURFACE POSITION</h2><div class="big" id="surfaceBody">—</div><div class="row"><span>System</span><strong id="surfaceSystem">—</strong></div><div class="row"><span>Coordinates</span><strong id="coords">—</strong></div><div class="row"><span>Selected mining location</span><strong id="activeLocation">—</strong></div><div class="row"><span>Location center</span><strong id="centerNav">—</strong></div><div class="row"><span>Selected deposit</span><strong id="activeDeposit">—</strong></div><div class="row"><span>Deposit navigation</span><strong id="depositNav">—</strong></div><div class="status" id="miningDbStatus">Mining database loading…</div></div>
 
-    <div class="card"><h2>MINING LOCATIONS ON THIS BODY</h2><p class="muted">Choose the planetary signal first. Its center and deposits are separate navigation targets.</p><div class="sites" id="miningLocations"><span class="muted">No mining locations found.</span></div></div>
+    <div class="card" id="miningLocationsCard" tabindex="-1"><h2>MINING LOCATIONS ON THIS BODY</h2><p class="muted">Choose the planetary signal first. Its center and deposits are separate navigation targets.</p><div class="sites" id="miningLocations"><span class="muted">No mining locations found.</span></div></div>
     <div class="card"><h2>SET MINING LOCATION CENTER</h2><div class="grid"><div><label for="centerSignal">Signal #</label><input id="centerSignal" type="number" min="1" max="999" placeholder="13"></div><div><label>Coordinates</label><div class="status">Captured automatically from Elite</div></div></div><button class="action" id="setCenter">SET / UPDATE CENTER</button><div class="notice" id="siteNotice"></div></div>
-    <div class="card"><h2>REPORT DEPOSIT</h2><div class="grid"><div><label for="depositCommodity">Commodity</label><select id="depositCommodity" class="mining-select"><option value="">Select commodity…</option><option value="__other">Other / not listed…</option></select><input id="depositCommodityOther" class="hidden" placeholder="Enter new commodity"></div><div><label for="depositSignal">Signal #</label><input id="depositSignal" type="number" min="1" max="999" placeholder="13"></div></div><div class="grid"><div><label for="rigs">Mining rigs</label><select id="rigs" class="mining-select"><option value="1" selected>1 rig</option><option value="2">2 rigs</option><option value="3">3 rigs</option><option value="4">4 rigs</option><option value="5">5 rigs</option><option value="6">6 rigs</option><option value="7">7+ rigs</option></select></div><div><label>Coordinates</label><div class="status">Captured automatically from Elite</div></div></div><label for="notes">Notes</label><textarea id="notes" placeholder="Deposit size, terrain, approach notes…"></textarea><label class="muted"><input type="checkbox" id="miningAutoShare"> Automatically share newly saved deposits with the squadron</label><button class="action" id="reportDeposit">SAVE DEPOSIT</button><div class="notice" id="depositNotice"></div><button type="button" id="reviewLastDeposit" class="action hidden">REVIEW FLAGGED DEPOSIT</button></div>
-    <div class="card" id="depositReviewCard">
+    <div class="card" id="reportDepositCard" tabindex="-1"><h2>REPORT DEPOSIT</h2><div class="grid"><div><label for="depositCommodity">Commodity</label><select id="depositCommodity" class="mining-select"><option value="">Select commodity…</option><option value="__other">Other / not listed…</option></select><input id="depositCommodityOther" class="hidden" placeholder="Enter new commodity"></div><div><label for="depositSignal">Signal #</label><input id="depositSignal" type="number" min="1" max="999" placeholder="13"></div></div><div class="grid"><div><label for="rigs">Mining rigs</label><select id="rigs" class="mining-select"><option value="1" selected>1 rig</option><option value="2">2 rigs</option><option value="3">3 rigs</option><option value="4">4 rigs</option><option value="5">5 rigs</option><option value="6">6 rigs</option><option value="7">7+ rigs</option></select></div><div><label>Coordinates</label><div class="status">Captured automatically from Elite</div></div></div><label for="notes">Notes</label><textarea id="notes" placeholder="Deposit size, terrain, approach notes…"></textarea><label class="muted"><input type="checkbox" id="miningAutoShare"> Automatically share newly saved deposits with the squadron</label><button class="action" id="reportDeposit">SAVE DEPOSIT</button><div class="notice" id="depositNotice"></div><button type="button" id="reviewLastDeposit" class="action hidden">REVIEW FLAGGED DEPOSIT</button></div>
+    <div class="card" id="depositReviewCard" tabindex="-1">
       <h2>DEPOSIT REVIEW</h2>
       <div class="mining-recovery-stats">
         <div><span class="muted">Local duplicate warnings</span><strong id="depositReviewLocalCount">—</strong></div>
@@ -1711,7 +1641,7 @@ main.intel-wide>#intelTab{min-height:0;flex:1;overflow-y:auto;overflow-x:hidden;
       </div>
     </div>
     <div class="card"><h2>DEPOSITS IN SELECTED LOCATION</h2><p class="muted">Tap a deposit to make it the second HUD navigation target. The location-center compass remains active at the same time.</p><div class="sites" id="sites"><span class="muted">Select a mining location first.</span></div></div>
-    <div class="card" id="miningBrowserCard">
+    <div class="card" id="miningBrowserCard" tabindex="-1">
       <h2>MINING DATABASE · SYSTEM BROWSER</h2>
       <p class="muted">Browse logged systems without changing your current compass target or report location.</p>
       <label for="browseSystemInput">System · type, paste, or select a saved system</label>
@@ -1736,6 +1666,102 @@ main.intel-wide>#intelTab{min-height:0;flex:1;overflow-y:auto;overflow-x:hidden;
       <div id="browseResults" class="mining-browser-results"></div>
     </div>
   </section>
+  <details class="overlay-options" id="personalBookmarksOptions">
+    <summary class="overlay-options-button"><span><span class="overlay-options-title">PERSONAL BOOKMARKS</span><span class="overlay-options-subtitle">Systems · Bodies · Private library</span></span></summary>
+    <div class="overlay-options-content"><div class="card">
+      <div class="status" id="bookmarkStatus" role="status">Connect Scout to browse your private bookmarks.</div>
+      <div class="route-plot">
+        <div><label for="bookmarkQuery">Search bookmarks</label><input type="search" id="bookmarkQuery" maxlength="160" placeholder="Name, system, category or notes" autocomplete="off"></div>
+        <button type="button" id="bookmarkSearch">SEARCH</button>
+      </div>
+      <div class="ship-route-settings">
+        <div><label for="bookmarkKind">Location type</label><select id="bookmarkKind"><option value="">All locations</option><option>System</option><option>Body</option></select></div>
+        <div><label><input type="checkbox" id="bookmarkFavorites"> Favorites only</label></div>
+      </div>
+      <label for="bookmarkRows">Saved locations</label><select id="bookmarkRows"><option value="">Choose a bookmark</option></select>
+      <div class="layout-hint" id="bookmarkPage"></div>
+      <div class="layout-actions"><button type="button" id="bookmarkPrev">PREVIOUS</button><button type="button" id="bookmarkNext">NEXT</button><button type="button" id="bookmarkRefresh">REFRESH</button></div>
+      <div class="status" id="bookmarkDetails" style="white-space:pre-wrap"></div>
+      <div class="layout-actions"><button type="button" id="bookmarkShip">USE SHIP ROUTE</button><button type="button" id="bookmarkCarrier">USE CARRIER ROUTE</button><button type="button" id="bookmarkSurface">SURFACE DESTINATIONS</button></div>
+      <div class="layout-actions"><button type="button" id="bookmarkNew">NEW</button><button type="button" id="bookmarkEdit">EDIT</button><button type="button" id="bookmarkDelete">DELETE</button><button type="button" id="bookmarkShare">SHARE SELECTED</button></div>
+      <div id="bookmarkEditor" hidden>
+        <h3 id="bookmarkEditorTitle">New bookmark</h3>
+        <label for="bookmarkSystem">System</label><input id="bookmarkSystem" maxlength="160" autocomplete="off" spellcheck="false">
+        <button type="button" id="bookmarkCurrent">USE CURRENT SYSTEM</button>
+        <label for="bookmarkBody">Full body name (optional)</label><input id="bookmarkBody" maxlength="160" autocomplete="off" spellcheck="false">
+        <label for="bookmarkName">Name (optional)</label><input id="bookmarkName" maxlength="160">
+        <label for="bookmarkCategory">Category</label><input id="bookmarkCategory" maxlength="40" list="bookmarkCategories" value="General"><datalist id="bookmarkCategories"><option value="General"><option value="Mining"><option value="Exploration"><option value="Exobiology"><option value="Colonization"><option value="Scenic"><option value="Canyon"><option value="Racing"><option value="Engineering"><option value="Other"></datalist>
+        <label for="bookmarkNotes">Notes</label><textarea id="bookmarkNotes" maxlength="1000" rows="3"></textarea>
+        <label><input type="checkbox" id="bookmarkFavorite"> Favorite</label>
+        <div class="layout-actions"><button type="button" id="bookmarkSave">SAVE BOOKMARK</button><button type="button" id="bookmarkCancel">CANCEL</button></div>
+      </div>
+    </div></div>
+  </details>
+
+  <details class="overlay-options" id="squadBookmarksOptions">
+    <summary class="overlay-options-button"><span><span class="overlay-options-title">SQUAD BOOKMARKS</span><span class="overlay-options-subtitle">Member library · Shared systems and bodies</span></span></summary>
+    <div class="overlay-options-content"><div class="card">
+      <div class="status" id="squadBookmarkStatus" role="status">Connect Scout and refresh to verify squad membership.</div>
+      <div class="route-plot"><div><label for="squadBookmarkQuery">Search squad bookmarks</label><input type="search" id="squadBookmarkQuery" maxlength="160" placeholder="Name, system, category or notes" autocomplete="off"></div><button type="button" id="squadBookmarkSearch">SEARCH / REFRESH</button></div>
+      <div class="ship-route-settings">
+        <div><label for="squadBookmarkKind">Location type</label><select id="squadBookmarkKind"><option value="">All locations</option><option value="system">System</option><option value="body">Body</option></select></div>
+        <div><label for="squadBookmarkCategory">Category filter</label><input id="squadBookmarkCategory" maxlength="40" placeholder="All categories" list="bookmarkCategories"></div>
+      </div>
+      <label for="squadBookmarkRows">Shared locations</label><select id="squadBookmarkRows"><option value="">Choose a shared bookmark</option></select>
+      <div class="layout-hint" id="squadBookmarkPage"></div>
+      <div class="layout-actions"><button type="button" id="squadBookmarkPrev">PREVIOUS</button><button type="button" id="squadBookmarkNext">NEXT</button></div>
+      <div class="status" id="squadBookmarkDetails" style="white-space:pre-wrap"></div>
+      <div class="layout-actions"><button type="button" id="squadBookmarkCopy">SAVE PERSONAL COPY</button><button type="button" id="squadBookmarkShip">USE SHIP ROUTE</button><button type="button" id="squadBookmarkCarrier">USE CARRIER ROUTE</button></div>
+      <div class="layout-actions"><button type="button" id="squadBookmarkEdit">EDIT SHARED</button><button type="button" id="squadBookmarkDelete">DELETE SHARED</button></div>
+      <div id="squadBookmarkEditor" hidden>
+        <h3 id="squadBookmarkEditorTitle">Review squad sharing</h3>
+        <div class="status" id="squadBookmarkLocation"></div>
+        <label for="squadBookmarkName">Shared name</label><input id="squadBookmarkName" maxlength="160">
+        <label for="squadBookmarkEditCategory">Shared category</label><input id="squadBookmarkEditCategory" maxlength="40" list="bookmarkCategories">
+        <label for="squadBookmarkNotes">Shared notes</label><textarea id="squadBookmarkNotes" maxlength="1000" rows="3"></textarea>
+        <label id="squadBookmarkIdentityLabel"><input type="checkbox" id="squadBookmarkIdentity"> Include saved system address, body ID and galaxy coordinates</label>
+        <div class="layout-hint">Everyone in the squad can read shared fields. Private notes and favorites are not included.</div>
+        <div class="layout-actions"><button type="button" id="squadBookmarkSave">SHARE WITH SQUAD</button><button type="button" id="squadBookmarkCancel">CANCEL</button></div>
+      </div>
+    </div></div>
+  </details>
+
+  <details class="overlay-options" id="coordinateNavigationOptions">
+    <summary class="overlay-options-button"><span><span class="overlay-options-title">SURFACE NAVIGATION</span><span class="overlay-options-subtitle">Coordinate target · Bearing · Distance</span></span></summary>
+    <div class="overlay-options-content">
+  <div class="card" id="coordinateNavigationCard">
+    <div class="status" id="coordinateBody">Waiting for a verified surface position.</div>
+    <div class="layout-hint">Choose a coordinate on your current body. The dedicated Surface Navigation overlay provides bearing, direction and surface distance. Set a temporary target, or save a destination privately for reuse.</div>
+    <label for="coordinateName">Destination name (optional)</label><input id="coordinateName" type="text" maxlength="80" placeholder="Landing site, canyon, point of interest">
+    <div class="ship-route-settings">
+      <div><label for="coordinateLat">Latitude (−90 to 90)</label><input id="coordinateLat" type="number" min="-90" max="90" step="any" inputmode="decimal" placeholder="0.0000"></div>
+      <div><label for="coordinateLon">Longitude (−180 to 180)</label><input id="coordinateLon" type="number" min="-180" max="180" step="any" inputmode="decimal" placeholder="0.0000"></div>
+      <div><label for="coordinateRadius">Arrival range (m)</label><input id="coordinateRadius" type="number" min="1" max="10000" step="1" value="25" inputmode="numeric"></div>
+    </div>
+    <div id="coordinateSavedFields" hidden>
+      <div class="ship-route-settings">
+        <div><label for="coordinateCategory">Category</label><select id="coordinateCategory"><option>General</option><option>Mining</option><option>Exploration</option><option>Scenic</option><option>Colonization</option><option>Canyon</option><option>Landing site</option><option>Racing</option></select></div>
+        <div><label for="coordinateNotes">Notes (optional)</label><input id="coordinateNotes" type="text" maxlength="500"></div>
+        <div><label><input type="checkbox" id="coordinateFavorite"> Favorite</label></div>
+      </div>
+      <div class="layout-actions"><button type="button" id="coordinateSave" disabled>SAVE DESTINATION</button></div>
+      <div class="layout-hint" id="coordinateEditStatus"></div>
+    </div>
+    <div class="layout-actions"><button type="button" id="coordinateSet" disabled>SET SURFACE TARGET</button><button type="button" id="coordinateReset">RESET FORM</button><button type="button" id="coordinateClear" disabled>CLEAR TARGET</button></div>
+    <div class="status" id="coordinateTarget">No surface target selected.</div>
+    <div id="coordinateSavedList" hidden>
+      <label for="coordinateSaved">Saved destinations (private)</label>
+      <div class="layout-hint" id="coordinateBookmarkNotice" hidden></div><button type="button" id="coordinateBookmarkClear" hidden>SHOW ALL DESTINATIONS</button>
+      <select id="coordinateSaved"><option value="">Choose a destination</option></select>
+      <div class="layout-hint" id="coordinateSavedInfo"></div>
+      <div class="layout-actions"><button type="button" id="coordinateSelect" disabled>NAVIGATE</button><button type="button" id="coordinateEdit" disabled>EDIT</button><button type="button" id="coordinateDelete" disabled>DELETE</button><button type="button" id="coordinateRefresh" disabled>REFRESH</button></div>
+    </div>
+    <div class="layout-hint" id="coordinateNotice" role="status"></div>
+  </div>
+    </div>
+  </details>
+  <!-- SURFACE_NAVIGATION_CARD_END -->
+
   <div id="hudNotesCard" class="card profile-notes" tabindex="-1">
     <h2>HUD NOTES</h2>
     <textarea id="hudNotes" maxlength="4000" placeholder="Reminders, coordinates, targets, things to check after the tick…"></textarea>
@@ -5438,6 +5464,13 @@ function render(){
     el("tradeLastReason").textContent=reasons[trade.reason]||String(trade.reason||"");
   }
   var profile=state.profile||"combat";
+  // Profile shortcuts reflect the confirmed selection only. No prediction,
+  // auto-switch, network read or change to a previously open tool.
+  ["combat","exploration","navigation","surface","onfoot"].forEach(function(key){
+    var node=el("flightJumps"+key.charAt(0).toUpperCase()+key.slice(1));
+    var hidden=key!==(profile==="ax"?"combat":profile);
+    if(node.hidden!==hidden)node.hidden=hidden;
+  });
   ["ravenCartPanel","commoditySourcingPanel"].forEach(id=>el(id).classList.toggle("hidden",profile!=="combat"));
   el("combatButton").classList.toggle("active",profile==="combat");el("surfaceButton").classList.toggle("active",profile==="surface");el("navigationButton").classList.toggle("active",profile==="navigation");el("explorationButton").classList.toggle("active",profile==="exploration");el("axButton").classList.toggle("active",profile==="ax");el("onfootButton").classList.toggle("active",profile==="onfoot");
   document.querySelectorAll("[data-profile]").forEach(b=>b.setAttribute("aria-pressed",String(b.getAttribute("data-profile")===profile)));
@@ -5995,9 +6028,14 @@ function selectedVoiceSettings(){return ((state&&state.voiceProfiles)||{})[curre
 async function mutateVoice(update){var key=currentVoiceCarrierKey(),change=typeof update==="function"?function(){return Object.assign({},update(),{carrierKey:key})}:Object.assign({},update,{carrierKey:key});var result=await mutate("/api/voice",change);state=state||{};state.voiceProfiles=state.voiceProfiles||{};state.voiceProfiles[key]=result.voice;state.localVoiceProfileKeys=Array.isArray(state.localVoiceProfileKeys)?state.localVoiceProfileKeys:[];if(!state.localVoiceProfileKeys.includes(key))state.localVoiceProfileKeys.push(key);return result}
 // Pairing handler is attached before optional controller initialization.
 document.querySelectorAll("[data-profile-jump]").forEach(function(b){b.onclick=function(){
-  var target=el(b.getAttribute("data-profile-jump"));if(!target)return;
+  var target=el(b.getAttribute("data-profile-jump"));if(!target||target.closest(".hidden,[hidden]"))return;
+  var focus=target;
+  if(target.tagName==="DETAILS"){
+    target.open=true;
+    focus=target.querySelector("summary")||target;
+  }
   target.scrollIntoView({block:"start",behavior:"auto"});
-  if(target.focus)target.focus({preventScroll:true});
+  if(focus.focus)focus.focus({preventScroll:true});
 }});
 var profileFeedbackSeq=0;
 document.querySelectorAll("[data-profile]").forEach(function(b){b.onclick=async function(){
