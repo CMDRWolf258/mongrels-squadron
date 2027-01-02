@@ -1898,6 +1898,65 @@ def verify_scout_personal_reservations(browser,url,size):
     print(f"Scout personal reservations passed at {size[0]}px: ownership, read-only filtering, delayed status, and refresh recovery.")
 
 
+
+def verify_reward_action_access(browser,url,size):
+    s=Scenario(browser,url,size);p=s.page
+    account=FEEDS["rewards"]
+    payments="/api/rewards/member-payments"
+    received={"id":"receipt-1","status":"payment_sent","fundingMode":"member","amountCredits":1250000,
+        "reason":"Synthetic transfer received","payerDisplayName":"Synthetic payer","kind":"colonization_job"}
+    awaiting={"id":"awaiting","status":"owed","fundingMode":"member","amountCredits":3000000,
+        "reason":"Synthetic not yet sent","kind":"colonization_job"}
+    ordinary={"id":"squad","status":"owed","amountCredits":2000000,"reason":"Synthetic squad order"}
+    sent={"id":"outgoing-sent","status":"payment_sent","amountCredits":800000,
+        "displayName":"Synthetic waiting recipient","reason":"Synthetic previously sent"}
+    owed={"id":"outgoing-owed","status":"owed","amountCredits":4000000,
+        "displayName":"Synthetic recipient","reason":"Synthetic send required"}
+    s.data[account]={"ok":True,"viewer":{"commander":"Synthetic CMDR"},
+        "entries":[ordinary,awaiting,received],"summary":{"unsettledCredits":6250000,"squadOwedCredits":2000000},
+        "payoutRequest":{"active":False},"paidHistory":{"batches":[]}}
+    s.data[payments]={"ok":True,"entries":[sent,owed],
+        "summary":{"owedCredits":4000000,"paymentSentCredits":800000,"unsettledCredits":4800000}}
+    p.goto(url+"/rewards/",wait_until="domcontentloaded")
+    expect(p.locator('[data-reward-account-private]')).to_be_visible()
+    receive=p.locator('[data-reward-receipt-count]');send=p.locator('[data-reward-send-count]')
+    waiting=p.locator('[data-reward-send-waiting]')
+    expect(receive).to_have_text("1 · 1,250,000 Cr")
+    expect(send).to_have_text("1 · 4,000,000 Cr")
+    expect(waiting).to_have_text("1 awaiting confirmation · 800,000 Cr")
+    expect(p.locator('.reward-entry').first).to_have_attribute("id","reward-receipt-first")
+    expect(p.locator('.member-payment-row').first).to_have_attribute("id","reward-send-first")
+    expect(p.locator('#reward-receipt-first button')).to_have_text("Confirm Received")
+    expect(p.locator('#reward-send-first button')).to_have_text("Mark Payment Sent")
+    before=(s.calls[account],s.calls[payments])
+    p.locator('[data-reward-receipt-link]').click()
+    expect(p).to_have_url(__import__("re").compile(r"#reward-receipt-first$"))
+    expect(p.locator('#reward-receipt-first')).to_be_in_viewport()
+    p.locator('[data-reward-send-link]').click()
+    expect(p).to_have_url(__import__("re").compile(r"#reward-send-first$"))
+    expect(p.locator('#reward-send-first')).to_be_in_viewport()
+    assert (s.calls[account],s.calls[payments])==before
+    expect(p.locator('[data-request-reward-payout]')).to_be_enabled()
+    s.modes[payments]="http"
+    p.locator('[data-refresh-reward-account]').click()
+    expect(send).to_have_text("Payment status unavailable")
+    expect(p.locator('[data-member-payment-owed]')).to_have_text("—")
+    expect(receive).to_have_text("1 · 1,250,000 Cr")
+    expect(p.locator('[data-reward-send-link]')).to_have_attribute("href","#payments-i-owe")
+    s.modes.pop(payments)
+    s.data[account]["entries"]=[ordinary,awaiting]
+    s.data[payments]={"ok":True,"entries":[sent],"summary":{"owedCredits":0,"paymentSentCredits":800000,"unsettledCredits":800000}}
+    p.locator('[data-refresh-reward-account]').click()
+    expect(receive).to_have_text("No receipts to confirm")
+    expect(send).to_have_text("No payments to send")
+    expect(waiting).to_contain_text("1 awaiting confirmation")
+    expect(p.locator('[data-reward-receipt-link]')).to_have_attribute("href","#outstanding-rewards")
+    expect(p.locator('#reward-send-first')).to_have_count(0)
+    assert p.evaluate("document.documentElement.scrollWidth")<=size[0]+2
+    s.valid();s.close()
+    print(f"Reward action access passed at {size[0]}px: actionable rows, waiting state, local links, independent payment refresh and recovery.")
+
+
 def mc_nav(p,anchor,view):
     p.locator(f'[data-mc-navigation] a[href="#{anchor}"]').click()
     expect(p.locator('[data-mc-workspaces]')).to_have_attribute("data-mc-active",view)
@@ -2462,6 +2521,7 @@ def main():
             verify_trade_workspaces(browser,url,size,args.output)
             verify_order_execution_handoff(browser,url,size,args.output)
             verify_scout_personal_reservations(browser,url,size)
+            verify_reward_action_access(browser,url,size)
             verify_mc_workspaces(browser,url,size,args.output)
             verify_carrier_page(browser,url,size,args.output)
             verify_logistics(browser,url,size,args.output)

@@ -25,6 +25,13 @@
   const memberPaymentOwed=document.querySelector('[data-member-payment-owed]');
   const memberPaymentSent=document.querySelector('[data-member-payment-sent]');
   const memberPaymentStatus=document.querySelector('[data-member-payment-status]');
+  const receiptShortcut=document.querySelector('[data-reward-receipt-shortcut]');
+  const receiptCount=document.querySelector('[data-reward-receipt-count]');
+  const receiptLink=document.querySelector('[data-reward-receipt-link]');
+  const sendShortcut=document.querySelector('[data-reward-send-shortcut]');
+  const sendCount=document.querySelector('[data-reward-send-count]');
+  const sendLink=document.querySelector('[data-reward-send-link]');
+  const sendWaiting=document.querySelector('[data-reward-send-waiting]');
 
   let account=null;
   let loading=false;
@@ -62,10 +69,37 @@
     return parts.join(' · ');
   }
 
+  const needsReceipt=entry=>entry?.fundingMode==='member'&&entry?.status==='payment_sent';
+  const needsSending=entry=>entry?.status==='owed';
+  const total=entries=>entries.reduce((sum,entry)=>sum+(Number(entry.amountCredits)||0),0);
+  function actionSummary(rows){
+    return rows.length+' · '+fmt(total(rows));
+  }
+  function renderReceiptShortcut(entries){
+    const rows=entries.filter(needsReceipt);
+    if(receiptCount)receiptCount.textContent=rows.length?actionSummary(rows):'No receipts to confirm';
+    receiptShortcut?.classList.toggle('needs-action',rows.length>0);
+    if(receiptLink)receiptLink.href=rows.length?'#reward-receipt-first':'#outstanding-rewards';
+  }
+  function renderSendShortcut(entries,state='ready'){
+    const ready=state==='ready';
+    const owed=ready?entries.filter(needsSending):[];
+    const sent=ready?entries.filter(entry=>entry?.status==='payment_sent'):[];
+    if(sendCount)sendCount.textContent=ready?(owed.length?actionSummary(owed):'No payments to send')
+      :state==='loading'?'Checking payments…':'Payment status unavailable';
+    sendShortcut?.classList.toggle('needs-action',owed.length>0);
+    if(sendLink)sendLink.href=owed.length?'#reward-send-first':'#payments-i-owe';
+    if(sendWaiting){
+      sendWaiting.hidden=!sent.length;
+      sendWaiting.textContent=sent.length?sent.length+' awaiting confirmation · '+fmt(total(sent)):'';
+    }
+  }
+
   function renderOutstanding(entries){
     if(!outstandingList)return;
     outstandingList.replaceChildren();
     const unsettled=entries.filter(entry=>entry?.status==='owed'||entry?.status==='payment_sent');
+    renderReceiptShortcut(unsettled);
     if(!unsettled.length){
       const empty=document.createElement('div');empty.className='reward-empty';
       const strong=document.createElement('strong');strong.textContent='No outstanding rewards.';
@@ -79,7 +113,8 @@
       const group=groups.get(groupKey)||{...meta,key:groupKey,label:meta.label+(entry.fundingMode==='member'?' · MEMBER FUNDED':''),entries:[]};
       group.entries.push(entry);groups.set(groupKey,group);
     });
-    [...groups.values()].forEach(group=>{
+    let firstReceipt=true;
+    [...groups.values()].sort((a,b)=>Number(b.entries.some(needsReceipt))-Number(a.entries.some(needsReceipt))).forEach(group=>{
       const section=document.createElement('section');section.className='reward-source-group';
       const head=document.createElement('div');head.className='reward-source-head';
       const main=document.createElement('div');
@@ -89,8 +124,9 @@
       const total=document.createElement('b');total.textContent=fmt(group.entries.reduce((sum,e)=>sum+(Number(e.amountCredits)||0),0));
       head.append(main,total);
       const list=document.createElement('div');list.className='reward-entry-list';
-      group.entries.forEach(entry=>{
+      [...group.entries].sort((a,b)=>Number(needsReceipt(b))-Number(needsReceipt(a))).forEach(entry=>{
         const row=document.createElement('article');row.className='reward-entry';
+        if(firstReceipt&&needsReceipt(entry)){row.id='reward-receipt-first';row.tabIndex=-1;firstReceipt=false;}
         const info=document.createElement('div');info.className='reward-entry-main';
         const reason=document.createElement('strong');reason.textContent=entry.reason||'Approved reward';
         const detail=document.createElement('small');detail.textContent=entryDetail(entry);
@@ -197,14 +233,17 @@
     if(!memberPaymentList)return;
     memberPaymentList.replaceChildren();
     const rows=Array.isArray(payload.entries)?payload.entries:[];
+    renderSendShortcut(rows);
     if(!rows.length){
       const empty=document.createElement('div');empty.className='reward-empty';
       const strong=document.createElement('strong');strong.textContent='You do not currently owe any member-funded rewards.';
       const small=document.createElement('small');small.textContent='Verified Colonization Job rewards you pledge will appear here when another CMDR earns them.';
       empty.append(strong,small);memberPaymentList.append(empty);return;
     }
-    rows.forEach(entry=>{
+    let firstPayment=true;
+    [...rows].sort((a,b)=>Number(needsSending(b))-Number(needsSending(a))).forEach(entry=>{
       const row=document.createElement('article');row.className='member-payment-row';
+      if(firstPayment&&needsSending(entry)){row.id='reward-send-first';row.tabIndex=-1;firstPayment=false;}
       const main=document.createElement('div');main.className='member-payment-main';
       const title=document.createElement('strong');title.textContent=entry.displayName||'Mongrel CMDR';
       const detail=document.createElement('small');
@@ -224,6 +263,7 @@
 
   async function loadMemberPayments(){
     if(!memberPaymentList)return;
+    renderSendShortcut([],'loading');
     try{
       const response=await fetch('/api/rewards/member-payments?_='+Date.now(),{credentials:'same-origin',cache:'no-store',headers:{Accept:'application/json'}});
       const payload=await response.json().catch(()=>({}));
@@ -232,7 +272,10 @@
       if(memberPaymentStatus)memberPaymentStatus.textContent=payload.summary?.unsettledCredits>0?'Member-funded obligations are tracked separately from squad payouts.':'No member-funded payments currently require action.';
     }catch(error){
       console.error('Could not load member-funded payments',error);
-      if(memberPaymentStatus)memberPaymentStatus.textContent=String(error.message||error);
+      renderSendShortcut([],'unavailable');
+      if(memberPaymentOwed)memberPaymentOwed.textContent='—';
+      if(memberPaymentSent)memberPaymentSent.textContent='—';
+      if(memberPaymentStatus)memberPaymentStatus.textContent='Could not refresh member-funded payments. Any displayed entries may be out of date. '+String(error.message||error);
     }
   }
 
