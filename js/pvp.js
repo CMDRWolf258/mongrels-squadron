@@ -9,6 +9,8 @@
   let session = null;
   let items = [];
   let filter = 'active';
+  let boardReady = false;
+  let searchTerm = '';
   const memberParam = new URLSearchParams(location.search).get('member') || '';
   let memberFilter = null;
   let editing = null;
@@ -29,7 +31,7 @@
   };
   const label = value => ({active:'Active',claimed:'Claimed',complete:'Complete'}[value] || value);
 
-  function visibleItems(){
+  function statusItems(){
     return items.filter(item => {
       if (filter === 'mine') return item.isMine;
       if (filter === 'all') return true;
@@ -37,13 +39,25 @@
     }).sort((a,b)=>Date.parse(b.updatedAt||0)-Date.parse(a.updatedAt||0));
   }
 
+  function visibleItems(statusFiltered){
+    const query=searchTerm.trim().toLowerCase();
+    return query?statusFiltered.filter(item=>[item.target,item.system].some(value=>String(value??'').toLowerCase().includes(query))):statusFiltered;
+  }
+
   async function copySystem(system, button){
     try { await navigator.clipboard.writeText(system); const old=button.textContent; button.textContent='✓'; button.classList.add('copied'); setTimeout(()=>{button.textContent=old;button.classList.remove('copied');},1000); } catch {}
   }
 
   function render(){
-    const visible = visibleItems();
+    if(!boardReady)return;
+    const matchingStatus = statusItems();
+    const visible = visibleItems(matchingStatus);
     grid.replaceChildren();
+    $('[data-bounty-view-count]').textContent='Showing '+visible.length+' of '+matchingStatus.length;
+    $('[data-bounty-search-clear]').disabled=!searchTerm;
+    const noMatch=Boolean(searchTerm.trim())&&matchingStatus.length>0;
+    $('[data-bounty-empty-title]').textContent=noMatch?'No matching contracts.':'No bounties in this view.';
+    $('[data-bounty-empty-copy]').textContent=noMatch?'Try another Commander or system, or clear the search.':'Use Post Bounty to create an in-game contract for the squad.';
     $('[data-bounty-empty]').hidden = visible.length > 0;
     visible.forEach(item => {
       const card = document.createElement('article');
@@ -103,9 +117,13 @@
     toolbar.insertAdjacentElement('beforebegin', banner);
   }
 
-  async function load(){ const memberQuery=memberParam?`?member=${encodeURIComponent(memberParam)}`:''; const {response,payload}=await apiFetch(`/api/bounties${memberQuery}`); if(!response.ok){grid.innerHTML='<div class="data-empty-state"><span class="data-empty-icon">!</span><div><strong>Bounty board unavailable.</strong><p>The secure bounty service could not be reached.</p></div></div>';return;} session=payload.viewer; items=Array.isArray(payload.bounties)?payload.bounties:[]; memberFilter=payload.memberFilter||null; if(memberParam&&memberFilter){filter='all';const select=$('[data-bounty-filter]');if(select)select.value='all';} signedOut.hidden=true; board.hidden=false; renderMemberFilter(); render(); if(memberParam&&memberFilter&&!window.__memberBountyAnchorHandled){window.__memberBountyAnchorHandled=true;requestAnimationFrame(()=>document.getElementById('bounty-board')?.scrollIntoView({block:'start'}));} }
+  async function load(){ const memberQuery=memberParam?`?member=${encodeURIComponent(memberParam)}`:''; const {response,payload}=await apiFetch(`/api/bounties${memberQuery}`); if(!response.ok||payload.ok!==true||!Array.isArray(payload.bounties)){boardReady=false;$('[data-bounty-view-count]').textContent='Board unavailable';$('[data-bounty-empty]').hidden=true;grid.innerHTML='<div class="data-empty-state"><span class="data-empty-icon">!</span><div><strong>Bounty board unavailable.</strong><p>The secure bounty service could not be reached.</p></div></div>';return;} boardReady=true; session=payload.viewer; items=Array.isArray(payload.bounties)?payload.bounties:[]; memberFilter=payload.memberFilter||null; if(memberParam&&memberFilter){filter='all';const select=$('[data-bounty-filter]');if(select)select.value='all';} signedOut.hidden=true; board.hidden=false; renderMemberFilter(); render(); if(memberParam&&memberFilter&&!window.__memberBountyAnchorHandled){window.__memberBountyAnchorHandled=true;requestAnimationFrame(()=>document.getElementById('bounty-board')?.scrollIntoView({block:'start'}));} }
 
   $('[data-bounty-filter]')?.addEventListener('change',e=>{filter=e.target.value;render();});
+  $('[data-bounty-search]')?.addEventListener('input',e=>{searchTerm=e.target.value;render();});
+  $('[data-bounty-search-clear]')?.addEventListener('click',()=>{
+    searchTerm='';$('[data-bounty-search]').value='';render();$('[data-bounty-search]').focus();
+  });
   $('[data-bounty-create]')?.addEventListener('click',()=>openEditor());
   document.querySelectorAll('[data-bounty-cancel]').forEach(button=>button.addEventListener('click',closeEditor));
   form?.addEventListener('submit',save); form?.addEventListener('input',()=>{dirty=true;});

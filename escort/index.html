@@ -8,7 +8,7 @@
   <title>Combat Escort Network | The Mongrels</title>
   <meta name="description" content="Request or answer live combat escort support from Regiment of Imperial Mongrels members.">
   <link rel="stylesheet" href="../css/global.css?v=71">
-  <link rel="stylesheet" href="../css/combat-escort.css?v=2">
+  <link rel="stylesheet" href="../css/combat-escort.css?v=3">
 </head>
 <body class="visual-page page-combat-escort">
 <header class="site-header"><div class="container nav-wrap"><a class="brand" href="../"><img src="../assets/images/branding/mongrels-logo.png" alt="Regiment of Imperial Mongrels logo"><span class="brand-text"><strong>The Mongrels</strong><span>Regiment of Imperial Mongrels</span></span></a><button class="menu-toggle" type="button" data-menu-toggle aria-label="Toggle navigation" aria-expanded="false">MENU</button><nav class="nav-links" data-nav><a href="../">Home</a><a href="../about/">About</a><a href="../operations/">Command</a><a href="../projects/">Projects</a><a href="../members/">Roster</a><a href="../recruitment/">Join Us</a></nav></div></header>
@@ -31,12 +31,29 @@
 
   <section class="section escort-app" data-escort-app hidden>
     <div class="container">
-      <div class="escort-intro">
-        <div><p class="eyebrow">Live Support</p><h2>Request an Escort</h2><p>Use this for protection, hostile-area movement, risky hauling, rescue support, or any situation where another combat-capable Mongrel would help.</p></div>
+      <div class="escort-board-head" id="escort-requests">
+        <h2>Escort Requests</h2>
+        <div class="escort-board-actions"><button class="btn btn-secondary" type="button" data-escort-refresh>Refresh</button><a class="btn btn-primary" href="#request-form">Request Escort</a></div>
+      </div>
+      <div class="escort-board-tools">
+        <div class="escort-filters" role="group" aria-label="Escort request filters">
+          <button type="button" class="is-active" aria-pressed="true" data-escort-filter="open">Open</button>
+          <button type="button" aria-pressed="false" data-escort-filter="responding">My responses</button>
+          <button type="button" aria-pressed="false" data-escort-filter="mine">My requests</button>
+          <button type="button" aria-pressed="false" data-escort-filter="all">All</button>
+        </div>
+        <span data-escort-view-count></span>
+      </div>
+      <p class="escort-refresh-status" data-escort-refresh-status role="status" hidden></p>
+      <div class="escort-board" data-escort-board></div>
+      <div class="escort-empty" data-escort-empty hidden><strong data-escort-empty-title>No escort requests here.</strong><span data-escort-empty-copy>When a Mongrel calls for support, it will appear here.</span></div>
+      <div class="escort-request-creation">
+      <div class="escort-intro" id="request-form">
+        <div><h2>Request an Escort</h2><p>Use this for protection, hostile-area movement, risky hauling, rescue support, or any situation where another combat-capable Mongrel would help.</p><a class="btn btn-ghost" href="#escort-requests">Back to requests</a></div>
         <div class="escort-discord-state" data-escort-discord-state><span>Discord</span><strong data-escort-discord-title>Checking…</strong><small data-escort-discord-copy></small></div>
       </div>
 
-      <article class="escort-create-card" id="request-form">
+      <article class="escort-create-card">
         <form data-escort-form>
           <div class="escort-form-grid">
             <label class="field"><span>Request Title <small>optional</small></span><input name="title" maxlength="100" placeholder="Combat Escort Requested"></label>
@@ -50,20 +67,14 @@
           <div class="escort-form-actions"><span data-escort-form-status aria-live="polite"></span><button class="btn btn-primary" type="submit" data-escort-submit>Post Escort Request</button></div>
         </form>
       </article>
-
-      <div class="escort-board-head">
-        <div><p class="eyebrow">Current Board</p><h2>Escort Requests</h2></div>
-        <div class="escort-filters" role="group" aria-label="Escort request filters"><button type="button" class="is-active" data-escort-filter="open">Open</button><button type="button" data-escort-filter="all">All</button></div>
       </div>
-      <div class="escort-board" data-escort-board></div>
-      <div class="escort-empty" data-escort-empty hidden><strong>No escort requests here.</strong><span>When a Mongrel calls for support, it will appear here.</span></div>
     </div>
   </section>
 </main>
 
 <footer class="site-footer"><div class="container footer-grid"><div class="footer-brand"><img src="../assets/images/branding/mongrels-logo.png" alt=""><div><strong>The Mongrels</strong><span>Regiment of Imperial Mongrels</span></div></div><div class="footer-note">© <span data-year></span> Regiment of Imperial Mongrels. Elite Dangerous is the property of Frontier Developments.</div></div></footer>
 <script src="../js/site.js?v=72"></script>
-<script src="../js/combat-escort.js?v=2"></script>
+<script src="../js/combat-escort.js?v=3"></script>
 <script src="../js/mongrel-assistant.js?v=69"></script>
 </body>
 </html>

@@ -11,8 +11,14 @@
   const discordTitle=document.querySelector('[data-escort-discord-title]');
   const discordCopy=document.querySelector('[data-escort-discord-copy]');
   const filters=[...document.querySelectorAll('[data-escort-filter]')];
+  const refresh=document.querySelector('[data-escort-refresh]');
+  const refreshStatus=document.querySelector('[data-escort-refresh-status]');
+  const count=document.querySelector('[data-escort-view-count]');
+  const emptyTitle=document.querySelector('[data-escort-empty-title]');
+  const emptyCopy=document.querySelector('[data-escort-empty-copy]');
 
   let state={items:[],viewer:null,discord:{},filter:'open'};
+  let busy=false;
 
   const esc=value=>String(value??'').replace(/[&<>"']/g,char=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
   const urgencyLabel=value=>({routine:'Routine',priority:'Priority',immediate:'Immediate'})[value]||'Routine';
@@ -93,11 +99,57 @@
     '</article>';
   }
 
+  function visibleItems(){
+    const urgency={immediate:0,priority:1,routine:2};
+    return state.items.filter(item=>{
+      if(state.filter==='all')return true;
+      if(item.status!=='open')return false;
+      if(state.filter==='mine')return item.isMine===true;
+      if(state.filter==='responding')return item.isMine!==true&&['available','on_my_way'].includes(item.responses?.current);
+      return true;
+    }).sort((a,b)=>{
+      const open=Number(b.status==='open')-Number(a.status==='open');
+      if(open)return open;
+      if(a.status==='open'){
+        const rank=(urgency[a.urgency]??3)-(urgency[b.urgency]??3);
+        if(rank)return rank;
+      }
+      return (Date.parse(b.updatedAt)||0)-(Date.parse(a.updatedAt)||0);
+    });
+  }
+
+  function setFilter(value){
+    state.filter=value;
+    filters.forEach(button=>{
+      const selected=button.dataset.escortFilter===value;
+      button.classList.toggle('is-active',selected);
+      button.setAttribute('aria-pressed',String(selected));
+    });
+  }
+
+  function setBusy(value){
+    busy=value;
+    refresh.disabled=busy;
+    submit.disabled=busy;
+    board.querySelectorAll('[data-escort-action]').forEach(button=>button.disabled=busy);
+  }
+
   function render(){
-    const items=state.filter==='open'?state.items.filter(item=>item.status==='open'):state.items;
+    const items=visibleItems();
     board.innerHTML=items.map(renderCard).join('');
     empty.hidden=items.length>0;
-    board.querySelectorAll('[data-escort-action]').forEach(button=>button.addEventListener('click',onAction));
+    count.textContent=items.length+(items.length===1?' request':' requests');
+    const messages={
+      responding:['No open escort responses.','Use Open to find another Mongrel’s call for support.'],
+      mine:['No open requests of your own.','Use Request Escort if you need support.'],
+      all:['No escort requests here.','When a Mongrel calls for support, it will appear here.'],
+      open:['No open escort requests.','When a Mongrel calls for support, it will appear here.'],
+    };
+    [emptyTitle.textContent,emptyCopy.textContent]=messages[state.filter]||messages.open;
+    board.querySelectorAll('[data-escort-action]').forEach(button=>{
+      button.addEventListener('click',onAction);
+      button.disabled=busy;
+    });
   }
 
   async function onAction(event){
@@ -106,10 +158,10 @@
     const id=card?.dataset.requestId;
     const action=button.dataset.escortAction;
     const cardStatus=card?.querySelector('[data-escort-card-status]');
-    if(!id||!action)return;
+    if(!id||!action||busy)return;
 
     if((action==='complete'||action==='cancel')&&!confirm(action==='complete'?'Mark this escort request complete?':'Cancel this escort request?'))return;
-    card.querySelectorAll('button').forEach(btn=>btn.disabled=true);
+    setBusy(true);
     if(cardStatus)cardStatus.textContent='Updating…';
     try{
       const body={id};
@@ -121,7 +173,8 @@
       render();
     }catch(error){
       if(cardStatus)cardStatus.textContent=messageFor(error);
-      card.querySelectorAll('button').forEach(btn=>btn.disabled=false);
+    }finally{
+      setBusy(false);
     }
   }
 
@@ -140,6 +193,7 @@
 
   async function createRequest(event){
     event.preventDefault();
+    if(busy)return;
     const fd=new FormData(form);
     const payload={
       title:fd.get('title'),
@@ -150,7 +204,7 @@
       objective:fd.get('objective'),
       notes:fd.get('notes'),
     };
-    submit.disabled=true;
+    setBusy(true);
     setFormStatus('Posting escort request…');
     try{
       const data=await api('POST',payload);
@@ -158,8 +212,7 @@
       form.reset();
       form.elements.timing.value='As soon as available';
       form.elements.urgency.value='routine';
-      state.filter='open';
-      filters.forEach(filter=>filter.classList.toggle('is-active',filter.dataset.escortFilter==='open'));
+      setFilter('open');
       render();
       const launcherWarning=data.discord?.launcher?.error||'';
       if(data.discord?.ok===false){
@@ -172,21 +225,32 @@
     }catch(error){
       setFormStatus(messageFor(error),'error');
     }finally{
-      submit.disabled=false;
+      setBusy(false);
     }
   }
 
-  async function load(){
+  async function load({manual=false}={}){
+    if(busy)return;
+    setBusy(true);
+    if(manual){
+      refreshStatus.hidden=false;
+      refreshStatus.dataset.tone='';
+      refreshStatus.textContent='Refreshing requests…';
+    }
     try{
       const data=await api();
-      state.items=Array.isArray(data.items)?data.items:[];
+      if(data.ok!==true||!Array.isArray(data.items)||!data.viewer)throw new Error('invalid_escort_board');
+      state.items=data.items;
       state.viewer=data.viewer||null;
       state.discord=data.discord||{};
       gate.hidden=true;
       app.hidden=false;
       renderDiscord();
       render();
-      if(location.hash==='#request-form'){
+      if(manual){
+        refreshStatus.textContent='Requests refreshed.';
+      }
+      if(!manual&&location.hash==='#request-form'){
         requestAnimationFrame(()=>{
           document.getElementById('request-form')?.scrollIntoView({behavior:'smooth',block:'start'});
           setTimeout(()=>form?.elements?.system?.focus({preventScroll:true}),250);
@@ -194,21 +258,28 @@
       }
     }catch(error){
       if(error.status===401||error.status===403){
+        state.items=[];state.viewer=null;
+        render();
         gate.hidden=false;
         app.hidden=true;
         gateStatus.textContent=error.status===401?'Sign in with Discord to continue.':'This Discord account does not currently have member website access.';
+      }else if(manual){
+        refreshStatus.dataset.tone='error';
+        refreshStatus.textContent='Could not refresh. Showing last loaded requests.';
       }else{
         gateStatus.textContent='Combat Escort Network is temporarily unavailable.';
       }
+    }finally{
+      setBusy(false);
     }
   }
 
   form?.addEventListener('submit',createRequest);
   filters.forEach(filter=>filter.addEventListener('click',()=>{
-    state.filter=filter.dataset.escortFilter||'open';
-    filters.forEach(item=>item.classList.toggle('is-active',item===filter));
+    setFilter(filter.dataset.escortFilter||'open');
     render();
   }));
 
+  refresh.addEventListener('click',()=>load({manual:true}));
   load();
 })();
