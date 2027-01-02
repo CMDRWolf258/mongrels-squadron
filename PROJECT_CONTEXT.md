@@ -18,28 +18,27 @@ Wolf requests a model recommendation as part of normal task updates and handoffs
 ## Current continuation point — January 1, 2027
 
 **Verified release baseline:** main before this context update is
-`8e3fa769369a042b5d1a17011ebda601c01914d6`.
+`7c97fa1194ec36255bfeb34a2453ec0e6ad63e9b`.
 [Mongrel Tools](https://mongrels-squadron.pages.dev/mongrel-tools/) serves
 [Scout Build 527](https://github.com/CMDRWolf258/mongrels-squadron/releases/tag/mongrel-scout-rc-19d61338b931)
-and [Advanced HUD Build 343](https://github.com/CMDRWolf258/mongrels-squadron/releases/tag/mongrel-hud-advanced-b667c4e58105)
-through verified fallback metadata; all six download, support and release redirects
-were checked live. The ordinary builds are unsigned. PR #885 passed all twelve
-workflows. Its exact merged source was qualified, official packages published,
-downloaded and checked against their manifests/receipts; the final
-[website smoke run](https://github.com/CMDRWolf258/mongrels-squadron/actions/runs/53226133655)
-passed. Automated qualification does not establish real gameplay acceptance.
+and [Advanced HUD Build 345](https://github.com/CMDRWolf258/mongrels-squadron/releases/tag/mongrel-hud-advanced-7c97fa1194ec)
+through the official download channel and verified fallback metadata. The ordinary
+builds are unsigned. PR #885 passed twelve workflows and PR #886 passed six.
+Official packages were independently checked against their manifests/receipts; see
+[Flight Deck release review](docs/advanced-hud-release-review-2027-01-01-flight-access.md). Automated qualification does not establish real gameplay acceptance.
 
 ### Completed work — avoid reopening by default
 
 | Area | Current disposition | Evidence |
 | --- | --- | --- |
-| HUD security hold, release infrastructure and installer recovery | Routine automated publication restored. Build 330 permanently excluded from distribution and rollback. Held/missing installation recovery and existing configuration preservation qualified; no new protected scan claim. | [Routine release](docs/advanced-hud-routine-release-2026-12-31.md), [343 review](docs/advanced-hud-release-review-2027-01-01-pickup-controller.md), PR #867 |
+| HUD security hold, release infrastructure and installer recovery | Routine automated publication restored. Build 330 permanently excluded from distribution and rollback. Held/missing installation recovery and existing configuration preservation qualified; no new protected scan claim. | [Routine release](docs/advanced-hud-routine-release-2026-12-31.md), [345 review](docs/advanced-hud-release-review-2027-01-01-flight-access.md), PR #867 |
 | HUD/Scout connection and telemetry recovery | Target-change event polling, atomic availability sampling, offline/retained display and recovery improved. Bounded cockpit/performance pass is closed. | [HUD polling](docs/hud-event-poll-interruption-recovery-2027-01-01.md), [Scout state](docs/scout-hud-state-response-consistency-2027-01-01.md), PRs #867, #871, #873 |
 | Automatic commodity reporting on docking | Implemented, separately opted in, matches qualified journal/Frontier market observations and maintains independent public EDDN and private squad receipts. Delayed market reads recover within existing visit budget. | [Community markets](docs/scout-eddn-and-community-markets.md), PRs #869, #872 |
 | EDDN coverage and connection recovery | Fifteen live schema types, observed market and station-service exports, bounded queue/rate-limit recovery and verified pre-request connection retry implemented. No claim of downstream ingestion or exact-once remote delivery. | [EDDN recovery](docs/scout-eddn-connection-recovery-2027-01-01.md), PRs #868, #872, #877 |
 | Spansh incomplete station lists | Bounded additional pages and partial results across unreliable totals; source/freshness labels and eligible newer community/Scout observations. No guarantee of complete global coverage. | [Community market coverage](docs/scout-eddn-and-community-markets.md#station-coverage-in-traders-outpost), PR #870 |
 | Private reporting recovery and efficiency | Durable queue indexing, known-unsent transport and temporary startup recovery. Ambiguous delivery/identity/security errors retain review safeguards. | [Delivery indexes](docs/scout-reporting-delivery-indexes-2027-01-01.md), [connection recovery](docs/scout-reporting-connection-recovery-2027-01-01.md), [startup recovery](docs/scout-startup-reporting-recovery-2027-01-01.md), PRs #874–876 |
 | Standalone EDMC replacement essentials | Scoped readiness review found no missing essential EDMC feature. Independent journal/sidecars, activity, markets, local exports, EDSY/Coriolis, HUD and existing squad integrations qualified. Live acceptance/retirement remains open. | [Readiness review](docs/scout-edmc-readiness-2027-01-01.md), [capability matrix](docs/scout-edmc-replacement.md), PR #878 |
+| Controller activity access | Completed, exact published HUD 345. Profile-specific jumps for all six profiles, direct shared tool shortcuts, active dashboard elevated. Existing tabs, profiles, overlay controls, pickup guidance, notes and authority retained. Phone/tablet browser and Windows packaging passed. | [Flight Deck access](docs/controller-flight-deck-access-2027-01-01.md), PR #886 |
 | Logistics workflow | Local portable multi-commodity drafts, combined suppliers, capacity-aware pickup circuits, explicit selected-load Scout handoff, journal-confirmed counts, commander/folder-scoped checkpoints, paired iPad Flight Deck itinerary and loss/recovery guidance are implemented and released. | [Drafts](docs/logistics-portable-operation-drafts-2027-01-01.md), [suppliers](docs/logistics-combined-supplier-comparison-2027-01-01.md), [pickup itinerary](docs/logistics-mixed-pickup-itineraries-2027-01-01.md), PRs #879–885 |
 
 ### Remaining work and decisions
@@ -70,19 +69,15 @@ practically good. Avoid extended perfection passes, recurring generic audits,
 speculative feature expansion and changing unrelated established behavior.
 Meaningful live operational problems can interrupt the rotation.
 
-**Recommended next candidate — Flight Deck activity access.** Source inspection
-after PR #885 shows shared Overlay Options, accepted Pickup Itinerary, Personal
-Bookmarks, Squad Bookmarks and Surface Navigation disclosures before the six
-profile-specific dashboards. Combat and Exploration have section jumps; Navigation,
-Surface and On Foot use a longer card sequence. Assess whether existing active
-profile content and relevant actions can be reached directly above secondary
-shared tools. Consider concise jumps and selectively surfacing active itinerary
-or coordinate guidance, keeping existing controls available. This is a bounded
-accessibility/discoverability improvement building on the completed Dec 27
-shell design, not a new display system or profile redesign. Confirm by comparing
-actual tablet/phone layouts and tap paths before editing; preserve state,
-authority, saved placement, touch sizing and the normal polling budget. Stop
-after the small improvement and its regression checks. Sol High.
+**Completed refinement — Flight Deck activity access (PR #886).** The small
+navigation batch is released. Do not extend it into another cockpit redesign
+without new evidence. Existing workspace tabs, profile buttons and instrument
+controls remain. The shortcuts now expose the active profile's existing
+sections, with direct common-tool access. At 768px the first Exploration
+card begins approximately 158px higher in the paired browser fixture. Physical
+iPad and in-game checks remain deferred. Rotate to another existing ecosystem
+area next, such as checking website activity access for a concrete discoverability
+gap. Keep each batch tied to demonstrated need. Sol High.
 
 The owner expects routine updates, preserved configurations and simple installs.
 Retain the permanent Build 330 hold; Build 331's security evidence applies only
