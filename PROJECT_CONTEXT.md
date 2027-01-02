@@ -1,6 +1,6 @@
 # Mongrel ecosystem — current project handoff
 
-_Last verified: 2026-12-28 (Central time). Maintained as the entry point for future chats and Codex sessions._
+_Last verified: 2027-01-01 (Central time). Maintained as the entry point for future chats and Codex sessions._
 
 **Read this section first.** The repository and live release receipts are authoritative. The older website/EDMC history below is preserved for reference, not a statement of current architecture or release status. Do not restart a completed migration simply because an old section describes it as planned. Before any change, fetch current main, the exact target files and current release evidence; never reuse remembered SHAs.
 
@@ -15,9 +15,57 @@ Wolf requests a model recommendation as part of normal task updates and handoffs
 - Use the actual model names and effort options available in Wolf's picker; these names are workflow preferences, not claims of universal availability or performance guarantees. Do not assume model changes happen automatically, require any particular paid tier, or imply that highest effort replaces tests, source verification, or live owner acceptance.
 - Do not make the owner spend extra time or allowance merely to switch models, repeat prompts, or run duplicate work. Preserve context and continue on the current suitable model unless there is a clear advantage to switching.
 
-At this checkpoint the bounded performance audit and all planned cockpit usability passes (Dashboard, Connections/Reporting, HUD, Activity, Settings, Engineering, Navigation/Mining, Exploration/Expedition Journal) are complete. Scout 393 / Advanced HUD 282 qualified and published; Scout 393 remains the existing unsigned limited reporting-candidate channel. Owner switched to Sol Extra High for BGS evidence architecture; stay there for Stage B2 source and ingestion qualification. **Close the bounded performance/cockpit pass; do not create more speculative changes or audits.** Owner now prioritizes website improvements including Wolf BGS Control (see current continuation point). Desktop live acceptance remains a separate pending follow-up during ordinary Gameplay, particularly automatic new Rhino deposit sharing without returning to ship (verify independent Squadron/website receipt, local archive retention is not proof). Sol High for live acceptance and targeted fixes; Sol Extra High if fresh evidence supports difficult cross-runtime/state-authority debugging, Codex Astra High/Extra High only if independent review or large work adds value. Sol Instant for routine questions. No owner live acceptance or runtime hardware gain is implied by automated qualification. User reports no flicker seen since manual Serenity clock synchronization; root cause not proved. Defer Serenity automatic clock-sync reliability work until requested.
+## Current continuation point — January 1, 2027
 
-## Current continuation point
+**Verified release baseline:** main before this context update is
+`8e3fa769369a042b5d1a17011ebda601c01914d6`.
+[Mongrel Tools](https://mongrels-squadron.pages.dev/mongrel-tools/) serves
+[Scout Build 527](https://github.com/CMDRWolf258/mongrels-squadron/releases/tag/mongrel-scout-rc-19d61338b931)
+and [Advanced HUD Build 343](https://github.com/CMDRWolf258/mongrels-squadron/releases/tag/mongrel-hud-advanced-b667c4e58105)
+through verified fallback metadata; all six download, support and release redirects
+were checked live. The ordinary builds are unsigned. PR #885 passed all twelve
+workflows. Its exact merged source was qualified, official packages published,
+downloaded and checked against their manifests/receipts; the final
+[website smoke run](https://github.com/CMDRWolf258/mongrels-squadron/actions/runs/53226133655)
+passed. Automated qualification does not establish real gameplay acceptance.
+
+### Completed work — avoid reopening by default
+
+| Area | Current disposition | Evidence |
+| --- | --- | --- |
+| HUD security hold, release infrastructure and installer recovery | Routine automated publication restored. Build 330 permanently excluded from distribution and rollback. Held/missing installation recovery and existing configuration preservation qualified; no new protected scan claim. | [Routine release](docs/advanced-hud-routine-release-2026-12-31.md), [343 review](docs/advanced-hud-release-review-2027-01-01-pickup-controller.md), PR #867 |
+| HUD/Scout connection and telemetry recovery | Target-change event polling, atomic availability sampling, offline/retained display and recovery improved. Bounded cockpit/performance pass is closed. | [HUD polling](docs/hud-event-poll-interruption-recovery-2027-01-01.md), [Scout state](docs/scout-hud-state-response-consistency-2027-01-01.md), PRs #867, #871, #873 |
+| Automatic commodity reporting on docking | Implemented, separately opted in, matches qualified journal/Frontier market observations and maintains independent public EDDN and private squad receipts. Delayed market reads recover within existing visit budget. | [Community markets](docs/scout-eddn-and-community-markets.md), PRs #869, #872 |
+| EDDN coverage and connection recovery | Fifteen live schema types, observed market and station-service exports, bounded queue/rate-limit recovery and verified pre-request connection retry implemented. No claim of downstream ingestion or exact-once remote delivery. | [EDDN recovery](docs/scout-eddn-connection-recovery-2027-01-01.md), PRs #868, #872, #877 |
+| Spansh incomplete station lists | Bounded additional pages and partial results across unreliable totals; source/freshness labels and eligible newer community/Scout observations. No guarantee of complete global coverage. | [Community market coverage](docs/scout-eddn-and-community-markets.md#station-coverage-in-traders-outpost), PR #870 |
+| Private reporting recovery and efficiency | Durable queue indexing, known-unsent transport and temporary startup recovery. Ambiguous delivery/identity/security errors retain review safeguards. | [Delivery indexes](docs/scout-reporting-delivery-indexes-2027-01-01.md), [connection recovery](docs/scout-reporting-connection-recovery-2027-01-01.md), [startup recovery](docs/scout-startup-reporting-recovery-2027-01-01.md), PRs #874–876 |
+| Standalone EDMC replacement essentials | Scoped readiness review found no missing essential EDMC feature. Independent journal/sidecars, activity, markets, local exports, EDSY/Coriolis, HUD and existing squad integrations qualified. Live acceptance/retirement remains open. | [Readiness review](docs/scout-edmc-readiness-2027-01-01.md), [capability matrix](docs/scout-edmc-replacement.md), PR #878 |
+| Logistics workflow | Local portable multi-commodity drafts, combined suppliers, capacity-aware pickup circuits, explicit selected-load Scout handoff, journal-confirmed counts, commander/folder-scoped checkpoints, paired iPad Flight Deck itinerary and loss/recovery guidance are implemented and released. | [Drafts](docs/logistics-portable-operation-drafts-2027-01-01.md), [suppliers](docs/logistics-combined-supplier-comparison-2027-01-01.md), [pickup itinerary](docs/logistics-mixed-pickup-itineraries-2027-01-01.md), PRs #879–885 |
+
+### Remaining work and decisions
+
+- **EDMC independence — implementation checkpoint complete, operational acceptance pending.** Wolf is traveling and has postponed game testing. The scoped readiness review and the representative [candidate handoff guide](docs/standalone-scout-candidate-handoff.md) define a finite acceptance check in normal gameplay when convenient. Keep EDMC installed as fallback and never run competing reporting writers; do not require testing every intermediate build. Removal of the fallback remains a separate decision after satisfactory live use.
+- **Refinement only when justified.** Do not schedule another generic market-reporting, EDDN-coverage, Spansh, performance or EDMC-replacement pass simply because these themes recur in old notes. A concrete missing workflow, reproducible defect, actual receipt discrepancy, measured performance problem, or changed upstream contract can justify targeted work. Compare current code/tests and feature documents with the proposed task first. A missing live result is not evidence that another speculative implementation is necessary.
+- **Known live acceptance items:** ordinary Scout update/restart and settings persistence; representative jump/dock and independent authorized website/public EDDN receipts where opted in; physical iPad connectivity, HUD target changes and pickup guidance; Raven/Surveyor restoration and Rhino-sharing receipt where relevant. Test across normal sessions as applicable, no new exhaustive owner checklist. Journal counts establish recorded purchases only, not current cargo custody or final delivery.
+- **Intentionally deferred:** direct Inara personal sync and Artie coordination, general EDSM/EDMC plugin/CLI parity, additional optional export formats, race guidance expansion and paused engineering phases. No need to reopen these as EDMC gates.
+- **Next development choice:** keep completed batches closed. With owner acceptance deferred, select a distinct already-requested ecosystem improvement with a demonstrable remaining gap after reviewing current code and context, or pause the completed area. No new scope or extended acceptance requirements solely to keep development moving.
+- **Model:** Sol High for normal development and targeted live issues; higher reasoning for an identified cross-component correctness problem. Sol Instant for status and straightforward questions.
+
+The owner expects routine updates, preserved configurations and simple installs.
+Retain the permanent Build 330 hold; Build 331's security evidence applies only
+to its exact assets. Ordinary releases use automated functional, packaging,
+integrity and available security checks with independent investigation of
+meaningful warnings. No VM, paid signing, external malware-analysis submission
+or bypass of security protections is required. Use exact current release evidence.
+
+## Historical December 28 checkpoint and earlier planning
+
+The following detailed dated checkpoints are historical reference. Their older
+build numbers and proposed next steps have been superseded by the current
+continuation point where applicable. Preserve them as design and evidence
+history; check current code before acting on any prior pending item.
+
+At this checkpoint the bounded performance audit and all planned cockpit usability passes (Dashboard, Connections/Reporting, HUD, Activity, Settings, Engineering, Navigation/Mining, Exploration/Expedition Journal) are complete. Scout 393 / Advanced HUD 282 qualified and published; Scout 393 remains the existing unsigned limited reporting-candidate channel. Owner switched to Sol Extra High for BGS evidence architecture; stay there for Stage B2 source and ingestion qualification. **Close the bounded performance/cockpit pass; do not create more speculative changes or audits.** Owner now prioritizes website improvements including Wolf BGS Control (see current continuation point). Desktop live acceptance remains a separate pending follow-up during ordinary Gameplay, particularly automatic new Rhino deposit sharing without returning to ship (verify independent Squadron/website receipt, local archive retention is not proof). Sol High for live acceptance and targeted fixes; Sol Extra High if fresh evidence supports difficult cross-runtime/state-authority debugging, Codex Astra High/Extra High only if independent review or large work adds value. Sol Instant for routine questions. No owner live acceptance or runtime hardware gain is implied by automated qualification. User reports no flicker seen since manual Serenity clock synchronization; root cause not proved. Defer Serenity automatic clock-sync reliability work until requested.
 
 ### Dec 28 — Squadron Logistics: workflow consolidation (Phase 10)
 
@@ -357,7 +405,7 @@ Real-world gameplay acceptance remains separately open on Serenity/travel laptop
 
 ## Workflow for future context updates
 
-Keep this top section concise, current and durable. Update **PROJECT_CONTEXT.md** after meaningful completed features, migration/architecture changes, important bugs/owner decisions and development handoffs. Keep detailed implementation/qualification evidence in linked feature documents and release reviews, not an ever-growing duplicate changelog. Record exact merges, verified publication status versus pending runs, open gameplay limitations and the next steps; don't copy private journal contents, tokens or personal credentials into GitHub. When starting a new chat, read this section, then actual repository/release state, and continue from the last verified checkpoint. Every user-facing development summary should finish with concrete next steps and clearly distinguish what is implemented, tested, released and still pending. Prefer remote GitHub changes and qualification; don't repeatedly ask Wolf to perform tasks the agent can complete independently.
+Keep the dated current continuation point concise, current and durable. Update **PROJECT_CONTEXT.md** after meaningful completed features, migration/architecture changes, important bugs/owner decisions and development handoffs. Before recommending the next batch, compare it against current main and the completed-work table; mark implementation, release qualification, live acceptance and deferrals distinctly. Refresh the baseline and dispositions when a batch closes. Keep implementation and qualification evidence in linked feature documents and release reviews. Do not promote historical 'next' items without checking whether they are still open. Record exact merges, verified publication status versus pending runs, open gameplay limitations and the next steps; don't copy private journal contents, tokens or personal credentials into GitHub. When starting a new chat, read this section, then actual repository/release state, and continue from the last verified checkpoint. Every user-facing development summary should finish with concrete next steps and clearly distinguish what is implemented, tested, released and still pending. Prefer remote GitHub changes and qualification; don't repeatedly ask Wolf to perform tasks the agent can complete independently.
 
 ---
 
