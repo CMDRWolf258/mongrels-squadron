@@ -130,6 +130,17 @@ remain unchanged. Desktop/phone browser coverage includes owned/unowned
 claims, zero results, failed refresh and recovery. This is a bounded website
 pass, not a new desktop build. Sol High.
 
+**Rewards — member-funded settlement access.** Promote incoming receipts to
+confirm and outgoing payments to send above the general account balance.
+Counts and amounts come from the existing authorized lists; direct links
+reach the first corresponding existing action, with actionable rows first.
+Pending recipient confirmation is separate from work to send. A failed
+outgoing read reports unavailable rather than zero, independently of incoming
+rewards. No requests added, payment actions duplicated, payout calculations,
+settlement rules, permissions or desktop builds changed. Desktop/phone
+qualification covers both directions, direct links, waiting/zero state and
+independent refresh failure/recovery without payment submission. Sol High.
+
 The owner expects routine updates, preserved configurations and simple installs.
 Retain the permanent Build 330 hold; Build 331's security evidence applies only
 to its exact assets. Ordinary releases use automated functional, packaging,

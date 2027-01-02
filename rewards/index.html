@@ -9,7 +9,7 @@
   <link rel="apple-touch-icon" href="../assets/images/branding/apple-touch-icon.png?v=66">
   <title>Rewards | The Mongrels</title>
   <link rel="stylesheet" href="../css/global.css?v=71">
-  <link rel="stylesheet" href="../css/rewards.css?v=3">
+  <link rel="stylesheet" href="../css/rewards.css?v=4">
 </head>
 <body class="visual-page reward-account-page">
 <header class="site-header">
@@ -62,6 +62,17 @@
           <button class="btn btn-secondary btn-compact" type="button" data-refresh-reward-account>Refresh Account</button>
         </div>
 
+        <section class="reward-settlement-shortcuts" aria-label="Member-funded settlement actions">
+          <article class="reward-settlement-shortcut" data-reward-receipt-shortcut>
+            <div><strong>Receipts to confirm</strong><span data-reward-receipt-count>Checking rewards…</span></div>
+            <a href="#outstanding-rewards" class="btn btn-secondary btn-compact" data-reward-receipt-link>Review receipts</a>
+          </article>
+          <article class="reward-settlement-shortcut" data-reward-send-shortcut>
+            <div><strong>Payments to send</strong><span data-reward-send-count>Checking payments…</span><small data-reward-send-waiting hidden></small></div>
+            <a href="#payments-i-owe" class="btn btn-secondary btn-compact" data-reward-send-link>Review payments</a>
+          </article>
+        </section>
+
         <div class="reward-summary-grid">
           <article class="reward-summary-primary"><span>Unsettled Rewards</span><strong data-reward-account-owed>0 Cr</strong><small>Squad and member-funded rewards still awaiting final settlement</small></article>
           <article><span>Outstanding Rewards</span><strong data-reward-account-outstanding>0</strong><small>Individual unpaid ledger entries</small></article>
@@ -104,8 +115,8 @@
           <p>Rewards you personally pledged on Colonization Jobs stay separate from the squad treasury. Mark the in-game transfer sent here; the recipient confirms receipt from their own Rewards page.</p>
         </div>
         <div class="member-payment-summary">
-          <div><span>Still Owed</span><strong data-member-payment-owed>0 Cr</strong></div>
-          <div><span>Sent · Awaiting Confirmation</span><strong data-member-payment-sent>0 Cr</strong></div>
+          <div><span>Still Owed</span><strong data-member-payment-owed>—</strong></div>
+          <div><span>Sent · Awaiting Confirmation</span><strong data-member-payment-sent>—</strong></div>
         </div>
         <div class="member-payment-list" data-member-payment-list>
           <div class="reward-empty"><strong>Loading member-funded obligations…</strong></div>
@@ -143,7 +154,7 @@
 
 <footer class="site-footer"><div class="container footer-grid"><div class="footer-brand"><img src="../assets/images/branding/mongrels-logo.png" alt=""><div><strong>The Mongrels</strong><span>Regiment of Imperial Mongrels</span></div></div><div class="footer-note">© <span data-year></span> Regiment of Imperial Mongrels. Elite Dangerous is the property of Frontier Developments.</div></div></footer>
 <script src="../js/site.js?v=66"></script>
-<script src="../js/rewards.js?v=3"></script>
+<script src="../js/rewards.js?v=4"></script>
 <script src="../js/mongrel-assistant.js?v=66"></script>
 </body>
 </html>

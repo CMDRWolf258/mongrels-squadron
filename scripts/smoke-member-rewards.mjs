@@ -166,8 +166,10 @@ for(const pattern of [
   /Paid Rewards/,
   /Private account/,
   /data-reward-paid-more/,
-  /rewards\.js\?v=3/,
-  /rewards\.css\?v=3/,
+  /data-reward-receipt-shortcut/,
+  /data-reward-send-shortcut/,
+  /rewards\.js\?v=4/,
+  /rewards\.css\?v=4/,
 ]) assert.match(page,pattern);
 
 const ui=readFileSync('js/rewards.js','utf8');
@@ -184,6 +186,9 @@ for(const pattern of [
   /\/api\/rewards\/history/,
   /\/api\/rewards\/member-payments/,
   /paidHistoryNextOffset/,
+  /reward-receipt-first/,
+  /reward-send-first/,
+  /Payment status unavailable/,
 ]) assert.match(ui,pattern);
 new Function(ui);
 

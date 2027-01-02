@@ -37,6 +37,9 @@ on:
       - 'scout-jobs/index.html'
       - 'js/scout-jobs.js'
       - 'css/scout-jobs.css'
+      - 'rewards/index.html'
+      - 'js/rewards.js'
+      - 'css/rewards.css'
       - 'scripts/test_member_portal_browser.py'
       - '.github/workflows/member-portal-preview.yml'
   workflow_dispatch:

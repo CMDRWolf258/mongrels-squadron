@@ -44,3 +44,20 @@
 .member-payment-list{display:grid;gap:.55rem}.member-payment-row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:.8rem;align-items:center;padding:.7rem .75rem;border:1px solid rgba(255,255,255,.065);background:rgba(255,255,255,.012)}.member-payment-main strong,.member-payment-main small{display:block}.member-payment-main strong{font-size:.69rem}.member-payment-main small{margin-top:.13rem;color:var(--muted);font-size:.54rem;line-height:1.45}.member-payment-side{display:grid;justify-items:end;gap:.35rem}.member-payment-side>b{color:#ffe0b6;font-size:.72rem}.member-payment-side .btn{min-height:34px;padding:0 .7rem;font-size:.6rem}.member-payment-status{display:block;min-height:1em;margin-top:.55rem;color:var(--muted);font-size:.57rem}
 .reward-entry-status{display:inline-flex;margin-top:.25rem;padding:.18rem .32rem;border:1px solid rgba(255,177,74,.22);color:#ffd49a;font-size:.5rem;font-weight:800;letter-spacing:.06em;text-transform:uppercase}.reward-entry-actions{display:flex;gap:.4rem;align-items:center}.reward-entry-actions .btn{min-height:32px;padding:0 .65rem;font-size:.58rem}
 @media(max-width:560px){.member-payment-summary{grid-template-columns:1fr}.member-payment-row{grid-template-columns:1fr}.member-payment-side{justify-items:start}.reward-entry-actions{align-items:flex-start;flex-direction:column}}
+
+
+/* Existing settlement actions are linked, never repeated or triggered here. */
+.reward-settlement-shortcuts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.7rem;margin:0 0 1rem}
+.reward-settlement-shortcut{display:flex;align-items:center;justify-content:space-between;gap:.75rem;padding:.85rem;border:1px solid rgba(92,210,255,.18);background:rgba(42,160,191,.035)}
+.reward-settlement-shortcut.needs-action{border-color:rgba(255,177,74,.45);background:rgba(255,177,74,.055)}
+.reward-settlement-shortcut div{min-width:0}
+.reward-settlement-shortcut strong,.reward-settlement-shortcut span,.reward-settlement-shortcut small{display:block}
+.reward-settlement-shortcut strong{font-size:.86rem;color:#eefbff}
+.reward-settlement-shortcut span{font-size:.8rem;color:#d5e7ea;margin-top:.15rem}
+.reward-settlement-shortcut small{font-size:.7rem;color:var(--muted);margin-top:.2rem}
+.reward-settlement-shortcut small[hidden]{display:none}
+.reward-settlement-shortcut .btn{flex-shrink:0;min-height:40px}
+.reward-account-page :is(#reward-receipt-first,#reward-send-first,#outstanding-rewards,#payments-i-owe){scroll-margin-top:120px}
+.reward-account-page :is(#reward-receipt-first,#reward-send-first):target{border-color:#ffb14a}
+@media(max-width:960px){.reward-settlement-shortcut{align-items:stretch;flex-direction:column}.reward-settlement-shortcut .btn{width:100%}}
+@media(max-width:560px){.reward-settlement-shortcuts{grid-template-columns:1fr}}
