@@ -1,0 +1,8 @@
+.bounty-search-row{display:flex;flex-wrap:wrap;align-items:flex-end;gap:12px;margin:0 0 20px}
+.bounty-search-row label{flex:1 1 230px;min-width:0;max-width:440px}
+.bounty-search-row label span{display:block;color:var(--muted);font-size:.66rem;text-transform:uppercase;letter-spacing:.11em;margin-bottom:7px}
+.bounty-search-row input{display:block;width:100%;min-height:44px;border:1px solid var(--line);border-radius:8px;background:#0d1215;color:var(--text);padding:0 13px;font:inherit}
+.bounty-search-row input:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.bounty-search-row .btn{min-height:44px}
+.bounty-search-row [data-bounty-view-count]{align-self:center;color:var(--muted);font-size:.78rem}
+@media(max-width:600px){.bounty-search-row label{max-width:none;flex-basis:100%}.bounty-search-row [data-bounty-view-count]{margin-left:auto}}

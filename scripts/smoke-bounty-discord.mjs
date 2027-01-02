@@ -78,12 +78,16 @@ const pvp=readFileSync('pvp/index.html','utf8');
 assert.match(pvp,/id="bounty-board"/);
 assert.match(pvp,/Post Bounty/);
 assert.match(pvp,/Elite Dangerous only/);
-assert.match(pvp,/pvp\.js\?v=71/);
+assert.match(pvp,/pvp\.js\?v=72/);
 assert.match(pvp,/global\.css\?v=72/);
+assert.match(pvp,/data-bounty-search/);
+assert.match(pvp,/bounty-board-access\.css\?v=1/);
 
 const client=readFileSync('js/pvp.js','utf8');
 for(const pattern of [
   /bounty-discord-sync-btn/,
+  /function statusItems/,
+  /data-bounty-search-clear/,
   /Sync Discord/,
   /bounty-discord-error/,
   /Discord sync failed:/,

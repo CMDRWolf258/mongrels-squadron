@@ -14,3 +14,17 @@
 @media(max-width:620px){.escort-form-grid,.escort-detail-grid{grid-template-columns:1fr}.escort-span-2{grid-column:auto}.escort-form-actions,.escort-board-head,.escort-card-head{align-items:stretch;flex-direction:column}.escort-form-actions .btn{width:100%}.escort-card-actions{display:grid;grid-template-columns:1fr 1fr}.escort-card-actions .btn{width:100%}.escort-card-status{grid-column:1/-1;margin-left:0}}
 
 #request-form{scroll-margin-top:96px}
+
+/* The operational board is first; request creation remains one anchor away. */
+.escort-board-actions,.escort-board-tools{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.escort-board-tools{justify-content:space-between;margin:0 0 14px}
+.escort-filters{flex-wrap:wrap}
+.escort-filters button{min-height:40px}
+.escort-board-tools [data-escort-view-count]{font-size:.76rem;color:var(--muted)}
+.escort-board-actions .btn{min-height:44px}
+.escort-refresh-status{font-size:.78rem;color:var(--muted);margin:0 0 12px}
+.escort-refresh-status[data-tone="error"]{color:#f3b0b0}
+.escort-request-creation{margin-top:38px;padding-top:26px;border-top:1px solid var(--line)}
+.escort-request-creation .escort-intro .btn{margin-top:10px}
+#escort-requests,#request-form{scroll-margin-top:110px}
+@media(max-width:620px){.escort-board-actions{display:grid;grid-template-columns:1fr 1fr}.escort-board-actions .btn{width:100%}.escort-board-tools{align-items:flex-start;flex-direction:column}}

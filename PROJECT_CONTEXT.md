@@ -153,6 +153,19 @@ The existing refresh detects schedule boundaries without new requests or writes.
 Desktop/phone browser fixtures cover the clock/date, sorting, transition, and
 archive. Website only, Sol High.
 
+**Combat assignment access — bounded website refinement.** Combat Escort now
+opens on the request board, with an explicit jump to the existing creation
+form. Open requests emphasize urgency; responders can filter their own open
+responses, and requesters can find their own open posts. All retains closed
+history. A manual refresh preserves form inputs and the current filter, marks
+last-loaded requests when refresh fails, and hides the board on revoked
+authorization. No polling, new endpoint, Discord or permission changes.
+Bounty Board supports local case-insensitive target CMDR/system search within
+its existing status/member view, with matching counts, clear search and
+distinct no-match feedback; no claim or payment authority change. Both
+workflows are qualified with synthetic member data at desktop and phone
+sizes. Website only; no Scout or HUD build. Sol High.
+
 The owner expects routine updates, preserved configurations and simple installs.
 Retain the permanent Build 330 hold; Build 331's security evidence applies only
 to its exact assets. Ordinary releases use automated functional, packaging,

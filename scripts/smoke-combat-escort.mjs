@@ -143,6 +143,9 @@ for(const pattern of [
   /#request-form/,
   /scrollIntoView/,
   /launcherWarning/,
+  /visibleItems/,
+  /Showing last loaded requests/,
+  /responses\?\.current/,
 ])assert.match(client,pattern);
 
 const page=readFileSync('escort/index.html','utf8');
@@ -152,8 +155,11 @@ for(const pattern of [
   /data-escort-board/,
   /id="request-form"/,
   /return=%2Fescort%2F%23request-form/,
-  /combat-escort\.js\?v=2/,
-  /combat-escort\.css\?v=2/,
+  /combat-escort\.js\?v=3/,
+  /combat-escort\.css\?v=3/,
+  /data-escort-refresh/,
+  /data-escort-filter="responding"/,
+  /data-escort-filter="mine"/,
 ])assert.match(page,pattern);
 
 const portal=readFileSync('member/index.html','utf8');

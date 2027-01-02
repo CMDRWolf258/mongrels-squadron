@@ -11,6 +11,7 @@
   <meta name="description" content="Mongrel PvP training, My Pathway development, organized combat, and member-only in-game bounty board.">
   <link rel="stylesheet" href="../css/global.css?v=72">
   <link rel="stylesheet" href="../css/pvp-leaderboard.css?v=2">
+  <link rel="stylesheet" href="../css/bounty-board-access.css?v=1">
 </head>
 <body class="visual-page page-pvp">
 <header class="site-header"><div class="container nav-wrap"><a class="brand" href="../"><img src="../assets/images/branding/mongrels-logo.png" alt="Regiment of Imperial Mongrels logo"><span class="brand-text"><strong>The Mongrels</strong><span>Regiment of Imperial Mongrels</span></span></a><button class="menu-toggle" type="button" data-menu-toggle aria-label="Toggle navigation" aria-expanded="false">MENU</button><nav class="nav-links" data-nav><a href="../">Home</a><a href="../about/">About</a><a href="../operations/">Command</a><a href="../pvp/" aria-current="page">PvP</a><a href="../trading/">Trader's Outpost</a><a href="../ships/">Ships</a><a href="../projects/">Projects</a><a href="../carriers/">Carriers</a><a href="../guides/">Guides</a><a href="../gallery/">Gallery</a><a href="../recruitment/">Join Us</a></nav></div></header>
@@ -37,8 +38,9 @@
           <div class="bounty-board-note"><strong>Elite Dangerous only.</strong><span>Keep contracts focused on in-game actions. No real-world targeting, harassment, or personal information.</span></div>
           <div class="bounty-toolbar-actions"><label><span>View</span><select data-bounty-filter><option value="active">Active</option><option value="claimed">Claimed</option><option value="complete">Complete</option><option value="mine">My Posts</option><option value="all">All</option></select></label><button class="btn btn-primary" type="button" data-bounty-create>Post Bounty</button></div>
         </div>
+        <div class="bounty-search-row"><label><span>Find a contract</span><input type="search" data-bounty-search placeholder="Commander or system" maxlength="120" autocomplete="off"></label><button class="btn btn-secondary" data-bounty-search-clear type="button" disabled>Clear search</button><span data-bounty-view-count role="status"></span></div>
         <div class="bounty-grid" data-bounty-grid></div>
-        <div class="data-empty-state" data-bounty-empty hidden><span class="data-empty-icon">◇</span><div><strong>No bounties in this view.</strong><p>Use Post Bounty to create an in-game contract for the squad.</p></div></div>
+        <div class="data-empty-state" data-bounty-empty hidden><span class="data-empty-icon">◇</span><div><strong data-bounty-empty-title>No bounties in this view.</strong><p data-bounty-empty-copy>Use Post Bounty to create an in-game contract for the squad.</p></div></div>
       </div>
     </div>
   </section>
@@ -87,6 +89,6 @@
 </main>
 
 <footer class="site-footer"><div class="container footer-grid"><div class="footer-brand"><img src="../assets/images/branding/mongrels-logo.png" alt=""><div><strong>The Mongrels</strong><span>Regiment of Imperial Mongrels</span></div></div><div class="footer-note">© <span data-year></span> Regiment of Imperial Mongrels. Elite Dangerous is the property of Frontier Developments.</div></div></footer>
-<script src="../js/site.js?v=63"></script><script src="../js/auth-ui.js?v=58"></script><script src="../js/pvp.js?v=71"></script><script src="../js/pvp-leaderboard.js?v=2"></script>
+<script src="../js/site.js?v=63"></script><script src="../js/auth-ui.js?v=58"></script><script src="../js/pvp.js?v=72"></script><script src="../js/pvp-leaderboard.js?v=2"></script>
 <script src="../js/mongrel-assistant.js?v=63"></script>
 </body></html>

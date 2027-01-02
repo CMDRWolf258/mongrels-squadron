@@ -1427,6 +1427,117 @@ def verify_event_schedule_access(browser,url,size):
     print(f"Event schedule passed at {size[0]}px: UTC/local rollover, DST, chronological open events, unchanged RSVP and archive.")
 
 
+def verify_combat_assignment_access(browser,url,size):
+    """Local filtering preserves existing contract rights and escort responses."""
+    s=Scenario(browser,url,size);p=s.page
+    bounty=FEEDS["bounties"]
+    def contract(id,target,system,status="active",mine=False):
+        return {"id":id,"target":target,"system":system,"status":status,"reward":"1M Cr",
+                "reason":"Synthetic in-game contract","proof":"Synthetic proof","ownerName":"Synthetic poster",
+                "isMine":mine,"canEdit":mine,"discord":{"linked":True}}
+    s.data[bounty]={"ok":True,"viewer":{"access":"member"},"bounties":[
+        contract("one","CMDR Alpha","Diaba"),contract("two","CMDR Beta","Sui Ren",mine=True),
+        contract("three","CMDR Gamma","Diaba","claimed"),contract("four","CMDR Delta","Diaba","complete"),
+    ]}
+    p.goto(url+"/pvp/#bounty-board",wait_until="domcontentloaded")
+    expect(p.locator('[data-bounty-board]')).to_be_visible()
+    cards=p.locator('[data-bounty-grid] .bounty-card')
+    search=p.locator('[data-bounty-search]')
+    view=p.locator('[data-bounty-filter]')
+    count=p.locator('[data-bounty-view-count]')
+    expect(cards).to_have_count(2)
+    expect(count).to_have_text("Showing 2 of 2")
+    initial=s.calls[bounty]
+    search.fill(" dIaBa ")
+    expect(cards).to_have_count(1)
+    expect(cards.first.locator("h3")).to_have_text("CMDR Alpha")
+    expect(cards.first.locator(".bounty-edit-btn")).to_have_count(0)
+    expect(cards.first.locator("[data-copy-system]")).to_be_enabled()
+    expect(count).to_have_text("Showing 1 of 2")
+    view.select_option("claimed")
+    expect(cards.first.locator("h3")).to_have_text("CMDR Gamma")
+    expect(count).to_have_text("Showing 1 of 1")
+    search.fill("not a contract")
+    expect(p.locator('[data-bounty-empty-title]')).to_have_text("No matching contracts.")
+    expect(count).to_have_text("Showing 0 of 1")
+    p.locator('[data-bounty-search-clear]').click()
+    expect(search).to_have_value("")
+    expect(cards).to_have_count(1)
+    view.select_option("mine")
+    search.fill("beta")
+    expect(cards.first.locator("h3")).to_have_text("CMDR Beta")
+    expect(cards.first.locator(".bounty-edit-btn")).to_be_enabled()
+    assert s.calls[bounty]==initial
+    assert p.evaluate("document.documentElement.scrollWidth")<=size[0]+2
+    s.valid();s.close()
+
+    s=Scenario(browser,url,size);p=s.page
+    escort="/api/combat-escort"
+    def request(id,urgency="routine",status="open",mine=False,response=""):
+        return {"id":id,"title":"Synthetic "+id,"status":status,"urgency":urgency,"ownerName":"Synthetic CMDR",
+                "system":"Diaba","objective":"Synthetic escort objective","timing":"Now","isMine":mine,"canManage":mine,
+                "updatedAt":"2027-01-02T11:00:00Z","responses":{"available":["Synthetic volunteer"] if response=="available" else [],
+                    "onMyWay":["Synthetic volunteer"] if response=="on_my_way" else [],"total":1 if response else 0,"current":response}}
+    s.data[escort]={"ok":True,"viewer":{"access":"member","id":"synthetic-id"},"discord":{"configured":True},"items":[
+        request("routine"),request("responding","priority",response="on_my_way"),
+        request("mine",mine=True),request("urgent","immediate"),request("closed","immediate","complete"),
+    ]}
+    p.goto(url+"/escort/",wait_until="domcontentloaded")
+    expect(p.locator('[data-escort-app]')).to_be_visible()
+    rows=p.locator('[data-escort-board] .escort-card')
+    expect(rows).to_have_count(4)
+    expect(rows.first).to_have_attribute("id","request-urgent")
+    expect(rows.first.locator('[data-escort-action="available"]')).to_be_enabled()
+    assert p.evaluate("""()=>document.querySelector('[data-escort-board]').compareDocumentPosition(document.querySelector('[data-escort-form]'))&Node.DOCUMENT_POSITION_FOLLOWING""")
+    expect(p.locator('[data-escort-view-count]')).to_have_text("4 requests")
+    reads=s.calls[escort]
+    p.locator('[data-escort-filter="responding"]').click()
+    expect(rows).to_have_count(1)
+    expect(rows.first).to_have_attribute("id","request-responding")
+    expect(rows.first.locator('[data-escort-action="on_my_way"]')).to_have_class(__import__("re").compile("btn-primary"))
+    expect(rows.first.locator('[data-escort-action="withdraw"]')).to_be_enabled()
+    p.locator('[data-escort-filter="mine"]').click()
+    expect(rows).to_have_count(1)
+    expect(rows.first).to_have_attribute("id","request-mine")
+    expect(rows.first.locator('[data-escort-action="available"]')).to_have_count(0)
+    expect(rows.first.locator('[data-escort-action="complete"]')).to_be_enabled()
+    p.locator('[data-escort-filter="all"]').click()
+    expect(rows).to_have_count(5)
+    expect(rows.last).to_have_attribute("id","request-closed")
+    expect(rows.last.locator('[data-escort-action]')).to_have_count(0)
+    assert s.calls[escort]==reads
+    p.locator('[data-escort-app] a[href="#request-form"]').click()
+    expect(p).to_have_url(__import__("re").compile(r"#request-form$"))
+    expect(p.locator('#request-form')).to_be_in_viewport()
+    draft=p.locator('[data-escort-form] input[name="system"]')
+    draft.fill("Synthetic unsaved system")
+    p.locator('[data-escort-filter="responding"]').click()
+    refresh=p.locator('[data-escort-refresh]')
+    s.modes[escort]="http"
+    refresh.click()
+    expect(p.locator('[data-escort-refresh-status]')).to_contain_text("Showing last loaded requests")
+    expect(rows).to_have_count(1)
+    expect(draft).to_have_value("Synthetic unsaved system")
+    s.modes.pop(escort)
+    s.data[escort]["items"]=[request("urgent","immediate"),request("routine"),request("mine",mine=True)]
+    refresh.click()
+    expect(p.locator('[data-escort-refresh-status]')).to_have_text("Requests refreshed.")
+    expect(p.locator('[data-escort-filter="responding"]')).to_have_attribute("aria-pressed","true")
+    expect(p.locator('[data-escort-empty-title]')).to_have_text("No open escort responses.")
+    expect(draft).to_have_value("Synthetic unsaved system")
+    p.locator('[data-escort-filter="open"]').click()
+    expect(rows).to_have_count(3)
+    expect(rows.first).to_have_attribute("id","request-urgent")
+    assert s.calls[escort]==reads+2
+    assert p.evaluate("document.documentElement.scrollWidth")<=size[0]+2
+    s.modes[escort]="denied";refresh.click()
+    expect(p.locator('[data-escort-gate]')).to_be_visible()
+    expect(p.locator('[data-escort-app]')).to_be_hidden()
+    expect(rows).to_have_count(0)
+    s.valid();s.close()
+    print(f"Combat assignment access passed at {size[0]}px: Commander/system search, status/ownership, urgent requests, response filters, refresh recovery and authorization.")
+
+
 def verify_focused_workspaces(browser,url,size,out):
     """Workspace switching must not reload the document, discard plans or issue reads."""
     s=Scenario(browser,url,size)
@@ -2574,6 +2685,7 @@ def main():
         for size in (SIZES[0],SIZES[-1]):
             verify_current_operations(browser,url,size)
             verify_event_schedule_access(browser,url,size)
+            verify_combat_assignment_access(browser,url,size)
             verify_focused_workspaces(browser,url,size,args.output)
             verify_trade_workspaces(browser,url,size,args.output)
             verify_order_execution_handoff(browser,url,size,args.output)
