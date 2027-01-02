@@ -1832,6 +1832,7 @@ def mc_fixture(s,*,many_watch=False):
 
 def verify_scout_personal_reservations(browser,url,size):
     s=Scenario(browser,url,size)
+    mc_fixture(s)  # The dedicated Scout board reuses the Mission Control access gate.
     p=s.page
     now=datetime.now(timezone.utc)
     expires=(now+timedelta(minutes=42)).isoformat()
