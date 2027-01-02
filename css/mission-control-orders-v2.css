@@ -71,3 +71,17 @@
 .mc-comparison-events ul{padding:0;list-style:none;margin:6px 0;display:grid;gap:3px}
 .mc-comparison-events li{display:flex;gap:7px;flex-wrap:wrap;justify-content:space-between;padding:4px 6px;border-radius:4px;background:rgba(0,0,0,.18)}
 @media(max-width:440px){.mc-compare-values{grid-template-columns:1fr}}
+
+/* Keep officer-authored operational restrictions visible next to derived guidance. */
+.mc-published-instructions{margin-top:12px;padding:10px 12px;border-left:2px solid #5ccbd9;background:rgba(34,211,238,.045);overflow-wrap:anywhere}
+.mc-published-instructions>strong{display:block;margin-bottom:5px;color:#9fdde5;font-size:.8rem}
+.mc-published-instructions p{margin:4px 0;color:#dce9ec;font-size:.9rem;line-height:1.45;white-space:pre-wrap}
+.mc-order-link-status{padding:10px 12px;border:1px solid #7f6640;border-radius:7px;background:#292216;color:#ffdc9e;margin:10px 0;overflow-wrap:anywhere}
+.mc-order-pair[tabindex="-1"],.mc-order-link-status{scroll-margin-top:var(--mc-scroll-offset,145px)}
+.mc-order-pair[tabindex="-1"]:focus,.mc-order-link-status:focus{outline:2px solid #78e6f5;outline-offset:-2px}
+
+.mc-order-destination{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin-top:10px;color:#dce9ec;font-size:.83rem;overflow-wrap:anywhere}
+.mc-order-destination>strong{min-width:0;color:#c6edf1}
+.mc-order-copy-system{min-height:44px;padding:7px 12px;border:1px solid #426977;border-radius:7px;background:#17303a;color:#ecfbfd;font:inherit;font-weight:700;cursor:pointer}
+.mc-order-copy-system:hover,.mc-order-copy-system:focus-visible{outline:2px solid #78e6f5;outline-offset:2px}
+.mc-order-destination>span{font-size:.75rem;color:#9fdde5}

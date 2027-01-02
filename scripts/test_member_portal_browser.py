@@ -1849,6 +1849,64 @@ def mc_geometry(p):
       visible:[...document.querySelectorAll('[data-mc-view]')].filter(e=>e.getBoundingClientRect().height>0).map(e=>e.id),
       ordersTop:document.querySelector('.mc-action-orders').getBoundingClientRect().top+scrollY})""")
 
+def verify_order_execution_handoff(browser,url,size,out):
+    """Follow a member's exact current order, preserve authored conditions and copy only on request."""
+    s=Scenario(browser,url,size,modes={FEEDS["orders"]:"hold"})
+    p=s.page
+    for _ in range(100):
+        if FEEDS["orders"] in s.held:break
+        p.wait_for_timeout(25)
+    mc_fixture(s)
+    payload=s.data[FEEDS["orders"]]
+    payload["cycleId"]="synthetic-cycle"
+    trade=payload["orders"][1]
+    trade.update(revision=3,task="Trade for Synthetic Faction",
+                 detail="Sell only at the instructed station. Stop after 10M Cr profit. Avoid <unapproved> markets.")
+    s.release(FEEDS["orders"])
+    state(p,"orders","ready")
+    link=p.locator('[data-dashboard-orders-preview] a').filter(has_text="Trade for Synthetic Faction")
+    href="../operations/?order=syn-trade&cycle=synthetic-cycle&rev=3#daily-orders"
+    expect(link).to_have_attribute("href",href)
+    p.add_init_script("""Object.defineProperty(navigator,'clipboard',{configurable:true,value:{
+        writeText:async value=>{window.__copiedOrderSystem=value}
+    }});""")
+    link.click()
+    expect(p).to_have_url(__import__("re").compile(r"/operations/\?order=syn-trade&cycle=synthetic-cycle&rev=3#daily-orders$"))
+    expect(p.locator('[data-mc-workspaces]')).to_have_attribute("data-mc-active","orders")
+    selected=p.locator('.mc-system-order-card[data-system="Synthetic System 01"]')
+    expect(selected).to_have_attribute("open","")
+    pair=selected.locator('.mc-order-pair')
+    expect(pair).to_be_focused()
+    expect(pair.locator(".mc-published-instructions")).to_contain_text(trade["task"])
+    expect(pair.locator(".mc-published-instructions")).to_contain_text(trade["detail"])
+    expect(pair.locator("unapproved")).to_have_count(0)
+    expect(pair.locator(".mc-order-destination")).to_contain_text("Synthetic System 01")
+    assert p.evaluate("window.__copiedOrderSystem===undefined")
+    pair.locator(".mc-order-copy-system").click()
+    expect(pair.locator(".mc-order-destination span")).to_have_text("Copied")
+    assert p.evaluate("window.__copiedOrderSystem")=="Synthetic System 01"
+    expect(pair.locator(".mc-manual-report")).to_be_visible()
+    expect(p.locator('.mc-system-order-card[data-system="Synthetic Target"]')).not_to_have_attribute("open","")
+    assert p.evaluate("document.documentElement.scrollWidth")<=size[0]+2
+    p.screenshot(path=str(out/f"mission-order-handoff-{size[0]}.png"),animations="disabled")
+    # A stale revision, new cycle, completed task, and malformed request cannot
+    # select a different order. The member still has the ordinary current list.
+    stale_paths=[
+        href.replace("rev=3","rev=2"),
+        href.replace("cycle=synthetic-cycle","cycle=old-cycle"),
+        href.replace("order=syn-trade","order=syn-closed").replace("rev=3","rev=1"),
+        href.replace("order=syn-trade","order=%3Cinvalid%3E"),
+    ]
+    for stale in stale_paths:
+        p.goto(url+stale.removeprefix(".."),wait_until="domcontentloaded")
+        expect(p.locator("[data-orders-link-status]")).to_contain_text("no longer current or available")
+        expect(p.locator('.mc-system-order-card')).to_have_count(2)
+        expect(p.locator('.mc-system-order-card[open]')).to_have_count(0)
+        assert p.evaluate("window.__copiedOrderSystem===undefined")
+    s.valid();s.close()
+    print(f"Order execution handoff passed at {size[0]}px: exact cycle/revision, original instructions, explicit copy, current reporting, stale and malformed links.")
+
+
 def verify_mc_workspaces(browser,url,size,out):
     s=Scenario(browser,url,size,access="officer");mc_fixture(s);p=s.page
     p.goto(url+"/operations/",wait_until="domcontentloaded");mc_settled(p)
@@ -2322,6 +2380,7 @@ def main():
             verify_current_operations(browser,url,size)
             verify_focused_workspaces(browser,url,size,args.output)
             verify_trade_workspaces(browser,url,size,args.output)
+            verify_order_execution_handoff(browser,url,size,args.output)
             verify_mc_workspaces(browser,url,size,args.output)
             verify_carrier_page(browser,url,size,args.output)
             verify_logistics(browser,url,size,args.output)

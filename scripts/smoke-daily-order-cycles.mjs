@@ -299,8 +299,8 @@ assert.match(wolfUi,/Custom tick \(CT\)/);
 assert.match(wolfUi,/\$\{html\(tick\)\} CT/);
 
 const page=readFileSync('operations/index.html','utf8');
-assert.match(page,/mission-control-orders-v2\.css\?v=22/);
-assert.match(page,/daily-orders-v2\.js\?v=22/);
+assert.match(page,/mission-control-orders-v2\.css\?v=23/);
+assert.match(page,/daily-orders-v2\.js\?v=23/);
 const css=readFileSync('css/mission-control-orders-v2.css','utf8');
 assert.match(css,/\.mc-manual-report/);
 assert.match(css,/font-size:1\.42rem/);
