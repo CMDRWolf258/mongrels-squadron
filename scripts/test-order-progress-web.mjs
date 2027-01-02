@@ -5,10 +5,10 @@ const code=fs.readFileSync('js/daily-orders-v2.js','utf8');
 function node(){return {innerHTML:'',dataset:{},classList:{add(){},toggle(){}},children:[{}],
   querySelector(){return node()},querySelectorAll(){return []},append(){},addEventListener(){}}}
 const ctx=vm.createContext({document:{querySelector(){return node()},createElement(){return node()}},
-  window:{addEventListener(){}},Date,Intl,console,setTimeout(){},clearTimeout(){}});
+  window:{addEventListener(){}},location:{hash:"#daily-orders",search:"?order=test&cycle=published-1&rev=2"},URLSearchParams,Date,Intl,console,setTimeout(){},clearTimeout(){}});
 const marker="  frontierSync?.addEventListener('click',syncFrontierActivity);";
 assert.ok(code.includes(marker));
-vm.runInContext(code.replace(marker,"  window.progressFixture=reportBlock; window.personalFixture=personalOrderEvidence; window.reviewFixture=manualComparison; window.clearReviewFixture=clearManualComparison;\n"+marker),ctx);
+vm.runInContext(code.replace(marker,"  window.progressFixture=reportBlock; window.personalFixture=personalOrderEvidence; window.reviewFixture=manualComparison; window.clearReviewFixture=clearManualComparison; window.briefFixture=orderBrief; window.linkedFixture=linkedOrder;\n"+marker),ctx);
 const block=ctx.window.progressFixture;
 const order={id:'test',task:'Influence',reporting:{type:'inf',target:8}};
 const current=new Date().toISOString();
@@ -91,3 +91,19 @@ const hint={textContent:'Possible overlap',classList:{remove(name){reset=name===
 ctx.window.clearReviewFixture({querySelector(sel){return sel==='.mc-manual-comparison'?{remove(){removed=true}}:hint;}});
 assert.ok(removed&&reset&&hint.textContent==='Only report work Scout did not capture');
 console.log('Manual review: exact personal cycle/revision/unit, bounded matching evidence, stale/ambiguous/zero suppression, no score change, no duplicate assertion, expiry cleanup');
+
+// Authored restrictions must survive the structured presentation, including escaped input.
+const brief=ctx.window.briefFixture({...order,system:'Synthetic System',task:'Support Mongrels until target',
+  detail:'Stop after 8 INF. Avoid <unapproved> missions.'},0).innerHTML;
+assert.match(brief,/Support Mongrels until target/);
+assert.match(brief,/Stop after 8 INF. Avoid &lt;unapproved&gt; missions./);
+assert.match(brief,/Copy system name Synthetic System/);
+assert.doesNotMatch(brief,/<unapproved>/);
+const linked=ctx.window.linkedFixture;
+const exact={...order,revision:2};
+assert.equal(linked({configured:true,cycleId:'published-1'},[exact]).order,exact);
+assert.equal(linked({configured:true,cycleId:'published-1'},[{...exact,revision:3}]).order,null);
+assert.equal(linked({configured:true,cycleId:'other'},[exact]).order,null);
+assert.equal(linked({configured:true,cycleId:'published-1'},[exact,exact]).order,null);
+assert.equal(linked({configured:false,cycleId:'published-1'},[exact]).order,null);
+console.log('Order handoff: published task/detail preserved and escaped, explicit system copy, exact cycle/revision and unique ID');

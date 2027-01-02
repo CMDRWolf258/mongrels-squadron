@@ -18,11 +18,13 @@
   let reportsPayloadCache=null;
   let frontierPayloadCache=null;
   let frontierReadAt=null;
+  let jumpHandled=false;
+  let jumpObserver=null;
 
   const esc=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const n=value=>Number.isFinite(Number(value))?Number(value):0;
   const fmt=value=>Number.isInteger(n(value))?String(n(value)):n(value).toFixed(1);
-  const active=order=>!['complete','completed','closed','cancelled','canceled','inactive'].includes(String(order?.status||'').toLowerCase());
+  const active=order=>!['complete','completed','closed','cancelled','canceled','inactive'].includes(String(order?.status||'').trim().toLowerCase());
 
   function frontierTime(value){
     const date=new Date(value||'');
@@ -323,11 +325,59 @@
     return true;
   }
 
+  // A preview link is a request to read an exact authorized order, never
+  // an assignment, route activation, or report. Do not match a reused ID.
+  function linkedOrder(payload,orders){
+    if(jumpHandled||location.hash!=='#daily-orders')return null;
+    const params=new URLSearchParams(location.search);
+    if(!params.has('order'))return null;
+    const id=params.get('order'),cycle=params.get('cycle'),rev=params.get('rev');
+    const valid=/^[A-Za-z0-9_-]{1,80}$/.test(id||'')&&/^[A-Za-z0-9_-]{1,100}$/.test(cycle||'')
+      &&/^[1-9][0-9]*$/.test(rev||'')&&Number.isSafeInteger(Number(rev));
+    const matches=valid&&payload.configured&&payload.cycleId===cycle
+      ?orders.filter(order=>order.id===id&&String(Number(order.revision||1))===rev):[];
+    return {order:matches.length===1?matches[0]:null};
+  }
+
+  function finishLinkedOrder(target){
+    jumpObserver?.disconnect();jumpObserver=null;
+    if(!target)return;
+    // The order fetch and the page access gate can complete in either order.
+    // Wait only for those existing visibility changes; no extra fetch/timer.
+    const reveal=()=>{
+      if(location.hash!=='#daily-orders'||!target.isConnected){
+        jumpObserver?.disconnect();jumpObserver=null;return;
+      }
+      if(target.closest('[hidden],[data-mc-inactive]')||!target.getClientRects().length)return;
+      jumpObserver?.disconnect();jumpObserver=null;jumpHandled=true;
+      requestAnimationFrame(()=>{
+        if(location.hash!=='#daily-orders'||!target.isConnected||target.closest('[hidden],[data-mc-inactive]'))return;
+        target.focus({preventScroll:true});
+        target.scrollIntoView({block:'start',behavior:'instant'});
+      });
+    };
+    jumpObserver=new MutationObserver(reveal);
+    for(const gate of [section,section.querySelector('[data-orders-member]'),section.closest('[data-mission-control-private]')]){
+      if(gate)jumpObserver.observe(gate,{attributes:true,attributeFilter:['hidden','data-mc-inactive']});
+    }
+    reveal();
+  }
+
   function render(payload,reportPayload,frontierPayload){
     renderFrontierControl(frontierPayload||{});
     const openSystems=new Set([...list.querySelectorAll('.mc-system-order-card[open]')].map(card=>card.dataset.system));
     const orders=(Array.isArray(payload.orders)?payload.orders:[]).filter(active);
-    if(!orders.length)return;
+    const jump=linkedOrder(payload,orders);
+    const notice=section.querySelector('[data-orders-link-status]');
+    if(jump&&notice){
+      notice.hidden=Boolean(jump.order);
+      notice.textContent=jump.order?'':'That order is no longer current or available. Review the current Daily Orders.';
+    }
+    if(!orders.length){
+      if(jump)finishLinkedOrder(notice);
+      return;
+    }
+    let jumpTarget=null;
     const groups=new Map();
     for(const order of orders){
       const key=order.system||'Squad-wide';
@@ -349,22 +399,20 @@
       const card=document.createElement('details');
       card.className='mc-system-order-card';
       card.dataset.system=system;
-      card.open=openSystems.has(system);
+      card.open=openSystems.has(system)||Boolean(jump?.order&&items.includes(jump.order));
       const priorities=items.map(x=>x.priority).filter(Boolean);
       const priority=priorities[0]||'Active';
       const priorityKey=priorityClass(priority);
       card.innerHTML='<summary><span class="mc-order-index">'+String(index).padStart(2,'0')+'</span><span class="mc-system-summary"><span class="mc-system-name-line"><strong>'+esc(system)+'</strong>'+(system!=='Squad-wide'?'<button type="button" class="mc-copy-system" title="Copy system name" aria-label="Copy '+esc(system)+'">⧉</button>':'')+'<em aria-live="polite"></em></span></span><span class="mc-system-focus">'+systemFocus(items)+'</span>'+systemTickHtml(items[0])+'<span class="mc-system-tags"><b class="mc-priority-pill is-'+esc(priorityKey)+'">'+esc(priorityLabel(priority))+'</b><b class="mc-order-count">'+items.length+' ORDER'+(items.length===1?'':'S')+'</b></span><span class="mc-expand-mark" aria-hidden="true"><span class="mc-expand-closed">VIEW ORDERS ▾</span><span class="mc-expand-open">HIDE ORDERS ▴</span></span></summary><div class="mc-system-order-body"><div class="mc-order-pairs"></div></div>';
       const pairs=card.querySelector('.mc-order-pairs');
       const copyButton=card.querySelector('.mc-copy-system');
-      if(copyButton)copyButton.addEventListener('click',async event=>{
-        event.preventDefault();event.stopPropagation();
-        const out=card.querySelector('.mc-system-name-line em');
-        try{await navigator.clipboard.writeText(system);out.textContent='Copied';}
-        catch{out.textContent='Copy failed';}
-        setTimeout(()=>out.textContent='',1200);
-      });
+      if(copyButton)bindSystemCopy(copyButton,card.querySelector('.mc-system-name-line em'),system);
       items.forEach((order,i)=>{
         const pair=document.createElement('div');pair.className='mc-order-pair';
+        if(order===jump?.order){
+          pair.tabIndex=-1;
+          jumpTarget=pair;
+        }
         pair.append(orderBrief(order,i,payload?.rewardPolicies?.[order.id]||null));
         if(spec(order).type){
           const evidence=personalOrderEvidence(order,payload.cycleId,frontierPayload,frontierReadAt);
@@ -380,6 +428,16 @@
       });
       list.append(card);
     }
+    if(jump)finishLinkedOrder(jumpTarget||notice);
+  }
+
+  function bindSystemCopy(button,out,system){
+    button.addEventListener('click',async event=>{
+      event.preventDefault();event.stopPropagation();
+      try{await navigator.clipboard.writeText(system);out.textContent='Copied';}
+      catch{out.textContent='Copy failed';}
+      setTimeout(()=>out.textContent='',1200);
+    });
   }
 
   function orderBrief(order,index,rewardPolicy=null){
@@ -389,7 +447,15 @@
     const cycle=cycleFor(order),target=timerTarget(cycle);
     const timer=cycle&&timedOrder(order)?'<b class="mc-order-reset-pill '+(cycle.phase==='transition'?'is-transition':'')+'">'+esc(cycle.phase==='transition'?'TRANSITION':'TICK IN')+' <span data-cycle-target="'+esc(target||'')+'">'+esc(countdown(target))+'</span></b>':'';
     const hint=targetHint(order);
-    el.innerHTML='<div class="mc-order-brief-top"><span>ORDER '+(index+1)+'</span>'+(order.priority?'<b>'+esc(order.priority)+'</b>':'')+status+timer+'</div><div class="mc-order-brief-main"><div class="mc-order-target"><strong>'+esc(factionDisplay(order.faction))+'</strong><h3>'+esc(shortTitle(order))+'</h3>'+(hint?'<small class="mc-order-target-hint">'+esc(hint)+'</small>':'')+'</div><div class="mc-order-copy"><p>'+esc(copy)+'</p></div></div>'+rewardPolicyHtml(order,rewardPolicy);
+    const title=shortTitle(order);
+    const published=[String(order.task||'').trim(),String(order.detail||'').trim()]
+      .filter((value,index,values)=>value&&value!==title&&value!==copy&&values.indexOf(value)===index);
+    const system=String(order.system||'').trim();
+    const destination=system&&system!=='Squad-wide'?'<div class="mc-order-destination"><strong>'+esc(system)+'</strong><button type="button" class="mc-order-copy-system" aria-label="Copy system name '+esc(system)+'">Copy system</button><span aria-live="polite"></span></div>':'';
+    const instructions=published.length?'<div class="mc-published-instructions"><strong>Published instructions</strong>'+published.map(value=>'<p>'+esc(value)+'</p>').join('')+'</div>':'';
+    el.innerHTML='<div class="mc-order-brief-top"><span>ORDER '+(index+1)+'</span>'+(order.priority?'<b>'+esc(order.priority)+'</b>':'')+status+timer+'</div><div class="mc-order-brief-main"><div class="mc-order-target"><strong>'+esc(factionDisplay(order.faction))+'</strong><h3>'+esc(shortTitle(order))+'</h3>'+(hint?'<small class="mc-order-target-hint">'+esc(hint)+'</small>':'')+'</div><div class="mc-order-copy"><p>'+esc(copy)+'</p></div></div>'+destination+instructions+rewardPolicyHtml(order,rewardPolicy);
+    const copyButton=el.querySelector('.mc-order-copy-system');
+    if(copyButton)bindSystemCopy(copyButton,el.querySelector('.mc-order-destination span'),system);
     return el;
   }
 
@@ -743,7 +809,10 @@
 
   frontierSync?.addEventListener('click',syncFrontierActivity);
   function schedule(){clearTimeout(refreshTimer);refreshTimer=setTimeout(load,80);}
-  window.addEventListener('pagehide',()=>{if(cycleTimer)clearInterval(cycleTimer);cycleTimer=null;});
+  window.addEventListener('hashchange',()=>{
+    if(location.hash!=='#daily-orders'&&jumpObserver){jumpObserver.disconnect();jumpObserver=null;jumpHandled=true;}
+  });
+  window.addEventListener('pagehide',()=>{if(cycleTimer)clearInterval(cycleTimer);cycleTimer=null;jumpObserver?.disconnect();jumpObserver=null;});
   window.addEventListener('mongrels:orders-loaded',event=>{if(event.detail?.authenticated)schedule();});
   if(!list.children.length)schedule();
 })();

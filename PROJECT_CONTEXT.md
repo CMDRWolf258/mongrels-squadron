@@ -93,6 +93,20 @@ includes mixed active/closed data and direct event and job-board navigation.
 After qualification, rotate to a different concrete website or ecosystem
 usability gap rather than expanding or re-auditing this dashboard. Sol High.
 
+**Daily Orders to execution — bounded website refinement.** Member Portal
+previews now open the exact currently published order using its opaque order
+ID, publication cycle and revision. Stale, closed, duplicate or unavailable
+links do not select a different order; normal Daily Orders remain accessible.
+The structured briefing restores officer-authored task/detail alongside the
+derived task type, target, rewards and reporting, and offers an explicit
+system-copy button within the order. No route activation, assignment, report
+submission, additional API request or desktop release is introduced. Legacy
+orders without a usable cycle/ID retain the general Daily Orders link.
+Qualification covers exact links, stale requests, original instructions,
+explicit copy and existing navigation/reporting on desktop and phone. This
+closes the Member Portal-to-Daily Orders access pass; next rotate to a
+different concrete existing workflow. Sol High.
+
 The owner expects routine updates, preserved configurations and simple installs.
 Retain the permanent Build 330 hold; Build 331's security evidence applies only
 to its exact assets. Ordinary releases use automated functional, packaging,

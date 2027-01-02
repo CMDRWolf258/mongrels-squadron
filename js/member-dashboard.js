@@ -43,7 +43,13 @@
     if(!preview)return;
     preview.replaceChildren();
     outstanding.slice(0,3).forEach(o=>{
-      const row=document.createElement('div');row.className='member-order-preview-row';
+      // Current-cycle identity prevents a stale link from opening a reused task ID.
+      const revision=Number(o.revision||1);
+      const linked=typeof o.id==='string'&&/^[A-Za-z0-9_-]{1,80}$/.test(o.id)
+        &&typeof payload.cycleId==='string'&&/^[A-Za-z0-9_-]{1,100}$/.test(payload.cycleId)
+        &&Number.isSafeInteger(revision)&&revision>0;
+      const row=document.createElement(linked?'a':'div');row.className='member-order-preview-row';
+      if(linked)row.href='../operations/?'+new URLSearchParams({order:o.id,cycle:payload.cycleId,rev:String(revision)})+'#daily-orders';
       const meta=document.createElement('span');meta.textContent=[o.priority,o.system,o.status].filter(Boolean).join(' · ')||'Operational Task';
       const task=document.createElement('strong');task.textContent=o.task||'Operational task';
       row.append(meta,task);preview.appendChild(row);
