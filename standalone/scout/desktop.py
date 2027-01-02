@@ -276,8 +276,9 @@ class Desktop:
                 authority=reporting.route_authority() if reporting is not None else None
                 self.hud_bridge.surveyor_enabled=bool(getattr(self,"surveyor_active",False))
                 mining_authority=reporting.mining_authority() if reporting is not None else None
+                flight,pickup=logistics.hud_views(snapshot,self.generation,0) if logistics is not None else (None,None)
                 self.hud_bridge.publish({**published,"shipEngineering":ship_equipment,"activeFootLoadout":foot_equipment},route_authority=authority,mining_authority=mining_authority,
-                    surface_directory=self.directory,logistics_flight=logistics.hud_view(snapshot,self.generation,0) if logistics is not None else None)
+                    surface_directory=self.directory,logistics_flight=flight,logistics_pickup=pickup)
                 self.hud_bridge.process_clipboard(self.copy_route_system)
             if self.dev_bridge is not None:
                 self.dev_bridge.publish({k:v for k,v in published.items() if k not in ("materialInventory","odysseyInventory","engineerProgress","engineeringTrip")})

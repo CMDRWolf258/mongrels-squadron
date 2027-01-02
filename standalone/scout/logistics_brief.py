@@ -498,10 +498,15 @@ class LogisticsWorkspace:
         Called once on Scout's existing publish cadence. No clipboard, new
         network call, custody change or stored account information.
         """
+        return self.hud_views(snapshot,generation,age)[0]
+
+    def hud_views(self,snapshot,generation,age):
+        """One qualified observation for the legacy cargo frame and paired Controller."""
         scope=self.sync(snapshot,generation,age)
         brief=self.active
         if scope is None or scope!=self.scope or brief is None or self.expired(brief):
-            return None
+            return None,None
+        pickup=None
         obs=observed_cargo(snapshot,brief,self.clock())
         # A small and stable ASCII JSON budget, including multi-byte labels.
         def compact(value):
@@ -516,6 +521,19 @@ class LogisticsWorkspace:
         if brief["version"] == 2:
             data["origin"] = compact("First pickup: " + brief["origin"])
             progress=self.progress.view(snapshot) if self.progress is not None else None
+            if progress is not None:
+                plan=brief["pickup"]
+                # Keep stop allocations separate from the aggregate cargo frame.
+                # Never forward the journal stream, ship, owner or a pending preview.
+                pickup={"version":1,"copiedAt":brief["copiedAt"],"returnSystem":brief["destination"],
+                        "plannedHold":brief["plannedHold"],"total":brief["stageTotal"],
+                        **{k:plan[k] for k in ("first","last","operationLoads","ordered")},
+                        **{k:progress[k] for k in ("status","at","acceptanceAmbiguous")},
+                        "stops":[{"station":stop["station"],"system":stop["system"],
+                                  "rows":[{**row,"bought":count} for row,count in zip(stop["rows"],counts)]}
+                                 for stop,counts in zip(plan["stops"],progress["counts"])]}
+                if len(json.dumps(pickup,ensure_ascii=True,separators=(",",":")))>65536:
+                    pickup=None
             if progress is not None and progress["status"]=="tracking":
                 stop=brief["pickup"]["stops"][progress["next"]]
                 data["origin"]=compact("Outstanding pickup: "+stop["station"]+" / "+stop["system"])
@@ -539,7 +557,8 @@ class LogisticsWorkspace:
             physical={r["commodity"]:r["physical"] for r in obs["rows"]}
             data["observation"]={k:obs[k] for k in ("used","capacity","free","statusAt")}
             for row in data["rows"]:row["aboard"]=physical[row["commodity"]]
-        return data if len(json.dumps(data,ensure_ascii=True,separators=(",",":")))<=4096 else None
+        flight=data if len(json.dumps(data,ensure_ascii=True,separators=(",",":")))<=4096 else None
+        return flight,pickup
 
     def view(self,snapshot,generation,age):
         scope=self.sync(snapshot,generation,age)

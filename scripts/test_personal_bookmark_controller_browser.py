@@ -134,6 +134,33 @@ with TemporaryDirectory() as temp:
                 page.locator("#pin").fill("012345");page.locator("#pairButton").click()
                 page.locator("#pair").wait_for(state="hidden")
                 assert not calls
+                # Same paired session and state cadence. No website feed or route.
+                assert page.locator("#pickupOptions").is_hidden()
+                plan={"version":1,"copiedAt":datetime.now(timezone.utc).isoformat(),"first":2,"last":4,
+                      "operationLoads":5,"plannedHold":200,"total":150,"returnSystem":"Hub","ordered":True,
+                      "status":"tracking","at":1,"acceptanceAmbiguous":False,"stops":[
+                      {"station":"Alpha","system":"A","rows":[{"commodity":"Gold","tons":100,"bought":40}]},
+                      {"station":"Beta","system":"B","rows":[{"commodity":"Platinum","tons":50,"bought":10}]}]}
+                with app.lock:
+                    initial["supportedCapabilities"].append("logisticsPickupV1")
+                    initial["logisticsPickup"]=plan
+                page.locator("#pickupOptions summary").tap()
+                assert "Docked at Beta" in page.locator("#pickupSummary").inner_text()
+                assert "50 / 150 t recorded" in page.locator("#pickupBody").inner_text()
+                assert "40 t left" in page.locator(".pickup-stop.current").inner_text()
+                assert page.locator("#pickupOptions").evaluate("n=>n.scrollWidth<=n.clientWidth+1")
+                with app.lock:app.snapshot.connected=False
+                page.wait_for_function("!document.getElementById('pickupBody').textContent.includes('Alpha')")
+                with app.lock:
+                    app.snapshot.connected=True
+                    initial["logisticsPickup"]={**plan,"status":"review","at":None}
+                page.wait_for_function("document.getElementById('pickupSummary').textContent.includes('Review in Scout')")
+                assert "DOCKED HERE" not in page.locator("#pickupBody").inner_text()
+                with app.lock:
+                    initial["logisticsPickup"]={**plan,"copiedAt":"2000-01-01T00:00:00Z"}
+                page.locator("#pickupOptions").wait_for(state="hidden")
+                with app.lock:initial.pop("logisticsPickup")
+                assert not calls
                 page.locator("#personalBookmarksOptions summary").click()
                 page.wait_for_function("document.getElementById('bookmarkPage').textContent.includes('10 matches')")
                 assert page.locator("#bookmarkRows option").count()==9

@@ -770,6 +770,21 @@ main.intel-wide>#intelTab{min-height:0;flex:1;overflow-y:auto;overflow-x:hidden;
 .overlay-options-button .overlay-options-title{font-size:.83rem;letter-spacing:.045em}
 .overlay-options-button .overlay-options-subtitle{display:inline;margin:0 0 0 9px}
 .overlay-options-button::after{font-size:1.1rem}
+#pickupOptions[hidden]{display:none!important}
+#pickupOptions{overflow-wrap:anywhere}
+#pickupOptions .overlay-options-subtitle{display:block;margin:4px 0 0;color:var(--accent);line-height:1.4}
+#pickupBody{line-height:1.45}
+#pickupBody progress{width:100%;height:12px;accent-color:var(--accent);display:block;margin:8px 0}
+.pickup-hint{color:var(--muted);font-size:.87rem;margin:6px 0}
+.pickup-caution{color:#ffcc84;margin:6px 0}
+.pickup-stops{display:grid;gap:8px;grid-template-columns:repeat(auto-fit,minmax(min(100%,280px),1fr));margin:10px 0}
+.pickup-stop{min-width:0;padding:12px;background:#081720;border:1px solid var(--line);border-radius:8px}
+.pickup-stop.current{border-color:var(--accent);background:#0c2730}
+.pickup-stop strong{display:block;font-size:1.04rem}
+.pickup-tag{font-size:.8rem;font-weight:700;color:var(--accent);letter-spacing:.04em}
+.pickup-item{display:flex;justify-content:space-between;gap:10px;border-top:1px solid var(--line);padding:8px 0 2px;margin-top:6px}
+.pickup-item span:last-child{text-align:right;flex-shrink:0;font-variant-numeric:tabular-nums}
+.pickup-item small{display:block;color:var(--muted)}
 #flightLinkDetail{white-space:normal;overflow-wrap:anywhere;margin:0 0 10px;color:var(--text);line-height:1.4}
 #intelHealth{scroll-margin-top:12px}
 @media(max-width:520px){
@@ -1176,6 +1191,13 @@ main.intel-wide>#intelTab{min-height:0;flex:1;overflow-y:auto;overflow-x:hidden;
     </div>
   </details>
 
+
+  <details class="overlay-options" id="pickupOptions" hidden>
+    <summary class="overlay-options-button">
+      <span><span class="overlay-options-title">PICKUP ITINERARY</span><span class="overlay-options-subtitle" id="pickupSummary" role="status"></span></span>
+    </summary>
+    <div class="overlay-options-content card" id="pickupBody"></div>
+  </details>
 
   <details class="overlay-options" id="personalBookmarksOptions">
     <summary class="overlay-options-button"><span><span class="overlay-options-title">PERSONAL BOOKMARKS</span><span class="overlay-options-subtitle">Systems · Bodies · Private library</span></span></summary>
@@ -1883,13 +1905,105 @@ function invalidateRouteDisplay(){
     sc.navigation=null;
   }
 }
+// Read-only. An accepted snapshot alone can refresh this display. Do not
+// extend its lifetime on profile changes, local redraws or a delayed poll.
+var pickupDeadline=0,pickupSignature="";
+function clearPickup(waiting){
+  var panel=el("pickupOptions");
+  pickupDeadline=0;pickupSignature="";
+  if(state&&state.scout)delete state.scout.logisticsPickup;
+  if(!panel||panel.hidden)return;
+  panel.hidden=!waiting;
+  setText(el("pickupSummary"),waiting?"Waiting for fresh Scout data":"");
+  setRenderedMarkup(el("pickupBody"),waiting?"Pickup guidance will return when Scout reconnects.":"");
+}
+function pickupDisplay(plan){
+  function whole(v,limit){return Number.isSafeInteger(v)&&v>0&&v<=limit}
+  function label(v,max){return typeof v==="string"&&v.trim()!==""&&v.length<=max}
+  if(!plan||plan.version!==1||!whole(plan.operationLoads,128000000)||!whole(plan.last,plan.operationLoads)
+      ||!whole(plan.first,plan.last)||!whole(plan.plannedHold,100000)||!whole(plan.total,plan.plannedHold)
+      ||typeof plan.ordered!=="boolean"||typeof plan.acceptanceAmbiguous!=="boolean"
+      ||!label(plan.returnSystem,160)||!Array.isArray(plan.stops)||!whole(plan.stops.length,100)
+      ||!["tracking","review","awaiting","waiting","complete"].includes(plan.status)
+      ||(plan.at!==null&&(!Number.isInteger(plan.at)||plan.at<0||plan.at>=plan.stops.length)))return null;
+  var total=0,bought=0,next=-1,stops=[],seen=new Set();
+  for(var i=0;i<plan.stops.length;i++){
+    var s=plan.stops[i],left=0;
+    if(!s||!label(s.station,160)||!label(s.system,160)||!Array.isArray(s.rows)||!whole(s.rows.length,20))return null;
+    var key=JSON.stringify([s.station,s.system]).toLowerCase();
+    if(seen.has(key))return null;
+    seen.add(key);
+    var items=new Set();
+    for(var row of s.rows){
+      if(!row||!label(row.commodity,100)||items.has(row.commodity)||!whole(row.tons,plan.total)
+          ||!Number.isSafeInteger(row.bought)||row.bought<0||row.bought>row.tons)return null;
+      items.add(row.commodity);
+      total+=row.tons;bought+=row.bought;left+=row.tons-row.bought;
+    }
+    if(left&&next<0)next=i;
+    stops.push({stop:s,left:left});
+  }
+  var done=plan.status==="complete",live=plan.status==="tracking",paused=!done&&!live;
+  if(total!==plan.total||done!==(next<0)||(paused&&plan.at!==null))return null;
+  var here=plan.at,focus=live&&here!==null&&stops[here].left?here:next;
+  var group=plan.first===plan.last?"Load "+plan.first:"Loads "+plan.first+"–"+plan.last;
+  var headline=done?"Purchases recorded · Verify cargo for "+plan.returnSystem:
+    paused?(plan.status==="waiting"?"Waiting for journal data":"Tracking paused · Review in Scout"):
+    (focus===here?"Docked at ":plan.ordered?"Next stop · ":"Open pickup · ")+stops[focus].stop.station+
+    " / "+stops[focus].stop.system+" · "+stops[focus].left+" t left at this stop";
+  var html='<strong>'+group+' of '+plan.operationLoads+' · One trip</strong>'+
+    '<div class="pickup-hint">'+(plan.ordered?'Planned stop order':'Quantities only · Stop order unoptimized')+
+    ' · '+plan.plannedHold+' t planned space</div>'+
+    '<progress aria-label="Purchases recorded for one trip" max="'+total+'" value="'+bought+'"></progress>'+
+    '<strong>'+bought+' / '+total+' t recorded · '+(total-bought)+' t '+(paused?'unconfirmed':'remaining')+'</strong>';
+  if(paused)html+='<div class="pickup-caution">'+(plan.status==="waiting"?
+    'Waiting for Scout to catch up. Check cargo before buying.':'Check your hold, then resume tracking in Scout. Earlier purchases may be missing.')+'</div>';
+  if(plan.acceptanceAmbiguous)html+='<div class="pickup-caution">A purchase in the same second as acceptance or resume was skipped. Check cargo before buying more.</div>';
+  if(live&&focus>0){
+    var openRows=stops[focus].stop.rows.filter(function(r){return r.bought<r.tons});
+    html+='<div class="pickup-hint">Stop '+(focus+1)+' · '+openRows.map(function(r){
+      return escapeHtml(r.commodity)+' '+(r.tons-r.bought)+' t';
+    }).join(' · ')+'</div>';
+  }
+  if(live&&focus!==next)html+='<div class="pickup-hint">First outstanding stop · '+escapeHtml(stops[next].stop.station)+' / '+escapeHtml(stops[next].stop.system)+'</div>';
+  html+='<div class="pickup-stops">'+stops.map(function(entry,index){
+    var stop=entry.stop,current=live&&focus===index;
+    var tag=(index===here?' · DOCKED HERE':'')+(!entry.left?' · RECORDED':current&&index!==here?(plan.ordered?' · NEXT':' · OPEN'):'');
+    return '<div class="pickup-stop'+(current?' current':'')+'"><div class="pickup-tag">STOP '+(index+1)+tag+'</div>'+
+      '<strong>'+escapeHtml(stop.station)+'</strong>'+escapeHtml(stop.system)+stop.rows.map(function(r){
+        var delta=r.tons-r.bought;
+        return '<div class="pickup-item"><span>'+escapeHtml(r.commodity)+'</span><span>'+
+          (delta?delta+(paused?' t unconfirmed':' t left'):'Recorded')+'<small>'+r.bought+' / '+r.tons+' t</small></span></div>';
+      }).join("")+'</div>';
+  }).join("")+'</div><strong>Return system · '+escapeHtml(plan.returnSystem)+'</strong>'+
+    '<div class="pickup-hint">Journal purchases for one trip only. Verify what’s aboard before returning. This view does not confirm delivery.</div>';
+  return {headline:headline,html:html};
+}
+function acceptPickup(next,started){
+  var budget=next.pickupFreshnessMs,sc=next.scout||{},plan=sc.logisticsPickup;
+  if(next.connected!==true||document.hidden){clearPickup(true);return}
+  if(!plan||!controllerGeneration||!Array.isArray(sc.supportedCapabilities)
+      ||!sc.supportedCapabilities.includes("logisticsPickupV1")){clearPickup(false);return}
+  if(!Number.isInteger(budget)||budget<=0||budget>5000||routeClock()>=started+budget){clearPickup(true);return}
+  pickupDeadline=started+budget;
+  var signature=JSON.stringify(plan);
+  if(signature===pickupSignature)return;
+  var view=pickupDisplay(plan);
+  if(!view){clearPickup(false);return}
+  pickupSignature=signature;
+  setText(el("pickupSummary"),view.headline);
+  setRenderedMarkup(el("pickupBody"),view.html);
+  el("pickupOptions").hidden=false;
+}
 function expireRouteDisplay(){
+  if(pickupDeadline&&routeClock()>=pickupDeadline)clearPickup(true);
   if(state&&state.routeObservationFresh===true&&!routeLeaseCurrent()){
     invalidateRouteDisplay();renderRouteControls();renderDataDisplay();
   }
 }
 function acceptState(next,started){
   state=next;
+  acceptPickup(next,started);
   var budget=Number(next.routeFreshnessMs);
   routeDeadline=Number.isFinite(budget)&&budget>0&&budget<=5000?started+budget:0;
   if(!routeLeaseCurrent()||next.connected!==true||next.routeObservationFresh!==true)invalidateRouteDisplay();
@@ -1900,7 +2014,7 @@ async function pairController(){
   if(!controllerReady){pairNotice("Controller initialization failed. Reload the page.");return}
   var pin=el("pin").value.trim(),button=el("pairButton");
   if(!/^\d{6}$/.test(pin)){pairNotice("Invalid six-digit PIN.");return}
-  pairBusy=true;stateAcceptedSeq=++stateRequestSeq;invalidateRouteDisplay();button.disabled=true;pairNotice("Pairing with Mongrel HUD…");
+  pairBusy=true;stateAcceptedSeq=++stateRequestSeq;invalidateRouteDisplay();clearPickup(false);button.disabled=true;pairNotice("Pairing with Mongrel HUD…");
   var accepted=false;
   try{
     var result=await api("/api/pair",{pin:pin},10000);
@@ -5849,7 +5963,7 @@ async function load(force,pairing){
     if((!pairing&&pairBusy)||epoch!==mutationEpoch||seq<=stateAcceptedSeq)return;
     stateAcceptedSeq=seq;
     if(state){
-      state.connected=false;invalidateRouteDisplay();syncBookmarkContext();
+      clearPickup(e.code!=="pair_required");state.connected=false;invalidateRouteDisplay();syncBookmarkContext();
       advancedControllerReachable=false;renderAdvancedLayout();renderAxDashboard();renderFootDashboard();renderMiningRecovery();
       renderRouteControls();
       renderDataDisplay();
@@ -6917,7 +7031,7 @@ el("miningImportApply").onclick=applyMiningImport;
 el("miningImportCancel").onclick=function(){if(!miningRecoveryBusy){clearMiningImport();setText(el("miningRecoveryNotice"),"Import cancelled. No locations changed.");renderMiningRecovery()}};
 showControllerTab("hud");controllerReady=true;pairNotice("");pollState();setInterval(pollState,1000);setInterval(expireRouteDisplay,200);
 document.addEventListener("visibilitychange",function(){
-  if(document.hidden){stateAcceptedSeq=++stateRequestSeq;invalidateRouteDisplay();bookmarkSuspended=true;resetBookmarkView();syncSquadBookmarkContext();bookmarkSurfaceFilter=null;coordinateSavedKey=null;setText(el("bookmarkStatus"),"Refresh after returning to the Controller.");if(state){renderRouteControls();renderCoordinateNavigation()}}
+  if(document.hidden){stateAcceptedSeq=++stateRequestSeq;invalidateRouteDisplay();clearPickup(true);bookmarkSuspended=true;resetBookmarkView();syncSquadBookmarkContext();bookmarkSurfaceFilter=null;coordinateSavedKey=null;setText(el("bookmarkStatus"),"Refresh after returning to the Controller.");if(state){renderRouteControls();renderCoordinateNavigation()}}
   else{expireRouteDisplay();load(true)}
 });
 // The initial poll already covers a normal page load. A back/forward-cache

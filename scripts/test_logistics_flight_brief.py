@@ -104,9 +104,17 @@ class FlightBriefTests(unittest.TestCase):
             with self.assertRaises(ValueError):parse_brief(json.dumps(trial),NOW)
         ws=LogisticsWorkspace(lambda:NOW);s=snapshot()
         self.assertTrue(ws.request("logistics_preview",s,1,1,lambda:json.dumps(good)))
-        self.assertIsNone(ws.hud_view(s,1,1))
+        self.assertEqual(ws.hud_views(s,1,1),(None,None))
         self.assertTrue(ws.request("logistics_apply",s,1,1,lambda:None))
-        projected=ws.hud_view(s,1,1)
+        projected,pickup=ws.hud_views(s,1,1)
+        self.assertEqual(set(pickup),{"version","copiedAt","status","at","first","last","operationLoads",
+                                      "ordered","returnSystem","plannedHold","total","stops","acceptanceAmbiguous"})
+        self.assertEqual((pickup["status"],pickup["at"],pickup["returnSystem"]),("awaiting",None,"Hub"))
+        self.assertEqual(pickup["stops"][0]["rows"][0],{"commodity":"Platinum","tons":40,"bought":0})
+        self.assertTrue(ws.request("logistics_preview",s,1,1,lambda:json.dumps({**good,"destination":"Private"})))
+        self.assertEqual(ws.hud_views(s,1,1)[1],pickup)
+        self.assertEqual(ws.hud_views(None,1,None),(None,None))
+        self.assertEqual(ws.hud_views(s,1,7),(None,None))
         self.assertEqual(projected["version"],1)
         self.assertEqual(projected["origin"],"First pickup: Alpha / A")
         self.assertEqual(projected["firstLoadTotal"],150)
@@ -153,6 +161,8 @@ class FlightBriefTests(unittest.TestCase):
             r=reopened.view(q,1,1)
             self.assertEqual((r["progress"]["status"],r["progress"]["purchased"],r["storageStatus"]),("review",25,"saved"))
             self.assertIn("paused",reopened.hud_view(q,1,1)["origin"])
+            restored=reopened.hud_views(q,1,1)[1]
+            self.assertEqual((restored["status"],restored["at"],restored["stops"][0]["rows"][0]["bought"]),("review",None,25))
             self.assertTrue(r["progress"]["canResume"])
             self.assertEqual(path.read_bytes(),recorded)
             self.assertFalse(reopened.request("logistics_clear",None,1,None,lambda:None))
@@ -160,6 +170,7 @@ class FlightBriefTests(unittest.TestCase):
             # Another commander or journal folder cannot see or overwrite it.
             other=deepcopy(q);other["observation"]["commander"]="Other Commander"
             self.assertNotIn("brief",reopened.view(other,1,1))
+            self.assertEqual(reopened.hud_views(other,1,1),(None,None))
             reopened.set_directory(Path(directory)/"different")
             self.assertNotIn("brief",reopened.view(q,2,1))
             reopened.set_directory(journal)
@@ -175,7 +186,7 @@ class FlightBriefTests(unittest.TestCase):
             v=expired.view(q,1,1)
             self.assertTrue(v["stale"]);self.assertEqual(v["progress"]["status"],"expired")
             self.assertEqual(v["progress"]["purchased"],35)
-            self.assertIsNone(expired.hud_view(q,1,1))
+            self.assertEqual(expired.hud_views(q,1,1),(None,None))
             self.assertFalse(expired.request("logistics_resume",q,1,1,lambda:None))
             self.assertFalse(expired.request("logistics_preview",q,1,1,lambda:json.dumps(brief)))
             refreshed={**brief,"copiedAt":iso(now[0])}
@@ -302,7 +313,10 @@ class FlightBriefTests(unittest.TestCase):
             self.assertEqual(ws.view(s,1,1)["progress"]["purchased"],85)
             s=append(line("Undocked",7),dock("Beta","B",57,8),buy("platinum",200,57,9))
             self.assertEqual(ws.view(s,1,1)["progress"]["counts"],[[25,60],[50]])
-            projection=ws.hud_view(s,1,1)
+            projection,pickup=ws.hud_views(s,1,1)
+            self.assertEqual((pickup["status"],pickup["at"],pickup["acceptanceAmbiguous"]),("tracking",1,True))
+            self.assertEqual([[r["bought"] for r in stop["rows"]] for stop in pickup["stops"]],[[25,60],[50]])
+            self.assertNotIn("Synthetic Commander",json.dumps(pickup))
             self.assertEqual(projection["firstLoadTotal"],15)
             self.assertEqual(projection["rows"],[{"commodity":"Platinum","tons":15}])
             self.assertIn("Alpha",projection["origin"])
@@ -316,9 +330,12 @@ class FlightBriefTests(unittest.TestCase):
             v=ws.view(s,1,1)["progress"]
             self.assertEqual((v["status"],v["purchased"],v["remaining"]),("complete",150,0))
             self.assertIn("return",ws.hud_view(s,1,1)["origin"])
+            self.assertEqual(ws.hud_views(s,1,1)[1]["status"],"complete")
+            self.assertEqual(pickup["stops"][0]["rows"][0]["bought"],25) # earlier frame detached
             self.assertIsNone(ws.hud_view(s,1,1)["observation"])
             self.assertTrue(ws.request("logistics_clear",s,1,1,lambda:None))
             self.assertNotIn("progress",ws.view(s,1,1))
+            self.assertEqual(ws.hud_views(s,1,1),(None,None))
 
     def test_pickup_stream_bounds(self):
         now=NOW-timedelta(seconds=10)
