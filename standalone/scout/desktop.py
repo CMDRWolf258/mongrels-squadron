@@ -222,8 +222,11 @@ class Desktop:
 
     def render(self, snapshot):
         self.last_snapshot = snapshot
+        # Restore and checkpoint accepted logistics even when the deck is closed.
         logistics=getattr(self,"logistics_workspace",None)
-        if logistics is not None:
+        if logistics is not None or (getattr(self,"preferences_root",None) is not None
+                                     and getattr(self,"directory",None) is not None and hasattr(self,"generation")):
+            logistics=Desktop.logistics_state(self)
             logistics.sync(snapshot,self.generation,0)
         if hasattr(self,"mining_history_page"):
             obs=(snapshot or {}).get("observation") or {}
@@ -712,7 +715,9 @@ class Desktop:
         workspace=getattr(self,"logistics_workspace",None)
         if workspace is None:
             from logistics_brief import LogisticsWorkspace
-            workspace=self.logistics_workspace=LogisticsWorkspace()
+            workspace=self.logistics_workspace=LogisticsWorkspace(
+                root=getattr(self,"preferences_root",None),directory=getattr(self,"directory",None))
+        workspace.set_directory(getattr(self,"directory",None))
         return workspace
 
     def request_logistics_brief(self,action):

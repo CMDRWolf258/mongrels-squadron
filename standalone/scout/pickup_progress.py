@@ -1,6 +1,6 @@
 """Local-only, bounded journal purchase evidence and selected-load progress.
 
-No persistence, navigation, custody allocation, or reporting. The journal reader
+No navigation, custody allocation, or reporting. The journal reader
 owns the stream; the desktop owns the accepted load and its evidence cursor.
 """
 from collections import deque
@@ -115,6 +115,26 @@ class PickupProgress:
         self.epoch = self.seq = self.ship = self.after = None
         self.resume(snapshot, now)
 
+    @classmethod
+    def restore(cls, brief, counts, ambiguous):
+        """Restore only bounded confirmed quantities, never an old live cursor."""
+        progress = cls(brief, None, None)
+        if (type(ambiguous) is not bool or not isinstance(counts, list)
+                or len(counts) != len(progress.stops)):
+            raise ValueError("invalid saved pickup progress")
+        for stop, values in zip(progress.stops, counts):
+            if (not isinstance(values, list) or len(values) != len(stop["rows"])
+                    or any(not integer(n, 0, row["tons"]) for n, row in zip(values, stop["rows"]))):
+                raise ValueError("invalid saved pickup counts")
+        progress.counts = [list(row) for row in counts]
+        progress.acceptance_ambiguous = ambiguous
+        progress.state = "review"
+        return progress
+
+    def checkpoint(self):
+        return {"counts": [list(row) for row in self.counts],
+                "ambiguous": self.acceptance_ambiguous}
+
     def resume(self, snapshot, now):
         evidence = stream(snapshot)
         if evidence is None:
@@ -148,6 +168,7 @@ class PickupProgress:
                     or not isinstance(v.get("commodity"), str) for i, v in enumerate(events))):
             self.state = "review"
             return
+        changed = False
         for v in events:
             i = self.index.get((place(v.get("system")), place(v.get("station"))))
             if i is None:
@@ -159,11 +180,15 @@ class PickupProgress:
                         # A same-second matching transaction may predate or
                         # follow the click. Surface the uncertainty, never credit it.
                         if at >= self.after.replace(microsecond=0) and self.counts[i][j]<row["tons"]:
+                            changed = changed or not self.acceptance_ambiguous
                             self.acceptance_ambiguous = True
                     else:
-                        self.counts[i][j] = min(row["tons"], self.counts[i][j]+v["tons"])
+                        count = min(row["tons"], self.counts[i][j]+v["tons"])
+                        changed = changed or count != self.counts[i][j]
+                        self.counts[i][j] = count
                     break
         self.seq = evidence["seq"]
+        return changed
 
     def view(self, snapshot):
         unresolved = [i for i in range(len(self.stops)) if self.remaining(i)]

@@ -9,11 +9,13 @@ from tempfile import TemporaryDirectory
 import sys
 import unittest
 from types import SimpleNamespace
+from unittest.mock import patch
+from hashlib import sha256
 
 ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT/"standalone/scout"))
 from logistics_brief import LogisticsWorkspace,parse_brief,MAX_TOTAL,MAX_BYTES,MAX_AGE
-from logistics_brief import observed_cargo
+from logistics_brief import observed_cargo,canonical_json
 from command_deck_actions import dispatch,encode_action,decode_action
 from command_deck_model import frame,encode
 from desktop import Desktop
@@ -112,6 +114,145 @@ class FlightBriefTests(unittest.TestCase):
         self.assertNotIn("pickup",projected)
         self.assertEqual(ws.view(s,1,1)["brief"]["pickup"],good["pickup"])
         self.assertIsNone(ws.hud_view(None,1,None))
+
+    def test_saved_pickup_recovery(self):
+        # Use a past clock to exercise a multi-day break without a future journal.
+        now=[NOW-timedelta(days=3)]
+        brief=pickup_example();brief["copiedAt"]=iso(now[0])
+        s=snapshot(now[0])
+        s["pickupJournal"]={"epoch":"old","seq":0,"ship":1,"events":[],
+                             "dock":{"station":"alpha","system":"a"}}
+        with TemporaryDirectory() as directory:
+            root=Path(directory)/"preferences";journal=Path(directory)/"journal"
+            def workspace(folder=journal):return LogisticsWorkspace(lambda:now[0],root=root,directory=folder)
+            ws=workspace()
+            self.assertTrue(ws.request("logistics_preview",s,1,1,lambda:json.dumps(brief)))
+            path=ws.store.path("Synthetic Commander")
+            self.assertFalse(path.exists()) # clipboard preview never writes
+            self.assertTrue(ws.request("logistics_apply",s,1,1,lambda:None))
+            self.assertTrue(path.is_file())
+            now[0]+=timedelta(seconds=2)
+            s["pickupJournal"].update(seq=1,events=[{"seq":1,"station":"alpha","system":"a",
+                "commodity":"platinum","tons":25,"at":iso(now[0])}])
+            v=ws.view(s,1,1)
+            self.assertEqual((v["progress"]["purchased"],v["storageStatus"]),(25,"saved"))
+            recorded=path.read_bytes()
+            self.assertNotIn(b'"epoch"',recorded);self.assertNotIn(b'"ship"',recorded)
+            self.assertNotIn(str(journal).encode(),recorded)
+            now[0]+=timedelta(seconds=1)
+            s["pickupJournal"].update(seq=2,events=[*s["pickupJournal"]["events"],{"seq":2,"station":"other","system":"a",
+                "commodity":"platinum","tons":20,"at":iso(now[0])}])
+            self.assertEqual(ws.view(s,1,1)["progress"]["purchased"],25)
+            self.assertEqual(path.read_bytes(),recorded) # unrelated purchase doesn't write
+            reopened=workspace()
+            self.assertNotIn("brief",reopened.view(None,1,None))
+            self.assertIsNone(reopened.hud_view(None,1,None))
+            q=deepcopy(s)
+            q["pickupJournal"].update(epoch="new",seq=7,events=[{"seq":7,"station":"alpha","system":"a",
+                "commodity":"platinum","tons":10,"at":iso(now[0])}])
+            r=reopened.view(q,1,1)
+            self.assertEqual((r["progress"]["status"],r["progress"]["purchased"],r["storageStatus"]),("review",25,"saved"))
+            self.assertIn("paused",reopened.hud_view(q,1,1)["origin"])
+            self.assertTrue(r["progress"]["canResume"])
+            self.assertEqual(path.read_bytes(),recorded)
+            self.assertFalse(reopened.request("logistics_clear",None,1,None,lambda:None))
+            self.assertTrue(path.exists())
+            # Another commander or journal folder cannot see or overwrite it.
+            other=deepcopy(q);other["observation"]["commander"]="Other Commander"
+            self.assertNotIn("brief",reopened.view(other,1,1))
+            reopened.set_directory(Path(directory)/"different")
+            self.assertNotIn("brief",reopened.view(q,2,1))
+            reopened.set_directory(journal)
+            self.assertEqual(reopened.view(q,3,1)["progress"]["purchased"],25)
+            self.assertTrue(reopened.request("logistics_resume",q,3,1,lambda:None))
+            now[0]+=timedelta(seconds=2)
+            q["pickupJournal"].update(seq=8,events=[{"seq":8,"station":"alpha","system":"a",
+                 "commodity":"platinum","tons":10,"at":iso(now[0])}])
+            self.assertEqual(reopened.view(q,3,1)["progress"]["purchased"],35)
+            # The original market copy ages out; confirmed progress survives.
+            now[0]=NOW
+            expired=workspace()
+            v=expired.view(q,1,1)
+            self.assertTrue(v["stale"]);self.assertEqual(v["progress"]["status"],"expired")
+            self.assertEqual(v["progress"]["purchased"],35)
+            self.assertIsNone(expired.hud_view(q,1,1))
+            self.assertFalse(expired.request("logistics_resume",q,1,1,lambda:None))
+            self.assertFalse(expired.request("logistics_preview",q,1,1,lambda:json.dumps(brief)))
+            refreshed={**brief,"copiedAt":iso(now[0])}
+            self.assertTrue(expired.request("logistics_preview",q,1,1,lambda:json.dumps(refreshed)))
+            self.assertTrue(expired.view(q,1,1)["matchingRefresh"])
+            self.assertTrue(expired.request("logistics_apply",q,1,1,lambda:None))
+            self.assertEqual(expired.view(q,1,1)["progress"]["purchased"],35)
+            self.assertEqual(expired.view(q,1,1)["progress"]["status"],"tracking")
+            self.assertFalse(expired.view(q,1,1)["stale"])
+            # A local clock rollback makes the copy stale, not the stored
+            # purchases invalid or eligible for replay.
+            now[0]=NOW-timedelta(days=1)
+            skewed=workspace();v=skewed.view(q,1,1)
+            self.assertTrue(v["stale"]);self.assertEqual(v["progress"]["purchased"],35)
+            self.assertIsNone(skewed.hud_view(q,1,1))
+            now[0]=NOW
+            # A different return system represents a new plan, not a refresh.
+            different={**refreshed,"destination":"Other Hub"}
+            self.assertTrue(expired.request("logistics_preview",q,1,1,lambda:json.dumps(different)))
+            self.assertFalse(expired.view(q,1,1)["matchingRefresh"])
+            self.assertTrue(expired.request("logistics_apply",q,1,1,lambda:None))
+            self.assertEqual(expired.view(q,1,1)["progress"]["purchased"],0)
+            self.assertTrue(expired.request("logistics_clear",q,1,1,lambda:None))
+            self.assertFalse(path.exists())
+            self.assertNotIn("brief",workspace().view(q,1,1))
+
+    def test_checkpoint_failure_and_corruption(self):
+        s=snapshot()
+        s["pickupJournal"]={"epoch":"test","seq":0,"ship":1,"events":[],"dock":None}
+        brief=pickup_example();now=[NOW]
+        with TemporaryDirectory() as directory:
+            root=Path(directory)/"prefs";journal=Path(directory)/"journal"
+            def workspace():return LogisticsWorkspace(lambda:now[0],root=root,directory=journal)
+            ws=workspace()
+            self.assertTrue(ws.request("logistics_preview",s,1,1,lambda:json.dumps(brief)))
+            self.assertTrue(ws.request("logistics_apply",s,1,1,lambda:None))
+            path=ws.store.path("Synthetic Commander");original=path.read_bytes()
+            now[0]+=timedelta(seconds=2)
+            s["pickupJournal"].update(seq=1,events=[{"seq":1,"station":"alpha","system":"a",
+                "commodity":"platinum","tons":20,"at":iso(now[0])}])
+            # Replace failure leaves the last good checkpoint intact, retains
+            # the in-memory quantities, and can retry without replaying the buy.
+            with patch("logistics_brief.os.replace",side_effect=OSError("disk unavailable")):
+                v=ws.view(s,1,1)
+                self.assertEqual((v["progress"]["purchased"],v["storageStatus"]),(20,"pending"))
+                self.assertEqual(path.read_bytes(),original)
+                self.assertEqual(list(path.parent.iterdir()),[path])
+                self.assertTrue(ws.request("logistics_preview",s,1,1,lambda:json.dumps({**brief,"destination":"Different"})))
+                self.assertFalse(ws.request("logistics_apply",s,1,1,lambda:None))
+                self.assertEqual(ws.active,brief)
+                self.assertIsNotNone(ws.pending)
+            self.assertTrue(ws.request("logistics_cancel",s,1,1,lambda:None))
+            ws.retry_at=0
+            self.assertEqual(ws.view(s,1,1)["storageStatus"],"saved")
+            self.assertEqual(workspace().view(s,1,1)["progress"]["purchased"],20)
+            good=path.read_bytes()
+            # Even correctly hashed records must satisfy schema and per-row bounds.
+            for mutate in [
+                lambda d:d["payload"]["progress"]["counts"][0].__setitem__(0,41),
+                lambda d:d["payload"]["progress"]["counts"][0].__setitem__(0,True),
+                lambda d:d["payload"]["progress"].update(ambiguous="yes"),
+                lambda d:d["payload"].update(binding="0"*64),
+                lambda d:d["payload"].update(brief={**brief,"destination":"https://example.com"}),
+            ]:
+                bad=json.loads(good);mutate(bad);bad["sha256"]=sha256(canonical_json(bad["payload"])).hexdigest()
+                path.write_bytes(canonical_json(bad))
+                self.assertEqual(workspace().view(s,1,1)["storageStatus"],"blocked")
+            for invalid in [b'{"payload":{},"sha256":"bad"}',b"x"*70000,b'not json',good.replace(b'"counts":',b'"counts":[],"counts":')]:
+                path.write_bytes(invalid)
+                bad=workspace()
+                self.assertEqual(bad.view(s,1,1)["storageStatus"],"blocked")
+                self.assertNotIn("brief",bad.view(s,1,1))
+                self.assertTrue(bad.request("logistics_preview",s,1,1,lambda:json.dumps(brief)))
+                self.assertFalse(bad.request("logistics_apply",s,1,1,lambda:None))
+                self.assertEqual(path.read_bytes(),invalid)
+            self.assertTrue(bad.request("logistics_clear",s,1,1,lambda:None))
+            self.assertFalse(path.exists())
 
     def test_live_pickup_journal(self):
         # Real journal reader and its same-session append cursor, not an
@@ -295,6 +436,20 @@ class FlightBriefTests(unittest.TestCase):
         limited=frame(s,None,age=1,logistics={**v,"test":"x"*70000})
         self.assertEqual(limited["logistics"]["status"],"frame_limit");self.assertNotIn("test",limited["logistics"])
         self.assertTrue(dispatch(fake,"logistics_clear"));self.assertEqual(clip,["read"])
+        # Verify the native Desktop factory actually binds persistent storage,
+        # including accepted v1 plans without pickup counts.
+        with TemporaryDirectory() as directory:
+            fake.preferences_root=Path(directory)/"preferences"
+            fake.directory=Path(directory)/"journal"
+            fake.logistics_workspace=None
+            fake.last_poll_at=datetime.now(timezone.utc)
+            self.assertTrue(dispatch(fake,"logistics_preview"));self.assertTrue(dispatch(fake,"logistics_apply"))
+            self.assertEqual(Desktop.logistics_view(fake)["storageStatus"],"saved")
+            fake.logistics_workspace=None
+            restored=Desktop.logistics_view(fake)
+            self.assertTrue(restored["hasActive"]);self.assertEqual(restored["brief"],example())
+            self.assertNotIn("progress",restored)
+            self.assertTrue(dispatch(fake,"logistics_clear"))
 
 def browser_test():
     from playwright.sync_api import sync_playwright,expect
@@ -352,7 +507,9 @@ def browser_test():
             deck=browser.new_page(viewport={"width":width,"height":800},reduced_motion="reduce")
             deck.on("pageerror",lambda e:errors.append(str(e)))
             deck.goto((ROOT/"standalone/scout/command_deck.html").resolve().as_uri())
-            s=snapshot(datetime.now(timezone.utc));workspace=LogisticsWorkspace()
+            s=snapshot(datetime.now(timezone.utc));temp=TemporaryDirectory()
+            root=Path(temp.name)/"prefs";journal=Path(temp.name)/"journal"
+            workspace=LogisticsWorkspace(root=root,directory=journal)
             deck.evaluate("window.actions=[];window.pywebview={api:{request:async a=>{window.actions.push(a);return true},ready:async()=>true}}")
             def send(snap=s,age=1):
                 data=frame(snap,None,age=age,logistics=workspace.view(snap,1,age))
@@ -401,11 +558,20 @@ def browser_test():
             send();expect(deck.locator("#logistics-pickup-note")).to_contain_text("40 t recorded")
             expect(deck.locator("#logistics-pickup-stops")).to_contain_text("40 / 100 t")
             expect(deck.locator("#logistics-path")).to_contain_text("Return / unload system")
+            expect(deck.locator("#logistics-feedback")).to_contain_text("Checkpoint saved")
+            workspace=LogisticsWorkspace(root=root,directory=journal)
+            send();expect(deck.locator("#logistics-pickup-status")).to_have_text("Tracking needs review")
+            expect(deck.locator("#logistics-pickup-note")).to_contain_text("40 t recorded")
+            expect(deck.locator("#logistics-resume")).to_be_visible()
+            assert workspace.request("logistics_preview",s,1,1,lambda:pickup)
+            send();expect(deck.locator("#logistics-apply")).to_have_text("Refresh matching load (keep purchases)")
+            action("apply","logistics_apply")
+            expect(deck.locator("#logistics-pickup-note")).to_contain_text("40 t recorded")
             assert deck.evaluate("document.documentElement.scrollWidth<=document.documentElement.clientWidth+2")
             action("clear","logistics_clear");expect(deck.locator("#logistics-plan")).to_be_hidden()
             expect(deck.locator("#logistics-pickups")).to_be_hidden()
             assert deck.evaluate("document.documentElement.scrollWidth<=document.documentElement.clientWidth+2")
-            deck.close()
+            deck.close();temp.cleanup()
         browser.close()
         assert not errors,errors
     print("PASS: actual website export + Scout clipboard preview, acceptance, observation, stale and responsive UI.")

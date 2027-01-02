@@ -3467,13 +3467,14 @@ function logisticsPickups(p,progress=null){
  if(host.dataset.signature===sig)return;
  host.dataset.signature=sig;host.replaceChildren();
  if(!p)return;
- const status=$("logistics-pickup-status"), labels={tracking:"Tracking journal purchases",complete:"Purchases recorded",review:"Tracking needs review",waiting:"Waiting for journal",awaiting:"Tracking not armed"};
+ const status=$("logistics-pickup-status"), labels={tracking:"Tracking journal purchases",complete:"Purchases recorded",review:"Tracking needs review",waiting:"Waiting for journal",awaiting:"Tracking not armed",expired:"Saved progress — brief expired"};
  text(status,progress?labels[progress.status]||"Tracking unavailable":"Progress unavailable until brief is active");
  status.dataset.tone=progress?.status==="complete"?"good":progress?.status==="review"?"warn":"muted";
  const next=progress?.next!=null?p.stops[progress.next]:null;
  text($("logistics-pickup-note"),progress?fmt(progress.purchased," t")+" recorded · "+fmt(progress.remaining," t")+" outstanding. "+
   (progress.status==="review"?"Journal continuity changed. Review actual purchases before resuming; earlier purchases will not be inferred.":
    progress.status==="awaiting"?"Resume from a qualified journal observation when ready.":
+   progress.status==="expired"?"Copy a fresh matching load and refresh to retain these purchases.":
    progress.status==="waiting"?"Progress held while journal observation is unavailable.":
    next?"Next outstanding: "+next.station+" / "+next.system+".":"Verify actual cargo and return to the unload system.")+
   (progress.acceptanceAmbiguous?" A matching purchase in the acceptance second was not credited; verify quantities.":"")+" Purchases are not proof of cargo aboard or delivery.":"Review the proposed quantities before applying.");
@@ -3506,23 +3507,25 @@ function drawLogistics(){
  $("station-market").disabled=!window.pywebview?.api?.request;
  const status=$("logistics-state");text(status,d.status==="frame_limit"?"Display budget reached":d.canImport?"Ready to preview":"Waiting for verified commander");status.dataset.tone=d.canImport?"good":"muted";
  $("logistics-preview").disabled=!controls||!d.canImport;
- $("logistics-clear").classList.toggle("hidden",!(d.hasActive||d.hasPreview));$("logistics-clear").disabled=!controls;
- $("logistics-apply").classList.toggle("hidden",!d.preview);$("logistics-apply").disabled=!controls||!d.canImport||!!d.stale;
- $("logistics-apply").textContent=d.hasActive?"Replace active brief":"Use this brief";
+ $("logistics-clear").classList.toggle("hidden",!(d.hasActive||d.hasPreview||d.storageStatus==="blocked"));$("logistics-clear").disabled=!controls||!d.canImport;
+ $("logistics-apply").classList.toggle("hidden",!d.preview);$("logistics-apply").disabled=!controls||!d.canImport||!!d.stale||d.storageStatus==="blocked";
+ $("logistics-apply").textContent=d.matchingRefresh?"Refresh matching load (keep purchases)":d.hasActive?"Replace active brief":"Use this brief";
  $("logistics-cancel").classList.toggle("hidden",!d.hasPreview);$("logistics-cancel").disabled=!controls;
- text($("logistics-feedback"),logisticsRequest?"Waiting for Scout…":logisticsNotice||d.message||(d.status==="frame_limit"?"Other local views use the available frame space. Reduce or close those views before retrying.":d.canImport?"No brief loaded. The plan stays on this PC for this session.":"Start or reconnect a qualified Live commander session. Existing briefs remain hidden until identity is verified."));
+ text($("logistics-feedback"),logisticsRequest?"Waiting for Scout…":logisticsNotice||d.message||(d.status==="frame_limit"?"Other local views use the available frame space. Reduce or close those views before retrying.":d.canImport?"No brief loaded. Accepted plans and confirmed purchases are saved locally.":"Start or reconnect a qualified Live commander session. Existing briefs remain hidden until identity is verified."));
+ const storageNotice=d.storageStatus==="blocked"?" Saved checkpoint unreadable; clear it explicitly.":d.storageStatus==="pending"?" Unsaved purchases — Scout will retry saving. Keep Scout open until saved.":d.storageStatus==="saved"?" Checkpoint saved on this PC.":"";
+ if(storageNotice)text($("logistics-feedback"),$("logistics-feedback").textContent+storageNotice);
  if(!brief)return;
  const panel=$("logistics-plan");panel.classList.remove("hidden");panel.classList.toggle("logistics-preview",!!d.preview);
  const pickup=brief.version===2?brief.pickup:null;
  text($("logistics-stage"),pickup?"Selected supplier pickup load":logisticsStageLabels[brief.stage]||"Planned stage");
  text($("logistics-title"),brief.title);const ps=$("logistics-plan-status");
- text(ps,d.stale?"Expired — copy a fresh brief":d.preview?"Preview only":"Active advisory plan");ps.dataset.tone=d.stale||d.preview?"warn":"good";
+ text(ps,d.stale?"Expired — refresh a matching load":d.preview?"Preview only":"Active advisory plan");ps.dataset.tone=d.stale||d.preview?"warn":"good";
  logisticsPickups(pickup,d.progress||null);
  $("logistics-resume").classList.toggle("hidden",!d.progress?.canResume);$("logistics-resume").disabled=!controls||!d.progress?.canResume||!!d.stale;
  logisticsPath([[pickup?"First listed pickup":"Planned origin",brief.stage==="acquisition"?(brief.origin||"Multiple sources possible"):brief.origin],[pickup?"Return / unload system":"Planned destination",brief.destination],...(brief.mode==="carrier"?[["Fleet carrier",brief.carrier]]:[]),["Observed system",model?.system||"—"]]);
  const first=brief.firstLoad.reduce((n,r)=>n+r.tons,0);
  cards($("logistics-plan-metrics"),pickup?[["Quantity per trip",fmt(first," t")],["Pickup stops",fmt(pickup.stops.length)],["Planned free hold",fmt(brief.plannedHold," t")],["Identical trips in group",fmt(pickup.last-pickup.first+1)]]:[["Stage total",fmt(brief.stageTotal," t")],["First proposed load",fmt(first," t")],["Planned free hold",fmt(brief.plannedHold," t")],["Proposed shiploads",fmt(brief.loads)]]);
- text($("logistics-plan-note"),"Copied "+mongrelDisplayTime(brief.copiedAt)+". "+(d.preview?"Review before applying; the existing active brief is unchanged. ":d.stale?"No comparison until a fresh brief is accepted. ":"")+(pickup?"Quantities are for one trip only. Recheck available stock, pad and access. No route activation or delivery completion.":brief.stage==="acquisition"?"Source stations may differ; this is a packing plan, not a route.":"Verify custody and access separately."));
+ text($("logistics-plan-note"),"Copied "+mongrelDisplayTime(brief.copiedAt)+". "+(d.preview?"Review before applying; the existing active brief is unchanged. ":d.stale?"No comparison until a fresh brief is accepted. Saved purchases remain available for a matching load. ":"")+(pickup?"Quantities are for one trip only. Recheck available stock, pad and access. No route activation or delivery completion.":brief.stage==="acquisition"?"Source stations may differ; this is a packing plan, not a route.":"Verify custody and access separately."));
  const o=d.observation||{},observed=o.status==="observed"&&!d.preview&&!d.stale;
  const needed=d.progress&&["tracking","complete"].includes(d.progress.status)?d.progress.remaining:first;
  const hs=$("logistics-hold-status"),message={preview:"Apply to compare",brief_expired:"Brief expired",waiting:"Waiting for observation",off_ship:"Not in the main ship",manifest_pending:"Waiting for cargo sidecar",dashboard_waiting:"Waiting for fresh cockpit status",manifest_waiting:"Waiting for matching complete manifest"};

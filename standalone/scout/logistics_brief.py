@@ -1,10 +1,16 @@
-"""Local advisory website flight briefs. No persistence, reporting, navigation or I/O.
+"""Local advisory website flight briefs with commander/folder-scoped checkpoints. No reporting or navigation.
 
 Only an explicit native clipboard preview can create a pending brief. Applying a
-preview binds it to a verified local commander/folder generation for this process.
+preview binds it to a verified local commander/folder. Only accepted briefs and
+confirmed gross pickup counts are saved; live journal cursors are never restored.
 """
 from datetime import datetime, timezone
+from hashlib import sha256
+from pathlib import Path
+from tempfile import NamedTemporaryFile
+from time import monotonic
 import json
+import os
 import re
 import unicodedata
 
@@ -15,6 +21,7 @@ from fuel_estimate import main_ship
 from pickup_progress import PickupProgress
 
 MAX_BYTES = 16384
+MAX_STORE_BYTES = 65536
 MAX_TOTAL = 128000000
 MAX_HOLD = 100000
 MAX_ROWS = 20
@@ -62,7 +69,7 @@ def invalid_constant(_):
     raise ValueError("invalid number")
 
 
-def parse_brief(raw, now=None):
+def parse_brief(raw, now=None, *, allow_expired=False):
     """Return an allowlisted v1 or selected-pickup v2 envelope or raise a fixed validation failure."""
     now = now or datetime.now(timezone.utc)
     if not isinstance(raw, str) or len(raw) > MAX_BYTES:
@@ -94,7 +101,7 @@ def parse_brief(raw, now=None):
     copied_at = stamp(copied)
     if copied_at is None or (copied_at-now).total_seconds() > FUTURE_SKEW:
         raise ValueError("invalid copy time")
-    if (now-copied_at).total_seconds() > MAX_AGE:
+    if not allow_expired and (now-copied_at).total_seconds() > MAX_AGE:
         raise ValueError("expired brief")
     hold, total, loads = data["plannedHold"], data["stageTotal"], data["loads"]
     if (not whole(hold,1,MAX_HOLD) or not whole(total,1,MAX_TOTAL)
@@ -238,9 +245,110 @@ def observed_cargo(snapshot, brief, now):
             "cargoAt":cargo_at.isoformat(),"statusAt":status_at.isoformat(),"rows":comparison}
 
 
+def canonical_json(value):
+    return json.dumps(value,ensure_ascii=False,allow_nan=False,separators=(",",":"),sort_keys=True).encode("utf-8")
+
+
+def matching_load(a,b):
+    # A refresh cannot carry progress to a different supplier, quantity, group,
+    # destination, capacity, or operation. Copy time alone may change.
+    return (a is not None and a.get("version")==2 and b.get("version")==2
+            and {k:v for k,v in a.items() if k!="copiedAt"}=={k:v for k,v in b.items() if k!="copiedAt"})
+
+
+class LogisticsStore:
+    """Single atomic local checkpoint per exact journal-folder/commander scope."""
+
+    def __init__(self, root, directory):
+        self.root=Path(root)/"logistics-checkpoints"
+        self.folder=None
+        self.set_directory(directory)
+
+    def set_directory(self,directory):
+        # Compute once per actual folder selection, not on each journal poll.
+        raw=os.fspath(directory) if directory is not None else None
+        if raw==getattr(self,"raw_directory",None):
+            return False
+        folder=os.path.normcase(os.path.abspath(raw)) if raw else None
+        self.raw_directory=raw
+        if folder==self.folder:
+            return False
+        self.folder=folder
+        return True
+
+    def binding(self,commander):
+        if self.folder is None or not isinstance(commander,str) or not commander:
+            raise ValueError("missing checkpoint scope")
+        return sha256(canonical_json([self.folder,commander])).hexdigest()
+
+    def path(self,commander):
+        return self.root/(self.binding(commander)+".json")
+
+    def load(self,commander):
+        try:
+            with self.path(commander).open("rb") as f:
+                raw=f.read(MAX_STORE_BYTES+1)
+        except FileNotFoundError:
+            return None
+        if len(raw)>MAX_STORE_BYTES:
+            raise ValueError("checkpoint too large")
+        data=json.loads(raw,object_pairs_hook=unique_object,parse_constant=invalid_constant)
+        if not isinstance(data,dict) or set(data)!={"payload","sha256"}:
+            raise ValueError("invalid checkpoint")
+        p=data["payload"]
+        if (not isinstance(p,dict) or set(p)!={"version","binding","brief","progress","savedAt"}
+                or type(p["version"]) is not int or p["version"]!=1 or p["binding"]!=self.binding(commander)
+                or data["sha256"]!=sha256(canonical_json(p)).hexdigest()):
+            raise ValueError("checkpoint integrity or scope")
+        saved=stamp(p["savedAt"])
+        if saved is None:
+            raise ValueError("checkpoint time")
+        # A Windows clock rollback must not destroy valid saved purchases. The
+        # stored copy is structurally validated independently of current time.
+        # Workspace.expired still fences both stale and future-dated copies.
+        copied=stamp(mapping(p["brief"]).get("copiedAt"))
+        if copied is None:
+            raise ValueError("checkpoint copy time")
+        brief=parse_brief(canonical_json(p["brief"]).decode("utf-8"),max(saved,copied),allow_expired=True)
+        if brief["version"]==2:
+            q=p["progress"]
+            if not isinstance(q,dict) or set(q)!={"counts","ambiguous"}:
+                raise ValueError("checkpoint pickup progress")
+            progress=PickupProgress.restore(brief,q["counts"],q["ambiguous"])
+        else:
+            if p["progress"] is not None:
+                raise ValueError("unexpected pickup progress")
+            progress=None
+        return brief,progress
+
+    def save(self,commander,brief,progress,now):
+        p={"version":1,"binding":self.binding(commander),"brief":brief,
+           "progress":progress.checkpoint() if progress is not None else None,
+           "savedAt":now.isoformat()}
+        raw=canonical_json({"payload":p,"sha256":sha256(canonical_json(p)).hexdigest()})
+        if len(raw)>MAX_STORE_BYTES:
+            raise ValueError("checkpoint too large")
+        path=self.path(commander)
+        path.parent.mkdir(parents=True,exist_ok=True)
+        temp=None
+        try:
+            with NamedTemporaryFile(dir=path.parent,prefix=path.name+".",delete=False) as f:
+                temp=Path(f.name)
+                f.write(raw);f.flush();os.fsync(f.fileno())
+            os.replace(temp,path)
+        finally:
+            if temp is not None:
+                try:temp.unlink()
+                except FileNotFoundError:pass
+
+    def clear(self,commander):
+        try:self.path(commander).unlink()
+        except FileNotFoundError:pass
+
+
 class LogisticsWorkspace:
-    """Process-memory clipboard preview/active brief; no account or filesystem API."""
-    def __init__(self,clock=None):
+    """Owner-scoped accepted load; clipboard previews remain process-memory only."""
+    def __init__(self,clock=None,*,root=None,directory=None):
         self.clock=clock or (lambda: datetime.now(timezone.utc))
         self.scope=None
         self.active=None
@@ -248,6 +356,45 @@ class LogisticsWorkspace:
         self.progress=None
         self.revision=0
         self.message=""
+        self.store=LogisticsStore(root,directory) if root is not None and directory is not None else None
+        self.loaded_scope=None
+        self.storage_blocked=False
+        self.dirty=False
+        self.retry_at=0
+
+    def set_directory(self,directory):
+        if self.store is not None and self.store.set_directory(directory):
+            self._detach()
+            self.result("Journal folder changed. Waiting for a verified commander.",True)
+
+    def _detach(self):
+        # Never clear another scope's checkpoint on a journal/commander change.
+        self.scope=self.active=self.pending=self.progress=self.loaded_scope=None
+        self.storage_blocked=self.dirty=False
+        self.retry_at=0
+
+    def _restore(self,scope):
+        self.loaded_scope=self.scope=scope
+        try:
+            value=self.store.load(scope[1])
+        except (OSError,ValueError,TypeError,UnicodeError,RecursionError,OverflowError):
+            self.storage_blocked=True
+            self.result("Saved checkpoint could not be read. Clear it explicitly before replacing it.",False)
+            return
+        if value is not None:
+            self.active,self.progress=value
+            self.result("Saved flight brief restored. Review recorded purchases before resuming tracking.",True)
+
+    def _checkpoint(self):
+        if not self.dirty or self.store is None or self.storage_blocked or monotonic()<self.retry_at:
+            return
+        try:
+            self.store.save(self.scope[1],self.active,self.progress,self.clock())
+        except (OSError,ValueError,TypeError,UnicodeError,RecursionError,OverflowError):
+            self.retry_at=monotonic()+5
+        else:
+            self.dirty=False
+            self.retry_at=0
 
     def result(self,message,ok):
         self.revision+=1
@@ -263,11 +410,17 @@ class LogisticsWorkspace:
         if self.scope is not None and (self.scope[0]!=generation
                 or (isinstance(name,str) and name.strip() and name.strip()!=self.scope[1])
                 or (scope is not None and scope!=self.scope)):
-            self.scope=self.active=self.pending=self.progress=None
-            self.result("Previous brief cleared after journal or commander change.",True)
+            self._detach()
+            self.result("Previous brief hidden after journal or commander change.",True)
+        if self.store is not None and scope is not None and scope!=self.loaded_scope:
+            self._restore(scope)
         if (scope is not None and scope==self.scope and self.progress is not None
                 and self.active is not None and not self.expired(self.active)):
-            self.progress.update(snapshot)
+            changed=self.progress.update(snapshot)
+            if self.store is not None and changed:
+                self.dirty=True
+        if scope is not None and scope==self.scope:
+            self._checkpoint()
         return scope
 
     def request(self,action,snapshot,generation,age,clipboard):
@@ -275,11 +428,17 @@ class LogisticsWorkspace:
             return False
         scope=self.sync(snapshot,generation,age)
         if action=="logistics_clear":
-            self.scope=self.active=self.pending=self.progress=None
+            if self.store is not None:
+                if scope is None or scope!=self.scope:
+                    return self.result("Verify the local commander before clearing its saved brief.",False)
+                try:self.store.clear(scope[1])
+                except (OSError,ValueError):
+                    return self.result("Saved brief could not be cleared. Nothing was removed.",False)
+            self._detach()
             return self.result("Flight briefs cleared.",True)
         if action=="logistics_cancel":
             self.pending=None
-            if self.active is None:self.scope=None
+            if self.active is None and self.store is None:self.scope=None
             return self.result("Preview cancelled. Active brief unchanged.",True)
         if scope is None:
             return self.result("Waiting for a verified local commander session.",False)
@@ -306,9 +465,27 @@ class LogisticsWorkspace:
         if self.expired(self.pending):
             self.pending=None
             return self.result("Preview expired. Copy a fresh flight brief.",False)
-        self.active,self.pending=self.pending,None
-        self.progress=PickupProgress(self.active,snapshot,self.clock()) if self.active["version"]==2 else None
-        return self.result("Flight brief active for this session. No cargo or route changed.",True)
+        candidate=self.pending
+        now=self.clock()
+        keep=matching_load(self.active,candidate) and self.progress is not None
+        if keep:
+            p=self.progress.checkpoint()
+            progress=PickupProgress.restore(candidate,p["counts"],p["ambiguous"])
+            if not progress.resume(snapshot,now):
+                progress.state="review"
+        else:
+            progress=PickupProgress(candidate,snapshot,now) if candidate["version"]==2 else None
+        if self.store is not None:
+            if self.storage_blocked:
+                return self.result("Clear the unreadable saved checkpoint before replacing it.",False)
+            try:self.store.save(scope[1],candidate,progress,now)
+            except (OSError,ValueError,TypeError,UnicodeError,RecursionError,OverflowError):
+                return self.result("Could not save the brief. Existing active load is unchanged.",False)
+        self.active,self.pending,self.progress=candidate,None,progress
+        self.dirty=False
+        self.retry_at=0
+        return self.result("Matching load refreshed; recorded purchases retained." if keep else
+                           "Flight brief active. No cargo or route changed.",True)
 
     def expired(self,brief):
         copied=stamp(brief["copiedAt"])
@@ -369,6 +546,12 @@ class LogisticsWorkspace:
         value={"status":"ready" if scope else "waiting","canImport":scope is not None,
                "hasActive":self.active is not None,"hasPreview":self.pending is not None,
                "revision":self.revision,"message":self.message}
+        if scope is not None and scope==self.scope:
+            value["storageStatus"]=("blocked" if self.storage_blocked else "pending" if self.dirty else
+                                     "saved" if self.store is not None and self.active is not None else
+                                     "ready" if self.store is not None else "memory")
+            value["matchingRefresh"]=bool(self.pending is not None and matching_load(self.active,self.pending)
+                                          and self.progress is not None)
         if scope is None or self.scope!=scope:
             return value
         brief=self.pending if self.pending is not None else self.active
@@ -377,8 +560,11 @@ class LogisticsWorkspace:
         stale=self.expired(brief)
         value.update(brief=brief,preview=self.pending is not None,stale=stale,
                      observation={"status":"preview" if self.pending is not None else "brief_expired" if stale else "waiting"})
-        if self.pending is None and not stale:
-            value["observation"]=observed_cargo(snapshot,brief,self.clock())
-            if self.progress is not None:
+        if self.pending is None:
+            if not stale:
+                value["observation"]=observed_cargo(snapshot,brief,self.clock())
+            if self.progress is not None and (not stale or self.store is not None):
                 value["progress"]=self.progress.view(snapshot)
+                if stale:
+                    value["progress"].update(status="expired",canResume=False,at=None)
         return value
