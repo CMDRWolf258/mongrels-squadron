@@ -1829,6 +1829,73 @@ def mc_fixture(s,*,many_watch=False):
     s.data[MC_REPORTS]={"ok":True,"summaries":{},"reports":[],"verifiedSummaries":{}}
     s.data[MC_SCOUT]={"ok":True,"viewer":viewer,"defaultRewardMillions":1,"summary":{"available":7,"priority":2,"claimed":1,"fresh":9},"jobs":[]}
 
+
+def verify_scout_personal_reservations(browser,url,size):
+    s=Scenario(browser,url,size)
+    p=s.page
+    now=datetime.now(timezone.utc)
+    expires=(now+timedelta(minutes=42)).isoformat()
+    # A matching display name is deliberately not proof of ownership.
+    def job(system, status, mine=None):
+        row={"system":system,"status":status,"reward":{"totalMillions":1,"baseMillions":1},
+            "cycle":{"cycleEndsAt":expires},"canClaim":status=="available","canRelease":mine is True}
+        if mine is not None:
+            row["claim"]={"commander":"Synthetic CMDR","mine":mine,"expiresAt":expires}
+        return row
+    own=job("My Reserved System","claimed",True)
+    fresh_own=job("My Fresh Reserved System","fresh_unattributed",True)
+    other=job("Other Reserved System","claimed",False)
+    available=job("Available System","available")
+    s.data[MC_SCOUT]={"ok":True,"viewer":{"scoutBound":True},"defaultRewardMillions":1,
+        "summary":{"available":1,"claimed":2,"fresh":1,"priority":0},
+        "jobs":[other,available,own,fresh_own]}
+    p.goto(url+"/scout-jobs/",wait_until="domcontentloaded")
+    expect(p.locator('[data-mission-control-private]')).to_be_visible()
+    strip=p.locator('[data-scout-personal-reservations]')
+    count=p.locator('[data-scout-personal-count]')
+    button=p.locator('[data-scout-personal-view]')
+    search=p.locator('[data-scout-jobs-search]')
+    filt=p.locator('[data-scout-jobs-filter]')
+    rows=p.locator('.scout-job-card')
+    expect(count).to_have_text("Your reservations: 2")
+    expect(rows).to_have_count(3)
+    search.fill("Available System")
+    expect(rows).to_have_count(1)
+    before=s.calls[MC_SCOUT]
+    button.click()
+    expect(filt).to_have_value("mine")
+    expect(search).to_have_value("")
+    expect(rows).to_have_count(2)
+    expect(rows.first).to_contain_text("My")
+    expect(p.locator('[data-scout-release]')).to_have_count(2)
+    expect(p.locator('[data-scout-claim]')).to_have_count(0)
+    expect(p.locator('[data-scout-jobs-list]')).not_to_contain_text("Other Reserved System")
+    expect(button).to_have_text("Show open work")
+    assert s.calls[MC_SCOUT]==before
+    # A failed refresh retains the last confirmed board but labels it as delayed.
+    s.modes[MC_SCOUT]="http"
+    p.locator('[data-scout-jobs-refresh]').click()
+    expect(count).to_have_text("Last known reservations: 2")
+    expect(p.locator('[data-scout-personal-note]')).to_contain_text("may have changed")
+    expect(rows).to_have_count(2)
+    # Next successful board reflects expired/released claims, not stale ownership.
+    s.modes.pop(MC_SCOUT)
+    s.data[MC_SCOUT]["jobs"]=[other,available]
+    p.locator('[data-scout-jobs-refresh]').click()
+    expect(count).to_have_text("Your reservations: 0")
+    expect(rows).to_have_count(0)
+    expect(p.locator('[data-scout-jobs-list]')).to_contain_text("No reservations")
+    button.click()
+    expect(filt).to_have_value("open")
+    expect(strip).not_to_be_visible()
+    expect(rows).to_have_count(2)
+    filt.select_option("mine")
+    expect(strip).to_be_visible()
+    expect(count).to_have_text("Your reservations: 0")
+    assert p.evaluate("document.documentElement.scrollWidth")<=size[0]+2
+    s.valid();s.close()
+
+
 def mc_nav(p,anchor,view):
     p.locator(f'[data-mc-navigation] a[href="#{anchor}"]').click()
     expect(p.locator('[data-mc-workspaces]')).to_have_attribute("data-mc-active",view)
@@ -2381,6 +2448,7 @@ def main():
             verify_focused_workspaces(browser,url,size,args.output)
             verify_trade_workspaces(browser,url,size,args.output)
             verify_order_execution_handoff(browser,url,size,args.output)
+            verify_scout_personal_reservations(browser,url,size)
             verify_mc_workspaces(browser,url,size,args.output)
             verify_carrier_page(browser,url,size,args.output)
             verify_logistics(browser,url,size,args.output)
