@@ -7,7 +7,7 @@
   <title>Projects & Events | The Mongrels</title>
   <meta name="description" content="Private Mongrel project board for squad initiatives, member help requests, and upcoming events.">
   <link rel="stylesheet" href="../css/global.css?v=71">
-  <link rel="stylesheet" href="../css/projects-events-v2.css?v=3">
+  <link rel="stylesheet" href="../css/projects-events-v2.css?v=4">
 </head>
 <body class="visual-page page-projects">
 <header class="site-header"><div class="container nav-wrap"><a class="brand" href="../"><img src="../assets/images/branding/mongrels-logo.png" alt="Regiment of Imperial Mongrels logo"><span class="brand-text"><strong>The Mongrels</strong><span>Regiment of Imperial Mongrels</span></span></a><button class="menu-toggle" type="button" data-menu-toggle aria-label="Toggle navigation" aria-expanded="false">MENU</button><nav class="nav-links" data-nav><a href="../">Home</a><a href="../about/">About</a><a href="../operations/">Command</a><a href="../pvp/">PvP</a><a href="../trading/">Trader's Outpost</a><a href="../ships/">Ships</a><a href="../projects/" aria-current="page">Projects</a><a href="../carriers/">Carriers</a><a href="../guides/">Guides</a><a href="../gallery/">Gallery</a><a href="../recruitment/">Join Us</a></nav></div></header>
@@ -40,7 +40,7 @@
       </div>
       <div class="projects-filter-row" role="group" aria-label="Project filters">
         <button class="project-filter active" type="button" data-project-filter="active">Active Projects</button>
-        <button class="project-filter" type="button" data-project-filter="events">Upcoming Events</button>
+        <button class="project-filter" type="button" data-project-filter="events">Open Events</button>
         <button class="project-filter" type="button" data-project-filter="member">Member Projects</button>
         <button class="project-filter" type="button" data-project-filter="official">Official Projects</button>
         <button class="project-filter" type="button" data-project-filter="mine">My Posts</button>
@@ -64,7 +64,7 @@
         <label><span>Status</span><select data-project-status><option value="planning">Planning</option><option value="active" selected>Active</option><option value="paused">Paused</option><option value="cancelled" data-event-status-only hidden disabled>Cancelled</option><option value="complete">Complete</option></select></label>
         <label><span>Progress</span><input type="number" min="0" max="100" step="1" value="0" data-project-progress></label>
         <label><span data-project-date-label>Deadline / Event date</span><input type="date" data-project-deadline></label>
-        <label data-project-time-wrap hidden><span>UTC Time</span><input type="time" data-project-time><small>Displayed as UTC.</small></label>
+        <label data-project-time-wrap hidden><span>UTC Time</span><input type="time" data-project-time><small>Enter the date and time in UTC. Members also see their local time.</small></label>
         <label data-project-event-type-wrap hidden><span>Event Type</span><select data-project-event-type><option value="Training">Training</option><option value="Organized Fight">Organized Fight</option><option value="Tournament">Tournament</option><option value="Wing PvP">Wing PvP</option><option value="Open Play Patrol">Open Play Patrol</option><option value="Other">Other</option></select></label>
         <div class="project-editor-wide project-event-image-editor" data-project-image-wrap hidden>
           <div class="project-event-image-editor-head"><span>Event Image <small>Optional</small></span><small>PNG, JPG, or WebP · up to 8 MB after optimization</small></div>
@@ -100,6 +100,6 @@
   </section>
 </main>
 <footer class="site-footer"><div class="container footer-grid"><div class="footer-brand"><img src="../assets/images/branding/mongrels-logo.png" alt=""><div><strong>The Mongrels</strong><span>Regiment of Imperial Mongrels</span></div></div><div class="footer-note">© <span data-year></span> Regiment of Imperial Mongrels. Elite Dangerous is the property of Frontier Developments.</div></div></footer>
-<script src="../js/site.js?v=64"></script><script src="../js/auth-ui.js?v=58"></script><script src="../js/projects.js?v=73"></script>
+<script src="../js/site.js?v=64"></script><script src="../js/auth-ui.js?v=58"></script><script src="../js/projects.js?v=74"></script>
 <script src="../js/mongrel-assistant.js?v=63"></script>
 </body></html>

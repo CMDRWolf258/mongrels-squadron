@@ -223,10 +223,41 @@
     return Number.isFinite(t) ? t : 0;
   };
 
-  const eventDate = item => {
-    const t = Date.parse(item.deadline ? `${item.deadline}T12:00:00` : '');
-    return Number.isFinite(t) ? t : Number.MAX_SAFE_INTEGER;
-  };
+  // Event authoring stores a UTC calendar date and an optional HH:MM UTC time.
+  // A date-only post stays a calendar date, never an invented local appointment.
+  const DAY_MS = 86400000;
+  function eventSchedule(item, now = Date.now()) {
+    const day = /^\d{4}-\d{2}-\d{2}$/.test(item.deadline || '')
+      ? Date.parse(item.deadline + 'T00:00:00Z') : NaN;
+    if (!Number.isFinite(day) || new Date(day).toISOString().slice(0,10) !== item.deadline) {
+      return { rank: 1, sort: 0, day: null, instant: null };
+    }
+    const instant = /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(item.eventTime || '')
+      ? Date.parse(item.deadline + 'T' + item.eventTime + ':00Z') : null;
+    // Date-only posts remain upcoming throughout their stated UTC day.
+    const passed = instant === null ? now >= day + DAY_MS : now > instant;
+    return { rank: passed ? 2 : 0, sort: instant ?? day + DAY_MS - 1, day, instant };
+  }
+
+  function eventDateMarkup(item, now) {
+    const schedule = eventSchedule(item, now);
+    const { day, instant } = schedule;
+    if (day === null) {
+      return '<div class="project-date-callout event-date"><span>Event date</span><strong>' + (item.deadline ? 'Date unavailable' : 'Date not set') + '</strong></div>';
+    }
+    const passed = schedule.rank === 2 && !eventClosed(item)
+      ? '<small class="project-event-timing-note">' + (instant === null ? 'Date passed' : 'Start time passed') + '</small>' : '';
+    if (instant === null) {
+      return '<div class="project-date-callout event-date"><span>Event date</span><strong>' + safe(new Date(day).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric', timeZone: 'UTC' })) + '</strong><small class="project-event-timing-note">' + (item.eventTime ? 'Time unavailable' : 'Time not set') + '</small>' + passed + '</div>';
+    }
+    const date = new Date(instant);
+    const options = { weekday: 'short', year: 'numeric', month: 'short', day: 'numeric',
+      hour: '2-digit', minute: '2-digit', hourCycle: 'h23' };
+    const utc = date.toLocaleString('en-GB', { ...options, timeZone: 'UTC' });
+    const local = date.toLocaleString(undefined, { ...options, timeZoneName: 'short' });
+    const iso = date.toISOString();
+    return '<div class="project-date-callout event-date"><span>Event time · UTC</span><strong><time datetime="' + iso + '" data-event-utc>' + safe(utc) + ' UTC</time></strong><span class="project-local-label">Your local time</span><time class="project-event-local" datetime="' + iso + '" data-event-local>' + safe(local) + '</time>' + passed + '</div>';
+  }
 
   const eventClosed = item => ['cancelled','complete'].includes(item?.status);
 
@@ -292,9 +323,13 @@
     }
   }
 
-  function sortProjects(list) {
+  function sortProjects(list, now) {
     return list.sort((a, b) => {
-      if (filter === 'events') return eventDate(a) - eventDate(b) || timestamp(b.updatedAt) - timestamp(a.updatedAt);
+      if (filter === 'events') {
+        const aa = eventSchedule(a, now), bb = eventSchedule(b, now);
+        return aa.rank - bb.rank || (aa.rank === 2 ? bb.sort - aa.sort : aa.sort - bb.sort)
+          || timestamp(b.updatedAt) - timestamp(a.updatedAt);
+      }
       if (filter === 'official') return timestamp(b.updatedAt) - timestamp(a.updatedAt);
       if (filter === 'mine') return eventClosed(a) - eventClosed(b) || timestamp(b.updatedAt) - timestamp(a.updatedAt);
       if (filter === 'archive') return timestamp(b.updatedAt) - timestamp(a.updatedAt);
@@ -307,7 +342,7 @@
     });
   }
 
-  function filteredItems() {
+  function filteredItems(now) {
     const list = items.filter(item => {
       if (filter === 'all') return true;
       if (filter === 'mine') return item.isMine;
@@ -317,12 +352,13 @@
       if (filter === 'official') return item.kind === 'project' && item.official && item.status !== 'complete';
       return item.kind === 'project' && item.status !== 'complete';
     });
-    return sortProjects(list);
+    return sortProjects(list, now);
   }
 
   function render() {
     const active = items.filter(i => i.kind === 'project' && i.status !== 'complete').length;
-    const events = items.filter(i => i.kind === 'event' && !eventClosed(i)).length;
+    const now = Date.now();
+    const events = items.filter(i => i.kind === 'event' && !eventClosed(i) && eventSchedule(i, now).rank === 0).length;
     const mine = items.filter(i => i.isMine && !eventClosed(i)).length;
     const archive = items.filter(i => ['complete','cancelled'].includes(i.status)).length;
 
@@ -331,7 +367,7 @@
     $('[data-project-count-mine]').textContent = mine;
     $('[data-project-count-archive]').textContent = archive;
 
-    const list = filteredItems();
+    const list = filteredItems(now);
     grid.replaceChildren();
     empty.hidden = list.length > 0;
 
@@ -357,9 +393,8 @@
         ? `<div class="project-target"><span>Goal / Target</span><strong>${safe(item.target)}</strong></div>`
         : '';
 
-      const eventClock = item.kind === 'event' && item.eventTime ? ` · ${safe(item.eventTime)} UTC` : '';
-      const dateCallout = item.deadline
-        ? `<div class="project-date-callout ${item.kind === 'event' ? 'event-date' : ''}"><span>${item.kind === 'event' ? 'Event Date' : 'Target Date'}</span><strong>${safe(formatDate(item.deadline))}${eventClock}</strong></div>`
+      const dateCallout = item.kind === 'event' ? eventDateMarkup(item, now) : item.deadline
+        ? `<div class="project-date-callout"><span>Target Date</span><strong>${safe(formatDate(item.deadline))}</strong></div>`
         : '';
       const eventType = item.kind === 'event' && item.eventType ? `<div class="project-event-type"><span>Event Type</span><strong>${safe(item.eventType)}</strong></div>` : '';
       const eventImage = item.kind === 'event' && item.eventImageUrl
@@ -569,6 +604,10 @@
     return JSON.stringify({
       items: Array.isArray(nextItems) ? nextItems : [],
       memberFilter: nextMemberFilter || null,
+      // Use the existing refresh to update ordering/counts at a schedule boundary.
+      scheduleRanks: (Array.isArray(nextItems) ? nextItems : [])
+        .filter(item => item.kind === 'event' && !eventClosed(item))
+        .map(item => eventSchedule(item).rank),
     });
   }
 
